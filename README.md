@@ -1,5 +1,12 @@
 # Earful
 
+[![node](https://github.com/gowtom-tech/earful/actions/workflows/node.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/node.yml)
+[![dotnet](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml)
+[![npm](https://img.shields.io/npm/v/@earful/core?label=%40earful%2Fcore)](https://www.npmjs.com/package/@earful/core)
+[![NuGet](https://img.shields.io/nuget/v/Earful.Core?label=Earful.Core)](https://www.nuget.org/packages/Earful.Core)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gowtom-tech/earful/badge)](https://scorecard.dev/viewer/?uri=github.com/gowtom-tech/earful)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 > Give us an earful.
 
 A feedback button for your web app that keeps the reports **yours**.
@@ -189,6 +196,19 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 0.1.0, not yet published. The HTTP contract is version 1. Source:
 <https://github.com/gowtom-tech/earful>.
+
+What each version promises, how long deprecated APIs are kept, and which Node.js, .NET and browser
+versions are supported: [docs/versioning.md](docs/versioning.md). What is planned:
+[ROADMAP.md](ROADMAP.md). Who uses it: [ADOPTERS.md](ADOPTERS.md).
+
+## Community
+
+- Questions and ideas: [Discussions](https://github.com/gowtom-tech/earful/discussions). Bugs: [issues](https://github.com/gowtom-tech/earful/issues/new/choose).
+- Security problems: privately, as [SECURITY.md](SECURITY.md) describes.
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md); new stores and notifiers: [docs/adapters.md](docs/adapters.md)
+  and the [adapter catalogue](docs/community-adapters.md).
+- How the project is run: [GOVERNANCE.md](GOVERNANCE.md) and [MAINTAINERS.md](MAINTAINERS.md).
+- Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 
