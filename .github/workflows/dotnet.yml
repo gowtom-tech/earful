@@ -1,0 +1,59 @@
+name: dotnet
+
+on:
+  push:
+    branches: [main]
+    paths: ["dotnet/**", "contract/**", ".github/workflows/dotnet.yml"]
+  pull_request:
+    paths: ["dotnet/**", "contract/**", ".github/workflows/dotnet.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: dotnet
+
+jobs:
+  build-test:
+    name: Build, unit tests, contract suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: dotnet/global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: dotnet build FeedbackRelay.slnx -c Release
+      - run: dotnet format FeedbackRelay.slnx --verify-no-changes --no-restore
+      - run: dotnet test -c Release --no-build
+      - name: Contract suite against the .NET contract host
+        run: ./tests/run-contract.sh
+
+  adapters:
+    name: Adapter tests (PostgreSQL, MongoDB, Azurite)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: feedback
+          POSTGRES_DB: feedback
+        ports: ["54329:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mongo:
+        image: mongo:8
+        ports: ["27217:27017"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: dotnet/global.json
+      # Azurite runs as a step, not a service: services cannot pass the flags it needs.
+      - run: >-
+          docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite
+          azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+      - run: dotnet test --project tests/FeedbackRelay.IntegrationTests -c Release

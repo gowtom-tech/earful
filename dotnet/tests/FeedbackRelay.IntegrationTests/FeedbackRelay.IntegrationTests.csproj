@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Adapter tests against real PostgreSQL, MongoDB and Azurite. Deliberately not in FeedbackRelay.slnx,
+       so a plain dotnet test runs unit tests only; run these by project path (dotnet/README.md). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FeedbackRelay.MongoDB/FeedbackRelay.MongoDB.csproj" />
+    <ProjectReference Include="../../src/FeedbackRelay.PostgreSql/FeedbackRelay.PostgreSql.csproj" />
+    <ProjectReference Include="../../src/FeedbackRelay.AzureBlob/FeedbackRelay.AzureBlob.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>
