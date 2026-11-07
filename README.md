@@ -73,6 +73,9 @@ export const POST = createFeedbackHandler({
 });
 ```
 
+Already using postgres.js (Drizzle's `postgres-js` driver, for example)? Share its pool:
+`new PostgresFeedbackStore(fromPostgresJs(sql))`, and the same for `PostgresFileStore`.
+
 Create the tables once (or copy `store.schemaSql()` into your migrations):
 
 ```ts
@@ -140,7 +143,10 @@ See [dotnet/README.md](dotnet/README.md).
 - Text: `element.strings = { ...element.strings, tab: "Retour", heading: "Votre avis" }` (every
   visible word is in `DEFAULT_STRINGS`).
 - Categories: `element.categories = [{ value: "question", label: "A question" }, ...]` (and the same
-  list in the server's `limits.categories`).
+  list in the server's `limits.categories`). Give one a `placeholder` to prompt the message box while
+  it is chosen.
+- Modal: the `modal` attribute (React: `modal`) centres the form over a backdrop that closes it when
+  clicked; the backdrop steps aside with the form while a screenshot or recording is taken.
 - Headers such as a CSRF token: `element.requestInit = { headers: { "x-csrf-token": token } }`.
 - Your own transport: `element.fetcher = (url, init) => ...` (React: the `fetcher` prop), e.g. to
   send reports with files to another origin. Return a `Response` whose body is unread.
@@ -148,7 +154,8 @@ See [dotnet/README.md](dotnet/README.md).
   `openFeedback()`.
 - Hear about sent reports: the `earful:sent` event, `detail.id`.
 - Style: CSS custom properties (`--earful-accent`, `--earful-bg`, `--earful-text`, `--earful-font`, `--earful-radius`,
-  `--earful-z`, ...), or `::part(tab)` and `::part(panel)`. Follows the system dark mode.
+  `--earful-z`, ...), or `::part(tab)`, `::part(panel)` and `::part(backdrop)`. Follows the system
+  dark mode.
 
 ## Server options worth knowing
 
