@@ -36,8 +36,11 @@ export interface PostgresJsSql {
 export function fromPostgresJs(sql: PostgresJsSql): Queryable {
   return {
     async query(text, values) {
+      // Dates go as ISO text: a client that passes timestamps through unconverted (Drizzle sets its
+      // client up that way) cannot send a Date object. Reads cope with either, see toReport.
+      const params = values?.map((value) => (value instanceof Date ? value.toISOString() : value));
       // Without parameters postgres.js uses the simple protocol, which also runs the multi-statement schema.
-      const result = await (values?.length ? sql.unsafe(text, values) : sql.unsafe(text));
+      const result = await (params?.length ? sql.unsafe(text, params) : sql.unsafe(text));
       return { rows: Array.from(result), rowCount: result.count };
     },
   };

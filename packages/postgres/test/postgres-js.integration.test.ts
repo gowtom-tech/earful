@@ -10,29 +10,57 @@ const sql = postgres(services.postgresUrl, { max: 4, onnotice: () => {} });
 const db = fromPostgresJs(sql);
 const tables: string[] = [];
 
-async function freshStore() {
-  const table = uniqueName("fr_pjs_reports");
-  tables.push(table);
-  const store = new PostgresFeedbackStore(db, { table });
-  await store.ensureSchema();
-  return store;
+/**
+ * A client set up the way drizzle-orm's postgres-js driver leaves the one it is given (its
+ * `construct()`): date and time types, json and jsonb pass through unconverted in both directions.
+ * Sharing an app's Drizzle pool means meeting exactly this client.
+ */
+const drizzled = postgres(services.postgresUrl, { max: 2, onnotice: () => {} });
+const passThrough = (value: unknown) => value;
+const options = drizzled.options as unknown as {
+  parsers: Record<string, (v: unknown) => unknown>;
+  serializers: Record<string, (v: unknown) => unknown>;
+};
+for (const type of ["1184", "1082", "1083", "1114", "1182", "1185", "1115", "1231"]) {
+  options.parsers[type] = passThrough;
+  options.serializers[type] = passThrough;
+}
+options.serializers["114"] = passThrough;
+options.serializers["3802"] = passThrough;
+
+function fresh(client: Parameters<typeof fromPostgresJs>[0], name: string) {
+  return {
+    async store() {
+      const table = uniqueName(`fr_${name}_reports`);
+      tables.push(table);
+      const store = new PostgresFeedbackStore(fromPostgresJs(client), { table });
+      await store.ensureSchema();
+      return store;
+    },
+    async files() {
+      const table = uniqueName(`fr_${name}_files`);
+      tables.push(table);
+      const files = new PostgresFileStore(fromPostgresJs(client), { table });
+      await files.ensureSchema();
+      return files;
+    },
+  };
 }
 
-async function freshFiles() {
-  const table = uniqueName("fr_pjs_files");
-  tables.push(table);
-  const files = new PostgresFileStore(db, { table });
-  await files.ensureSchema();
-  return files;
-}
+const plain = fresh(sql, "pjs");
+const freshStore = plain.store;
+const freshFiles = plain.files;
 
 afterAll(async () => {
   for (const table of tables) await sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
   await sql.end();
+  await drizzled.end();
 });
 
 triageStoreConformance("PostgresFeedbackStore over postgres.js", freshStore);
 fileStoreConformance("PostgresFileStore over postgres.js", freshFiles);
+triageStoreConformance("PostgresFeedbackStore over Drizzle's postgres.js client", fresh(drizzled, "pjsd").store);
+fileStoreConformance("PostgresFileStore over Drizzle's postgres.js client", fresh(drizzled, "pjsd").files);
 
 describe("fromPostgresJs", () => {
   it("reports rows and the affected count", async () => {
@@ -46,9 +74,12 @@ describe("fromPostgresJs", () => {
     await expect(store.ensureSchema()).resolves.toBeUndefined();
   });
 
-  it("stores the file list as a JSON array, not a JSON string", async () => {
-    const store = await freshStore();
-    const files = await freshFiles();
+  it.each([
+    ["a plain client", sql, "pjs"],
+    ["Drizzle's client", drizzled, "pjsd"],
+  ] as const)("stores the file list as a JSON array, not a JSON string, through %s", async (_label, client, name) => {
+    const store = await fresh(client, name).store();
+    const files = await fresh(client, name).files();
     const id = crypto.randomUUID();
     const stored = await files.save(id, [
       { index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png", 10) },
