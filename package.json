@@ -15,7 +15,6 @@
     "format": "biome check --write .",
     "test": "vitest run --project unit --project dom",
     "test:adapters": "vitest run --project adapters",
-    "contract:node": "node contract/run-against-node.mjs",
     "contract": "node contract/suite/run.mjs"
   },
   "devDependencies": {
