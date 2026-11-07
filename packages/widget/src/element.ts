@@ -47,6 +47,8 @@ export type WidgetStrings = typeof DEFAULT_STRINGS;
 export interface Category {
   value: string;
   label: string;
+  /** Shown in the empty message box while this category is chosen. */
+  placeholder?: string;
 }
 
 export const DEFAULT_CATEGORIES: readonly Category[] = [
@@ -67,6 +69,7 @@ const fill = (template: string, values: Record<string, string | number>) =>
 
 const TEMPLATE = `
 <button type="button" part="tab" class="tab" data-tab></button>
+<div part="backdrop" class="backdrop" data-backdrop hidden></div>
 <div part="panel" class="panel" role="dialog" aria-labelledby="earful-title" hidden>
   <div class="head">
     <h2 id="earful-title" data-heading></h2>
@@ -102,10 +105,11 @@ const TEMPLATE = `
 /**
  * `<earful-feedback endpoint="/api/feedback">`: a slim tab on the right edge that opens a short
  * form. Attributes: `endpoint` (required), `page` (defaults to location.pathname), `capture="off"`
- * to hide the screenshot and record buttons, `max-recording-seconds` (default 30). Properties:
+ * to hide the screenshot and record buttons, `max-recording-seconds` (default 30), `modal` to
+ * centre the form over a backdrop that closes it when clicked. Properties:
  * `strings`, `categories`, `limits`, `requestInit` (extra headers such as a CSRF token), `fetcher`.
- * Theme with CSS custom properties (`--earful-accent`, `--earful-font`, ...) or `::part(tab)` /
- * `::part(panel)`.
+ * Theme with CSS custom properties (`--earful-accent`, `--earful-font`, ...) or `::part(tab)`,
+ * `::part(panel)` and `::part(backdrop)`.
  */
 /**
  * `HTMLElement` where there is a DOM; a stand-in on the server (Next.js renders client components
@@ -114,7 +118,7 @@ const TEMPLATE = `
 const ElementBase: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
 
 export class EarfulElement extends ElementBase {
-  static observedAttributes = ["capture", "max-recording-seconds"];
+  static observedAttributes = ["capture", "max-recording-seconds", "modal"];
 
   strings: WidgetStrings = { ...DEFAULT_STRINGS };
   categories: readonly Category[] = DEFAULT_CATEGORIES;
@@ -150,7 +154,9 @@ export class EarfulElement extends ElementBase {
   }
 
   attributeChangedCallback() {
-    if (this.#built) this.#applyCaptureButtons();
+    if (!this.#built) return;
+    this.#applyCaptureButtons();
+    this.#applyModal();
   }
 
   /** Whether the form is showing. */
@@ -163,11 +169,13 @@ export class EarfulElement extends ElementBase {
     this.#applyStrings();
     this.#q("[part=panel]").hidden = false;
     this.#q("[data-tab]").hidden = true;
+    this.#applyModal();
     if (!this.#q("[data-form]").hidden) this.#q<HTMLTextAreaElement>("[data-message]").focus();
   }
 
   close() {
     this.#q("[part=panel]").hidden = true;
+    this.#q("[data-backdrop]").hidden = true;
     this.#q("[data-tab]").hidden = false;
     // A sent report resets, so reopening shows the form again.
     if (!this.#q("[data-sent]").hidden) this.#showForm();
@@ -192,6 +200,11 @@ export class EarfulElement extends ElementBase {
     this.#q("[data-close]").addEventListener("click", () => this.close());
     this.#q("[data-close-sent]").addEventListener("click", () => this.close());
     this.#q("[data-stop]").addEventListener("click", () => this.#recording?.stop());
+    // A click beside a modal form closes it, unless that would drop a report on its way out.
+    this.#q("[data-backdrop]").addEventListener("click", () => {
+      if (!this.#sending && this.#capture === "none") this.close();
+    });
+    this.#q("[data-cats]").addEventListener("change", () => this.#applyPlaceholder());
     this.#q("[data-form]").addEventListener("submit", (e) => {
       e.preventDefault();
       void this.#submit();
@@ -251,6 +264,20 @@ export class EarfulElement extends ElementBase {
       label.append(radio, document.createTextNode(category.label));
       fieldset.append(label);
     }
+    this.#applyPlaceholder();
+  }
+
+  #applyPlaceholder() {
+    const current = this.#root.querySelector<HTMLInputElement>("input[name=category]:checked")?.value;
+    this.#q<HTMLTextAreaElement>("[data-message]").placeholder = this.categories.find((c) => c.value === current)?.placeholder ?? "";
+  }
+
+  #applyModal() {
+    const modal = this.hasAttribute("modal");
+    const panel = this.#q("[part=panel]");
+    if (modal) panel.setAttribute("aria-modal", "true");
+    else panel.removeAttribute("aria-modal");
+    this.#q("[data-backdrop]").hidden = !modal || panel.hidden;
   }
 
   get #maxSeconds(): number {
@@ -335,6 +362,8 @@ export class EarfulElement extends ElementBase {
     this.#capture = capture;
     const panel = this.#q("[part=panel]");
     panel.classList.toggle("capturing", capture !== "none");
+    // The backdrop steps aside too, or it would dim the screenshot.
+    this.#q("[data-backdrop]").classList.toggle("capturing", capture !== "none");
     panel.setAttribute("aria-hidden", String(capture !== "none"));
     const pill = this.#q("[data-pill]");
     pill.hidden = capture !== "recording";

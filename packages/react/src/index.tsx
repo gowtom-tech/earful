@@ -20,6 +20,8 @@ export interface EarfulProps {
   /** Hide the screenshot and record buttons. */
   disableCapture?: boolean;
   maxRecordingSeconds?: number;
+  /** Centre the form over a backdrop that closes it when clicked. */
+  modal?: boolean;
   /** Reword or translate any visible text. */
   strings?: Partial<WidgetStrings>;
   categories?: readonly Category[];
@@ -46,6 +48,7 @@ export function Earful({
   page,
   disableCapture,
   maxRecordingSeconds,
+  modal,
   strings,
   categories,
   requestInit,
@@ -89,6 +92,7 @@ export function Earful({
     page,
     capture: disableCapture ? "off" : undefined,
     "max-recording-seconds": maxRecordingSeconds,
+    modal: modal ? "" : undefined,
     style,
     className,
   });

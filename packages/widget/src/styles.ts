@@ -55,7 +55,10 @@ export const STYLES = `
   background: var(--earful-bg); box-shadow: 0 20px 40px rgb(0 0 0 / 0.2);
   font-size: 14px;
 }
-.panel.capturing { visibility: hidden; }
+.panel.capturing, .backdrop.capturing { visibility: hidden; }
+/* modal: the form in the middle of the screen, over a backdrop that closes it when clicked. */
+.backdrop { position: fixed; inset: 0; z-index: var(--earful-z); background: rgb(0 0 0 / 0.6); }
+:host([modal]) .panel { left: 50%; right: auto; transform: translate(-50%, -50%); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 h2 { margin: 0; font-size: 16px; font-weight: 600; }
 form { display: grid; gap: 12px; }

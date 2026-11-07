@@ -268,6 +268,53 @@ describe("<earful-feedback>", () => {
     expect(new Headers(calls[0]?.init.headers).get("x-csrf-token")).toBe("t0k");
   });
 
+  it("shows each category's placeholder in the message box", () => {
+    const { el, q, root } = mount();
+    el.categories = [
+      { value: "bug", label: "Bug", placeholder: "What happened?" },
+      { value: "idea", label: "Idea" },
+    ];
+    el.open();
+    expect(q<HTMLTextAreaElement>("[data-message]").placeholder).toBe("What happened?");
+    root.querySelector<HTMLInputElement>("input[value=idea]")?.click();
+    expect(q<HTMLTextAreaElement>("[data-message]").placeholder).toBe("");
+    root.querySelector<HTMLInputElement>("input[value=bug]")?.click();
+    expect(q<HTMLTextAreaElement>("[data-message]").placeholder).toBe("What happened?");
+  });
+
+  it("has no backdrop unless it is modal", () => {
+    const { el, q } = mount();
+    el.open();
+    expect(q("[part=backdrop]").hidden).toBe(true);
+    expect(q("[part=panel]").hasAttribute("aria-modal")).toBe(false);
+  });
+
+  it("as a modal, dims the page and closes when the backdrop is clicked", () => {
+    const { el, q } = mount(undefined, { modal: "" });
+    expect(q("[part=backdrop]").hidden).toBe(true);
+    el.open();
+    expect(q("[part=backdrop]").hidden).toBe(false);
+    expect(q("[part=panel]").getAttribute("aria-modal")).toBe("true");
+    q("[part=backdrop]").click();
+    expect(el.isOpen).toBe(false);
+    expect(q("[part=backdrop]").hidden).toBe(true);
+  });
+
+  it("as a modal, keeps the form open while a report is sending", async () => {
+    let answer: (r: Response) => void = () => {};
+    const { el, q } = mount(undefined, { modal: "" });
+    el.fetcher = (() => new Promise<Response>((resolve) => (answer = resolve))) as unknown as typeof fetch;
+    el.open();
+    type(q("[data-message]"), "slow network");
+    q<HTMLFormElement>("[data-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+    await flush();
+    q("[part=backdrop]").click();
+    expect(el.isOpen).toBe(true);
+    answer(new Response(JSON.stringify({ id: "x" }), { status: 202 }));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(q("[data-sent]").hidden).toBe(false);
+  });
+
   it("hides capture buttons when the browser cannot capture, or when turned off", () => {
     const { q } = mount(undefined, { capture: "off" });
     expect(q("[data-shot]").hidden).toBe(true);

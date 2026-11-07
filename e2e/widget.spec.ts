@@ -109,3 +109,31 @@ test("phone: no capture buttons, the form fits the screen", async ({ page }, inf
   expect(box && viewport && box.x >= 0 && box.x + box.width <= viewport.width).toBe(true);
   await page.screenshot({ path: info.outputPath("phone-form.png") });
 });
+
+test("desktop: a modal form steps aside, backdrop and all, while taking the screenshot", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "phones have no screen capture; the buttons are hidden there");
+  await page.goto("/");
+  await page.evaluate(() => document.querySelector("earful-feedback")?.setAttribute("modal", ""));
+  await page.getByRole("button", { name: "Feedback" }).click();
+  const dialog = page.getByRole("dialog");
+  await page.screenshot({ path: info.outputPath("5-modal.png") });
+  await dialog.getByRole("button", { name: "Screenshot" }).click();
+  await expect(dialog.getByRole("button", { name: "Remove Screenshot" })).toBeVisible({ timeout: 10_000 });
+  // The captured page's corner is the page's own white, not the backdrop's dimmed grey.
+  const corner = await page.evaluate(async () => {
+    const img = document.querySelector("earful-feedback")?.shadowRoot?.querySelector<HTMLImageElement>(".previews img");
+    if (!img) return [];
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const context = canvas.getContext("2d");
+    context?.drawImage(img, 0, 0);
+    return Array.from(context?.getImageData(4, 4, 1, 1).data.slice(0, 3) ?? []);
+  });
+  expect(corner).toHaveLength(3);
+  expect(Math.min(...corner)).toBeGreaterThan(200);
+  // A click beside the form closes it.
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
+});

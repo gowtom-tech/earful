@@ -35,6 +35,12 @@ describe("<Earful>", () => {
     expect(fetcher).toHaveBeenCalledWith("/api/feedback", { method: "POST" });
   });
 
+  it("is modal only when asked", async () => {
+    expect((await render(<Earful endpoint="/api/feedback" />)).hasAttribute("modal")).toBe(false);
+    document.body.replaceChildren();
+    expect((await render(<Earful endpoint="/api/feedback" modal />)).hasAttribute("modal")).toBe(true);
+  });
+
   it("calls onSent with the id", async () => {
     const onSent = vi.fn();
     const el = await render(<Earful endpoint="/api/feedback" onSent={onSent} />);
