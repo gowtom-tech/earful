@@ -40,6 +40,12 @@ public sealed class DiscordNotifierOptions
         ["other"] = "💬",
     };
 
+    /// <summary>
+    /// How long one post may take, files included. Default 30 s; a phone-sized recording to a slow
+    /// Discord can need longer.
+    /// </summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Longest wait honoured when Discord answers 429 before the text-only retry. Default 5 s.</summary>
     public TimeSpan MaxRetryWait { get; set; } = TimeSpan.FromSeconds(5);
 }

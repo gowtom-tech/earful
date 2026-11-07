@@ -58,6 +58,8 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
 - `MapEarful(path, e => ...)`: `ClientKey` (per-user or per-IP buckets: use only values your
   own infrastructure sets), `Identify` (the reporter's id and display name from your session; never
   read from the body), `StoreUserAgent` (off by default), `EndpointName`, `DisableRateLimit`.
+- `AddDiscordNotifier(o => ...)`: `WebhookUrl`, `MentionEveryone`, `Username`, `Colors`, `Emoji`,
+  `Timeout` (default 30 s per post). Its HttpClient logs nothing: the webhook URL is the credential.
 - The builder: `AddStore`, `AddFileStore`, `AddNotifier` for your own adapters; `UseDispatcher`
   (`InlineDispatcher.Instance` to deliver before answering), `UseRateLimiter` (e.g. Redis-backed).
 

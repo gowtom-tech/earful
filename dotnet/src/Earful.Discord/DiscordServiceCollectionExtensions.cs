@@ -14,7 +14,10 @@ public static class DiscordEarfulBuilderExtensions
         ArgumentNullException.ThrowIfNull(configure);
         var options = new DiscordNotifierOptions();
         configure(options);
-        builder.Services.AddHttpClient(nameof(DiscordNotifier), client => client.Timeout = TimeSpan.FromSeconds(30));
+        // RemoveAllLoggers: the webhook URL is the credential, and the default HttpClient logging
+        // writes the full request URI, token included, into the host's logs.
+        builder.Services.AddHttpClient(nameof(DiscordNotifier), client => client.Timeout = options.Timeout)
+            .RemoveAllLoggers();
         return builder.AddNotifier(sp => new DiscordNotifier(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(DiscordNotifier)),
             options,
