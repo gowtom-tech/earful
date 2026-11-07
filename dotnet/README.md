@@ -59,7 +59,12 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   own infrastructure sets), `Identify` (the reporter's id and display name from your session; never
   read from the body), `StoreUserAgent` (off by default), `EndpointName`, `DisableRateLimit`.
 - `AddDiscordNotifier(o => ...)`: `WebhookUrl`, `MentionEveryone`, `Username`, `Colors`, `Emoji`,
-  `Timeout` (default 30 s per post). Its HttpClient logs nothing: the webhook URL is the credential.
+  `Timeout` (default 30 s per post), `FallbackTimeout` (default 10 s, on its own clock, for the
+  text-only post after a failed upload). Its HttpClient logs nothing: the webhook URL is the
+  credential. Do not put a retrying resilience handler on it (an upload retried is a duplicate post):
+  with `ConfigureHttpClientDefaults(... AddStandardResilienceHandler())`, call
+  `services.AddHttpClient("DiscordNotifier").RemoveAllResilienceHandlers()`. Keep `NotifyTimeout`
+  above `Timeout` so an upload fails by its own timeout first.
 - The builder: `AddStore`, `AddFileStore`, `AddNotifier` for your own adapters; `UseDispatcher`
   (`InlineDispatcher.Instance` to deliver before answering), `UseRateLimiter` (e.g. Redis-backed).
 

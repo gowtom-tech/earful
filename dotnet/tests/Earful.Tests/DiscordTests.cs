@@ -129,6 +129,80 @@ public class DiscordNotifierTests
         Assert.Empty(unset.Requests);
     }
 
+    /// <summary>The upload with files fails the given way; every JSON post succeeds.</summary>
+    private sealed class FailingUpload(Func<CancellationToken, Task> upload) : HttpMessageHandler
+    {
+        public int Uploads;
+        public int TextPosts;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is MultipartFormDataContent)
+            {
+                Interlocked.Increment(ref Uploads);
+                await upload(cancellationToken);
+            }
+            else
+            {
+                Interlocked.Increment(ref TextPosts);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }
+    }
+
+    [Fact]
+    public async Task An_upload_that_hangs_until_the_client_times_out_still_posts_the_text_once()
+    {
+        var handler = new FailingUpload(ct => Task.Delay(Timeout.Infinite, ct));
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(200) };
+
+        await new DiscordNotifier(http, new DiscordNotifierOptions { WebhookUrl = Hook }).NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, handler.Uploads);
+        Assert.Equal(1, handler.TextPosts);
+    }
+
+    /// <summary>e.g. a resilience pipeline's own timeout (Polly's TimeoutRejectedException), which is no HttpRequestException.</summary>
+    private sealed class PipelineTimeoutException() : Exception("The operation didn't complete within the allowed timeout.");
+
+    [Fact]
+    public async Task An_upload_that_throws_anything_still_posts_the_text_once()
+    {
+        var handler = new FailingUpload(_ => throw new PipelineTimeoutException());
+
+        await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook }).NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, handler.Uploads);
+        Assert.Equal(1, handler.TextPosts);
+    }
+
+    [Fact]
+    public async Task The_text_post_has_its_own_time_even_when_the_upload_used_up_the_callers()
+    {
+        // The upload hangs past the caller's whole notification budget: the text still goes, once.
+        var handler = new FailingUpload(ct => Task.Delay(Timeout.Infinite, ct));
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        await new DiscordNotifier(http, new DiscordNotifierOptions { WebhookUrl = Hook }).NotifyAsync(WithPicture(), budget.Token);
+
+        Assert.Equal(1, handler.Uploads);
+        Assert.Equal(1, handler.TextPosts);
+    }
+
+    [Fact]
+    public async Task A_cancelled_caller_gets_no_upload_and_no_text()
+    {
+        var handler = new FailingUpload(_ => Task.CompletedTask);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook }).NotifyAsync(WithPicture(), cancelled.Token);
+
+        Assert.Equal(0, handler.TextPosts);
+    }
+
     private sealed class FakeHandler(params HttpStatusCode?[] answers) : HttpMessageHandler
     {
         public List<(string Url, string ContentType, string Body)> Requests { get; } = [];

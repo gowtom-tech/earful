@@ -46,6 +46,12 @@ public sealed class DiscordNotifierOptions
     /// </summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The text-only post that follows a failed upload has this long, on its own clock: an upload that
+    /// hung until the caller's budget ran out must not take the ping with it. Default 10 s.
+    /// </summary>
+    public TimeSpan FallbackTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Longest wait honoured when Discord answers 429 before the text-only retry. Default 5 s.</summary>
     public TimeSpan MaxRetryWait { get; set; } = TimeSpan.FromSeconds(5);
 }
@@ -85,44 +91,65 @@ public sealed class DiscordNotifier : INotifier
 
         // ?wait=true: Discord answers with the created message, so the log can say whether files and ping landed.
         var url = _options.WebhookUrl + (_options.WebhookUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "wait=true";
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        if (notification.Files.Count == 0)
+        {
+            await TryPostJsonAsync(url, notification, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Whatever stops the upload (refused, a 5xx, a 429, the client's timeout, a resilience
+        // pipeline's own exception, a dropped connection, even the caller's budget running out), the
+        // team still gets the text, exactly once: the report and its files are stored.
+        TimeSpan? retryAfter = null;
         try
         {
-            if (notification.Files.Count == 0)
+            using var response = await PostWithFilesAsync(url, notification, cancellationToken).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
             {
-                await PostJsonAsync(url, notification, cancellationToken).ConfigureAwait(false);
+                await LogDeliveryAsync(response, notification, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
-            TimeSpan? retryAfter = null;
-            try
-            {
-                using var response = await PostWithFilesAsync(url, notification, cancellationToken).ConfigureAwait(false);
-                if (response.IsSuccessStatusCode)
-                {
-                    await LogDeliveryAsync(response, notification, cancellationToken).ConfigureAwait(false);
-                    return;
-                }
-
-                _logger.LogWarning("Discord refused the upload ({Status}); posting the text alone for {ReportId}", (int)response.StatusCode, notification.ReportId);
-                if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                    retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(1);
-            }
-            catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
-            {
-                _logger.LogWarning(ex, "Discord upload failed; posting the text alone for {ReportId}", notification.ReportId);
-            }
-
-            if (retryAfter is { } wait)
-                await Task.Delay(wait < _options.MaxRetryWait ? wait : _options.MaxRetryWait, cancellationToken).ConfigureAwait(false);
-
-            var textOnly = notification with
-            {
-                Files = [],
-                FilesNote = (notification.FilesNote is { } prior ? prior + "; " : "") + "not shown here (the upload to Discord failed)",
-            };
-            await PostJsonAsync(url, textOnly, cancellationToken).ConfigureAwait(false);
+            _logger.LogWarning("Discord refused the upload ({Status}); posting the text alone for {ReportId}", (int)response.StatusCode, notification.ReportId);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(1);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Discord upload failed; posting the text alone for {ReportId}", notification.ReportId);
+        }
+
+        // The text post's own clock, not the caller's (see FallbackTimeout).
+        using var fallback = new CancellationTokenSource(_options.FallbackTimeout);
+        try
+        {
+            if (retryAfter is { } wait)
+                await Task.Delay(wait < _options.MaxRetryWait ? wait : _options.MaxRetryWait, fallback.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Out of time to wait; try anyway.
+        }
+
+        var textOnly = notification with
+        {
+            Files = [],
+            FilesNote = (notification.FilesNote is { } prior ? prior + "; " : "") + "not shown here (the upload to Discord failed)",
+        };
+        await TryPostJsonAsync(url, textOnly, fallback.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>Posts JSON; logs and returns on any failure (a notifier never throws).</summary>
+    private async Task TryPostJsonAsync(string url, FeedbackNotification notification, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PostJsonAsync(url, notification, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Discord notification could not be sent for {ReportId}", notification.ReportId);
         }
