@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FeedbackRelay.AspNetCore/FeedbackRelay.AspNetCore.csproj" />
+    <Project Path="src/FeedbackRelay.Core/FeedbackRelay.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FeedbackRelay.ContractHost/FeedbackRelay.ContractHost.csproj" />
+  </Folder>
+</Solution>

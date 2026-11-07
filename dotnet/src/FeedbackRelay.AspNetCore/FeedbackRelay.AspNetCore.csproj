@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The feedback-relay endpoint for ASP.NET Core minimal APIs: app.MapFeedbackRelay("/api/feedback").</Description>
+    <RootNamespace>FeedbackRelay.AspNetCore</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../FeedbackRelay.Core/FeedbackRelay.Core.csproj" />
+  </ItemGroup>
+</Project>

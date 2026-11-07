@@ -1,0 +1,61 @@
+// The .NET contract host (docs/contract.md, "The contract host"): the endpoint mounted four ways over
+// in-memory adapters, plus the inspection routes the suite reads. Test-only.
+using System.Text.Json;
+using FeedbackRelay;
+using FeedbackRelay.AspNetCore;
+using FeedbackRelay.Testing;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+var app = builder.Build();
+
+var store = new MemoryFeedbackStore();
+var files = new MemoryFileStore();
+var recorder = new RecordingNotifier();
+var limited = new TokenBucketRateLimiter(capacity: 2, refillPerSecond: 0);
+var generous = new TokenBucketRateLimiter(capacity: 10_000, refillPerSecond: 1000);
+
+FeedbackService Service(IFileStore fileStore, INotifier notifier) =>
+    new(store, [notifier], InlineDispatcher.Instance, new FeedbackServiceOptions(), fileStore);
+
+void Mount(string path, FeedbackService service, IFeedbackRateLimiter limiter) =>
+    app.MapFeedbackRelay(path, o =>
+    {
+        o.EndpointName = path.Trim('/');
+        o.Service = service;
+        o.RateLimiter = limiter;
+    });
+
+Mount("/feedback", Service(files, recorder), generous);
+Mount("/feedback-limited", Service(files, recorder), limited);
+Mount("/feedback-failing-files", Service(new FailingFileStore(), recorder), generous);
+Mount("/feedback-failing-notifier", Service(files, new FailingNotifier()), generous);
+
+app.MapPost("/__contract/reset", () =>
+{
+    store.Reports.Clear();
+    files.Files.Clear();
+    recorder.Notifications.Clear();
+    limited.Reset();
+    return Results.NoContent();
+});
+
+var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+app.MapGet("/__contract/reports/{id:guid}", (Guid id) =>
+{
+    if (!store.Reports.TryGetValue(id, out var report))
+        return Results.NotFound();
+    var notifications = recorder.Notifications
+        .Where(n => n.ReportId == id)
+        .Select(n => new
+        {
+            title = n.Title,
+            text = NotificationText.Render(n),
+            replyPossible = n.ReplyPossible,
+            files = n.Files.Select(f => new { name = f.Name, contentType = f.ContentType, size = f.Bytes.Length }),
+            filesNote = n.FilesNote,
+        });
+    return Results.Json(new { report, notifications }, json);
+});
+
+app.Run();

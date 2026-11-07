@@ -1,0 +1,18 @@
+root = false
+
+[*.cs]
+indent_size = 4
+# because: feedback logging is a cold path (a few lines a day); LoggerMessage delegates would add noise, not speed
+dotnet_diagnostic.CA1848.severity = none
+# because: NotificationQueue is a queue, and keeps the same name as the TypeScript implementation
+dotnet_diagnostic.CA1711.severity = none
+# because: libraries here are consumed by apps, and ConfigureAwait(false) is used throughout already
+dotnet_diagnostic.CA2007.severity = none
+
+[tests/**.cs]
+# because: test names and doubles are not public API
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2000.severity = none
