@@ -4,6 +4,73 @@ Adapters are small on purpose. Each is its own package, depends only on `@earful
 (as a peer) and on the client library it wraps (also a peer), and implements one interface from
 [`packages/core/src/types.ts`](../packages/core/src/types.ts).
 
+Earful's adapters work like Testcontainers' modules: a small core, and an ecosystem of stores and
+notifiers around it, some maintained here and many maintained by the people who need them. This
+page is both the how-to and the guidelines for getting an adapter into the project. The guidelines
+are adapted from Testcontainers'
+[module contribution checklist](https://java.testcontainers.org/contributing/#contributing-new-modules)
+and its [community modules](https://golang.testcontainers.org/modules/) model.
+
+## In this repository, or your own?
+
+Please [open a "New adapter" issue](https://github.com/gowtom-tech/earful/issues/new?template=new_adapter.yml)
+before writing much code, so nobody's time is wasted. Ask yourself:
+
+- Will a fair number of people use it? Is the technology popular or growing?
+- Does it add value beyond a dozen lines in your own app? (A notifier that only POSTs JSON to a
+  webhook may be better as a snippet in the docs.)
+- Who will maintain it when the service's API changes, possibly after you have moved on?
+
+**A community adapter** lives in your own repository and is published under your own name
+(`earful-<technology>`, or your own scope; the `@earful/` scope and the `Earful.` NuGet prefix are
+reserved for this repository). You release it when you like and you support it. It follows the
+same rules as the ones here, runs the same conformance suite, and is listed in the
+[community adapter catalogue](community-adapters.md).
+
+**An adapter in this repository** is released, tested and announced with the rest, and the
+maintainers answer for it. That is more work for everyone (CI time, dependency updates, issues), so
+it needs a maintainer to agree first, and its author is asked to help maintain it
+([MAINTAINERS.md](../MAINTAINERS.md) lists adapter owners). New adapters here start
+**Experimental** ([docs/versioning.md](versioning.md#stability-levels-from-10)).
+
+## Guidelines
+
+Every item needs judgement; **must** items are rarely negotiable, **should** items sometimes are.
+
+Dependencies
+
+- [ ] **Must** depend only on `@earful/core` (or `Earful.Core`) and the client library it wraps,
+  both as peer dependencies on npm, so users choose the client's version.
+- [ ] **Must** use a client library whose licence lets Earful's users use it freely.
+- [ ] **Should** add no other runtime dependency.
+
+Behaviour
+
+- [ ] **Must** keep data private: files in private storage, no public URLs, nothing sent to a third
+  party beyond what the user configured ([docs/privacy.md](privacy.md)).
+- [ ] **Must** follow the rules for its kind below (a notifier never throws for delivery; a store
+  throws when it did not store).
+- [ ] **Should** do the least surprising thing by default, and need no option for the common case.
+
+API
+
+- [ ] **Must** keep the client library's own types out of the public API where it can, so a client
+  major release does not force an Earful major release.
+- [ ] **Must** have a doc comment on everything exported; many people never read the docs page, so
+  the editor's autocompletion should be enough.
+
+Tests
+
+- [ ] **Must** pass the shared conformance suite (stores), or test the notifier rules below.
+- [ ] **Must** test against the real service (a container in `docker-compose.test.yml` and CI), not
+  a mock of its client, for anything stored.
+
+Documentation
+
+- [ ] **Must** have a README with an overview, an install line, a usage example and the supported
+  client versions.
+- [ ] **Should** mention anything the service does to the visitor's text (formatting, mentions).
+
 ## A notifier
 
 ```ts
