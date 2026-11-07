@@ -46,6 +46,32 @@ describe("fromPostgresJs", () => {
     await expect(store.ensureSchema()).resolves.toBeUndefined();
   });
 
+  it("stores the file list as a JSON array, not a JSON string", async () => {
+    const store = await freshStore();
+    const files = await freshFiles();
+    const id = crypto.randomUUID();
+    const stored = await files.save(id, [
+      { index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png", 10) },
+    ]);
+    await store.save({
+      id,
+      category: "bug",
+      message: "typed",
+      contactEmail: null,
+      page: null,
+      reporterId: "r1",
+      userAgent: null,
+      files: stored,
+      status: "new",
+      createdAt: new Date(),
+      resolvedAt: null,
+      resolution: null,
+    });
+    const table = tables.at(-2);
+    const rows = await sql.unsafe(`SELECT jsonb_typeof(files) AS type, files->0->>'key' AS key FROM ${table} WHERE id = $1`, [id]);
+    expect(rows).toEqual([{ type: "array", key: `${id}/1.png` }]);
+  });
+
   it("stores a multipart report with its files through the handler", async () => {
     const store = await freshStore();
     const files = await freshFiles();

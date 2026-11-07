@@ -94,9 +94,11 @@ CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
   }
 
   async save(r: FeedbackReport): Promise<void> {
+    // The file list goes in as text, cast by the server: a client that types the parameter as jsonb
+    // itself (postgres.js does) would otherwise encode the JSON string a second time.
     await this.#db.query(
       `INSERT INTO ${this.#table} (id, category, message, contact_email, page, reporter_id, user_agent, files, status, created_at, resolved_at, resolution)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12)`,
       [
         r.id,
         r.category,
