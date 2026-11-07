@@ -41,6 +41,16 @@ export default defineConfig({
           name: "dom",
           environment: "happy-dom",
           include: ["packages/widget/test/**/*.test.ts", "packages/react/test/**/*.test.tsx"],
+          exclude: ["**/*.server.test.*"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          // Server rendering (Next.js, Remix...): no DOM at all.
+          name: "server",
+          environment: "node",
+          include: ["packages/widget/test/**/*.server.test.ts", "packages/react/test/**/*.server.test.tsx"],
         },
       },
       {

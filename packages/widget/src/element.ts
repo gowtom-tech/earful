@@ -107,7 +107,13 @@ const TEMPLATE = `
  * Theme with CSS custom properties (`--earful-accent`, `--earful-font`, ...) or `::part(tab)` /
  * `::part(panel)`.
  */
-export class EarfulElement extends HTMLElement {
+/**
+ * `HTMLElement` where there is a DOM; a stand-in on the server (Next.js renders client components
+ * there first), so importing this module never throws. The element is only ever defined in a browser.
+ */
+const ElementBase: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
+
+export class EarfulElement extends ElementBase {
   static observedAttributes = ["capture", "max-recording-seconds"];
 
   strings: WidgetStrings = { ...DEFAULT_STRINGS };

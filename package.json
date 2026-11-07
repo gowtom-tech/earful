@@ -13,7 +13,7 @@
     "typecheck": "pnpm -r --filter \"./packages/*\" --if-present run typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "vitest run --project unit --project dom",
+    "test": "vitest run --project unit --project dom --project server",
     "test:adapters": "vitest run --project adapters",
     "contract": "node contract/suite/run.mjs"
   },
