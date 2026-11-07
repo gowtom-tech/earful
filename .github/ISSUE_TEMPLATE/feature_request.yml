@@ -1,6 +1,6 @@
-name: Feature or adapter request
-description: A new store, notifier, framework, or behaviour.
-labels: [enhancement]
+name: Feature request
+description: A new behaviour or option. (For a new store or notifier, use "New adapter".)
+labels: [enhancement, needs triage]
 body:
   - type: textarea
     id: problem
@@ -8,7 +8,17 @@ body:
     validations: { required: true }
   - type: textarea
     id: proposal
-    attributes: { label: Proposal, description: "Does it change the HTTP contract, or is it an adapter? (Adapters are the easy kind: see docs/adapters.md.)" }
+    attributes: { label: Proposal, description: "What would you like to happen? Code you wish you could write is a great way to show it." }
+  - type: dropdown
+    id: contract
+    attributes:
+      label: Does it change the HTTP contract?
+      description: Contract changes need both servers (TypeScript and .NET) and the contract suite to change together; see docs/contract.md.
+      options:
+        - "No: one package only"
+        - "Yes: the request or response changes"
+        - "Not sure"
+    validations: { required: true }
   - type: checkboxes
     id: help
     attributes:
