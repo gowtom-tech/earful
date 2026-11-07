@@ -115,7 +115,8 @@ public static class FeedbackEndpointRouteBuilderExtensions
         var limits = service.Limits;
         var cancellationToken = context.RequestAborted;
 
-        if (!options.DisableRateLimit)
+        // Off when the endpoint says so, or when AddEarful turned the built-in limiter off for every endpoint.
+        if (!options.DisableRateLimit && services.GetService<EarfulOptions>()?.RateLimitEnabled != false)
         {
             var limiter = options.RateLimiter ?? services.GetRequiredService<IFeedbackRateLimiter>();
             var key = options.ClientKey?.Invoke(context) ?? "all";
@@ -131,6 +132,11 @@ public static class FeedbackEndpointRouteBuilderExtensions
         if (mediaType is not ("application/json" or "multipart/form-data"))
             return Problem(415, "Unsupported media type.", Errors("request", service.Say(MessageKeys.RequestUnsupportedMediaType)));
 
+        // A multipart header the form reader cannot use (no boundary, an unterminated quote) is refused
+        // before the body is read, not discovered as an exception after buffering up to 10 MiB.
+        if (mediaType == "multipart/form-data" && !HasUsableBoundary(context.Request))
+            return Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
+
         // The limit is enforced here, on the bytes actually read, whatever the server's own limit is.
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } sizeFeature)
             sizeFeature.MaxRequestBodySize = null;
@@ -139,8 +145,8 @@ public static class FeedbackEndpointRouteBuilderExtensions
             return Problem(413, "Content too large.", Errors("request", service.Say(MessageKeys.RequestTooLarge)));
 
         var raw = mediaType == "application/json"
-            ? ParseJson(body)
-            : await ParseMultipartAsync(context, body, cancellationToken).ConfigureAwait(false);
+            ? ParseJson(body.Value)
+            : await ParseMultipartAsync(context, body.Value, cancellationToken).ConfigureAwait(false);
         if (raw is null)
             return Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
 
@@ -184,12 +190,20 @@ public static class FeedbackEndpointRouteBuilderExtensions
         return Results.Content(JsonSerializer.Serialize(body, Json), "application/problem+json; charset=utf-8", Encoding.UTF8, status);
     }
 
-    /// <summary>The body, or null as soon as it passes <paramref name="max"/> bytes, whatever Content-Length said.</summary>
-    private static async Task<byte[]?> ReadLimitedAsync(HttpRequest request, long max, CancellationToken cancellationToken)
+    /// <summary>Whether the multipart Content-Type parses and names a boundary.</summary>
+    private static bool HasUsableBoundary(HttpRequest request) =>
+        Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(request.ContentType, out var type)
+        && !Microsoft.Extensions.Primitives.StringSegment.IsNullOrEmpty(Microsoft.Net.Http.Headers.HeaderUtilities.RemoveQuotes(type.Boundary));
+
+    /// <summary>
+    /// The body, or null as soon as it passes <paramref name="max"/> bytes, whatever Content-Length
+    /// said. One buffer, sized from Content-Length when there is one, and handed out without a copy.
+    /// </summary>
+    private static async Task<ArraySegment<byte>?> ReadLimitedAsync(HttpRequest request, long max, CancellationToken cancellationToken)
     {
         if (request.ContentLength > max)
             return null;
-        using var buffer = new MemoryStream();
+        using var buffer = new MemoryStream(request.ContentLength is { } length ? (int)length : 0);
         var chunk = new byte[81920];
         int read;
         while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
@@ -199,14 +213,14 @@ public static class FeedbackEndpointRouteBuilderExtensions
             buffer.Write(chunk, 0, read);
         }
 
-        return buffer.ToArray();
+        return buffer.TryGetBuffer(out var segment) ? segment : new ArraySegment<byte>(buffer.ToArray());
     }
 
-    private static RawSubmission? ParseJson(byte[] body)
+    private static RawSubmission? ParseJson(ArraySegment<byte> body)
     {
         try
         {
-            using var document = JsonDocument.Parse(body);
+            using var document = JsonDocument.Parse(body.AsMemory());
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 return null;
             string? Text(string name) =>
@@ -219,19 +233,21 @@ public static class FeedbackEndpointRouteBuilderExtensions
         }
     }
 
-    private static async Task<RawSubmission?> ParseMultipartAsync(HttpContext context, byte[] body, CancellationToken cancellationToken)
+    private static async Task<RawSubmission?> ParseMultipartAsync(HttpContext context, ArraySegment<byte> body, CancellationToken cancellationToken)
     {
-        // The body was read once (to bound it); the form reader reads the same bytes again.
-        context.Request.Body = new MemoryStream(body, writable: false);
+        // The body was read once (to bound it); the form reader reads the same bytes again, in place.
+        context.Request.Body = new MemoryStream(body.Array!, body.Offset, body.Count, writable: false);
         try
         {
             var form = await context.Request.ReadFormAsync(cancellationToken).ConfigureAwait(false);
             var files = new List<byte[]>();
             foreach (var file in form.Files.GetFiles("files"))
             {
-                using var content = new MemoryStream((int)Math.Min(file.Length, int.MaxValue));
+                // Exactly the file's size, so the stream's own array is the file: no further copy.
+                var bytes = new byte[file.Length];
+                using var content = new MemoryStream(bytes, writable: true);
                 await file.CopyToAsync(content, cancellationToken).ConfigureAwait(false);
-                files.Add(content.ToArray());
+                files.Add(bytes);
             }
 
             string? Text(string name) => form.TryGetValue(name, out var values) && values.Count > 0 ? values[0] : null;
@@ -244,7 +260,7 @@ public static class FeedbackEndpointRouteBuilderExtensions
                 Files = files,
             };
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException or InvalidOperationException)
         {
             return null;
         }

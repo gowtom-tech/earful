@@ -54,6 +54,40 @@ public sealed class EndpointTests : IAsyncDisposable
         Assert.Equal(2, _notifier.Notifications.Count);
     }
 
+    [Theory]
+    [InlineData("multipart/form-data; boundary=\"x")]
+    [InlineData("multipart/form-data")]
+    [InlineData("multipart/form-data; boundary=")]
+    public async Task A_malformed_multipart_header_is_a_400_with_problem_details(string contentType)
+    {
+        var client = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/feedback", UriKind.Relative))
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("--x\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\nhi\r\n--x--\r\n")),
+        };
+        request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+
+        var response = await client.SendAsync(request, ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("errors").TryGetProperty("request", out _));
+        Assert.Empty(_store.Reports);
+    }
+
+    [Fact]
+    public async Task RateLimitEnabled_false_turns_the_built_in_limiter_off()
+    {
+        var client = await StartAsync(o => { o.RateLimitEnabled = false; o.RateLimitCapacity = 1; o.RateLimitRefillPerSecond = 0.0001; });
+        var ct = TestContext.Current.CancellationToken;
+        for (var i = 0; i < 3; i++)
+        {
+            var response = await client.PostAsync(new Uri("/api/feedback", UriKind.Relative), Json(new { message = $"report {i}" }), ct);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Rate_limits_the_whole_endpoint_by_default()
     {
