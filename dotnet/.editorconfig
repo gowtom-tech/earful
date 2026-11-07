@@ -4,6 +4,7 @@ root = false
 indent_size = 4
 # because: feedback logging is a cold path (a few lines a day); LoggerMessage delegates would add noise, not speed
 dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
 # because: NotificationQueue is a queue, and keeps the same name as the TypeScript implementation
 dotnet_diagnostic.CA1711.severity = none
 # because: libraries here are consumed by apps, and ConfigureAwait(false) is used throughout already

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Discord webhook notifier for feedback-relay: one embed per report, files attached, a text-only fallback, never the reply email.</Description>
+    <RootNamespace>FeedbackRelay.Discord</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <ProjectReference Include="../FeedbackRelay.Core/FeedbackRelay.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+
+  </ItemGroup>
+</Project>

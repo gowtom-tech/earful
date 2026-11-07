@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FeedbackRelay.Core/FeedbackRelay.Core.csproj" />
+    <ProjectReference Include="../../src/FeedbackRelay.AspNetCore/FeedbackRelay.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/FeedbackRelay.Discord/FeedbackRelay.Discord.csproj" />
+    <ProjectReference Include="../../src/FeedbackRelay.MongoDB/FeedbackRelay.MongoDB.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

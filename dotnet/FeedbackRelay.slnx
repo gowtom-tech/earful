@@ -1,9 +1,14 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/FeedbackRelay.AspNetCore/FeedbackRelay.AspNetCore.csproj" />
+    <Project Path="src/FeedbackRelay.AzureBlob/FeedbackRelay.AzureBlob.csproj" />
     <Project Path="src/FeedbackRelay.Core/FeedbackRelay.Core.csproj" />
+    <Project Path="src/FeedbackRelay.Discord/FeedbackRelay.Discord.csproj" />
+    <Project Path="src/FeedbackRelay.MongoDB/FeedbackRelay.MongoDB.csproj" />
+    <Project Path="src/FeedbackRelay.PostgreSql/FeedbackRelay.PostgreSql.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FeedbackRelay.ContractHost/FeedbackRelay.ContractHost.csproj" />
+    <Project Path="tests/FeedbackRelay.Tests/FeedbackRelay.Tests.csproj" />
   </Folder>
 </Solution>
