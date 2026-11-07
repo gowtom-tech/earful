@@ -1,0 +1,74 @@
+# Dependency updates (OpenSSF Scorecard: Dependency-Update-Tool). Weekly, grouped, with a seven-day
+# cooldown so a release has a week to be yanked before we take it. Security updates are not delayed.
+# How to review these pull requests: CONTRIBUTING.md, "Dependency updates".
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels: [dependencies]
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: nuget
+    directory: /dotnet
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels: [dependencies, area/dotnet]
+    # The .NET packages ship these as runtime dependencies, so an update is a fix release.
+    commit-message:
+      prefix: fix
+      include: scope
+    groups:
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels: [dependencies, area/ci]
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies, area/ci]
+    commit-message:
+      prefix: test
+    groups:
+      test-services:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /docs
+    schedule:
+      interval: monthly
+    labels: [dependencies, area/docs]
+    commit-message:
+      prefix: docs
+    groups:
+      docs-site:
+        patterns: ["*"]
