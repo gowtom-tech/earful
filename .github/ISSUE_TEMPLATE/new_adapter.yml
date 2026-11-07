@@ -1,0 +1,52 @@
+name: New adapter
+description: Propose a new report store, file store or notifier, in this repository or as a community adapter.
+labels: [adapter/new, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read the [adapter guidelines](https://github.com/gowtom-tech/earful/blob/main/docs/adapters.md) first.
+        Most adapters are a better fit as a **community adapter** in your own repository, listed in the
+        [catalogue](https://github.com/gowtom-tech/earful/blob/main/docs/community-adapters.md); this issue is
+        the place to agree which.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Report store, File store, Notifier]
+    validations: { required: true }
+  - type: input
+    id: technology
+    attributes: { label: Technology, placeholder: "e.g. SQLite, Google Cloud Storage, Microsoft Teams, Mattermost" }
+    validations: { required: true }
+  - type: dropdown
+    id: languages
+    attributes:
+      label: Implementations
+      multiple: true
+      options: [TypeScript, .NET]
+    validations: { required: true }
+  - type: dropdown
+    id: home
+    attributes:
+      label: Where should it live?
+      options:
+        - "Community adapter: my own repository, listed in the catalogue"
+        - "In this repository (I will help maintain it)"
+        - "Not sure"
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Who would use it, and what does it add beyond the existing adapters or a few lines of your own code?
+    validations: { required: true }
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: The client library it wraps can be a peer dependency, under a licence that lets Earful users use it.
+          required: true
+        - label: It will run the shared conformance suite (stores) or follow the notifier rules in docs/adapters.md.
+          required: true

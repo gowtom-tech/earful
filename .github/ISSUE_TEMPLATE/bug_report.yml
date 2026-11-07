@@ -1,10 +1,28 @@
 name: Bug report
 description: Something does not work as documented.
-labels: [bug]
+labels: [bug, needs triage]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. **Security problems go to [private vulnerability reporting](https://github.com/gowtom-tech/earful/security/advisories/new), never here.**
+        Please remove webhook URLs, connection strings, emails and other secrets from everything you paste.
+  - type: dropdown
+    id: implementation
+    attributes:
+      label: Which part
+      multiple: true
+      options:
+        - Widget (@earful/widget, @earful/react)
+        - TypeScript server (@earful/core)
+        - .NET server (Earful.Core, Earful.AspNetCore)
+        - A store (PostgreSQL, MongoDB, S3, Azure Blob)
+        - A notifier (Discord, Slack, email)
+        - The HTTP contract or docs
+    validations: { required: true }
   - type: input
     id: packages
-    attributes: { label: Packages and versions, placeholder: "@earful/core 0.1.0, Earful.AspNetCore 0.1.0" }
+    attributes: { label: Packages and versions, placeholder: "@earful/core 0.1.0, @earful/postgres 0.1.0, Earful.AspNetCore 0.1.0" }
     validations: { required: true }
   - type: textarea
     id: what
@@ -12,8 +30,16 @@ body:
     validations: { required: true }
   - type: textarea
     id: repro
-    attributes: { label: How to reproduce, description: "The smallest setup that shows it. Please remove webhook URLs, emails and other secrets." }
+    attributes: { label: How to reproduce, description: "The smallest setup that shows it." }
     validations: { required: true }
   - type: input
     id: env
-    attributes: { label: Environment, placeholder: "Node 22 / .NET 10, Next.js 16, Chrome 141, PostgreSQL 17" }
+    attributes: { label: Environment, placeholder: "Node 24 / .NET 10, Next.js 16, Chrome 141, PostgreSQL 17" }
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I would like to send a pull request for this.

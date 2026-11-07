@@ -1,18 +1,128 @@
 name: release-please
 
+# Release Please keeps one release PR open from the conventional commits on main. Merging it tags each
+# changed package (core-v0.2.0, dotnet-v0.2.0, ...) and creates its GitHub Release with the changelog.
+#
+# Publishing is off until the repository variable EARFUL_PUBLISH is "true" (see docs/oss-practices.md,
+# "When public"). When on, npm packages are published with provenance through npm trusted publishing
+# (OIDC, no long-lived token), NuGet packages through NuGet trusted publishing, every published file
+# has signed provenance (npm provenance; GitHub build attestations for .nupkg files), and each release carries a CycloneDX SBOM.
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  release-please:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      dotnet_released: ${{ steps.release.outputs['dotnet--release_created'] }}
+      outputs: ${{ toJSON(steps.release.outputs) }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # Publishing to npm and NuGet is added once the names and owner are decided.
+
+  npm:
+    name: Publish to npm
+    needs: release-please
+    if: ${{ needs.release-please.outputs.releases_created == 'true' && vars.EARFUL_PUBLISH == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Node 24 ships npm 11, which trusted publishing needs. No dependency cache in a release job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      # npm signs a SLSA provenance statement for each package (shown on npmjs.com).
+      # pnpm publishes each public package whose version is not on the registry yet and skips the rest.
+      - name: Publish
+        run: pnpm -r --filter "./packages/*" publish --access public --no-git-checks
+        env:
+          NPM_CONFIG_PROVENANCE: "true"
+
+  nuget:
+    name: Publish to NuGet
+    needs: release-please
+    if: ${{ needs.release-please.outputs.dotnet_released == 'true' && vars.EARFUL_PUBLISH == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # NuGet trusted publishing
+      attestations: write
+    defaults:
+      run:
+        working-directory: dotnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: dotnet/global.json
+      - run: dotnet build Earful.slnx -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet pack Earful.slnx -c Release --no-build -o ../nuget-dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: nuget-dist/*.nupkg
+      - id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push
+        run: dotnet nuget push "../nuget-dist/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+
+  sbom:
+    name: Attach SBOM to each release
+    needs: release-please
+    if: ${{ needs.release-please.outputs.releases_created == 'true' && vars.EARFUL_PUBLISH == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # upload release assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: earful.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Upload to every release this run created
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OUTPUTS: ${{ needs.release-please.outputs.outputs }}
+        run: |
+          jq -r 'to_entries[] | select(.key | endswith("--tag_name")) | .value' <<<"$RELEASE_OUTPUTS" |
+            while read -r tag; do
+              gh release upload "$tag" earful.cdx.json --clobber --repo "$GITHUB_REPOSITORY"
+            done

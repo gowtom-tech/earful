@@ -7,8 +7,11 @@ on:
   pull_request:
     paths: ["dotnet/**", "contract/**", ".github/workflows/dotnet.yml"]
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 defaults:
   run:
@@ -16,25 +19,50 @@ defaults:
 
 jobs:
   build-test:
-    name: Build, unit tests, contract suite
-    runs-on: ubuntu-latest
+    # The libraries target net10.0 (the current LTS) only, so the matrix is over operating systems:
+    # ASP.NET Core hosts run on both. See docs/versioning.md#supported-runtimes.
+    name: Build and unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: dotnet/global.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - run: dotnet build Earful.slnx -c Release
-      - run: dotnet format Earful.slnx --verify-no-changes --no-restore
+      - if: runner.os == 'Linux'
+        run: dotnet format Earful.slnx --verify-no-changes --no-restore
       - run: dotnet test -c Release --no-build
-      - name: Contract suite against the .NET contract host
-        run: ./tests/run-contract.sh
+
+  contract:
+    name: Contract suite against the .NET contract host
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: dotnet/global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+      - run: ./tests/run-contract.sh
 
   adapters:
     name: Adapter tests (PostgreSQL, MongoDB, Azurite)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:17-alpine
@@ -48,12 +76,14 @@ jobs:
         image: mongo:8
         ports: ["27217:27017"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: dotnet/global.json
       # Azurite runs as a step, not a service: services cannot pass the flags it needs.
       - run: >-
-          docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite
+          docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite:3.37.0
           azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
       - run: dotnet test --project tests/Earful.IntegrationTests -c Release

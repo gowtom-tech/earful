@@ -2,6 +2,19 @@
 
 Thanks for helping. Small, focused changes with tests are the easiest to review and land.
 
+## Before you start
+
+- **Questions and ideas** go to [Discussions](https://github.com/gowtom-tech/earful/discussions);
+  bugs and agreed work go to issues. Security problems go to [SECURITY.md](SECURITY.md), never to
+  either.
+- **Looking for something to do?** Issues labelled
+  [`good first issue`](https://github.com/gowtom-tech/earful/labels/good%20first%20issue) are small
+  and well described; [`help wanted`](https://github.com/gowtom-tech/earful/labels/help%20wanted)
+  ones are bigger. Say in the issue that you are taking it, so two people do not.
+- **Talk before anything big.** A change to the contract, a breaking change, a new dependency in a
+  core package or a new adapter needs an agreed issue first; [GOVERNANCE.md](GOVERNANCE.md#how-decisions-are-made)
+  says why and how long it stays open.
+
 ## Setup
 
 Node 20+, pnpm 10, Docker (for adapter tests), .NET 10 SDK (for `dotnet/`).
@@ -55,13 +68,47 @@ dotnet test --project tests/Earful.IntegrationTests   # needs the compose servic
   library, as a peer dependency.
 - **Privacy is a feature.** Anything that would send more data to a third party, store more about
   the visitor, or make files public needs a discussion first (see docs/privacy.md).
-- Adding an adapter: see [docs/adapters.md](docs/adapters.md).
+- Adding an adapter: read the guidelines in [docs/adapters.md](docs/adapters.md) and decide, in an
+  issue, whether it lives here or as a [community adapter](docs/community-adapters.md).
 
-## Commits and releases
+## Commits
 
 [Conventional Commits](https://www.conventionalcommits.org/) (`feat(discord): ...`,
 `fix(core): ...`). Release Please reads them to version each package and write the changelogs, so
-the type decides the version bump: `fix` patch, `feat` minor, `feat!` or `BREAKING CHANGE:` major.
+the type decides the version bump: `fix` patch, `feat` minor, `feat!` or `BREAKING CHANGE:` major
+(one level lower while a package is 0.x; see [docs/versioning.md](docs/versioning.md)). Use the
+package as the scope.
+
+## Breaking changes and deprecations
+
+What may change, and how long a deprecated API is kept, is set by
+[docs/versioning.md](docs/versioning.md). In short: deprecate first (`@deprecated` in TypeScript,
+`[Obsolete]` in .NET, naming the replacement), keep it working through the deprecation window, then
+remove it in a breaking release with a section in [docs/upgrading.md](docs/upgrading.md).
+
+## Dependency updates
+
+Dependabot opens grouped pull requests every Monday for npm, NuGet, GitHub Actions and the test
+services, a week after each release (security updates come at once). Please do not open a pull
+request that only bumps a version; do send one if an upgrade needs code changes. Before merging a
+Dependabot pull request, a maintainer reads the whole diff, checks that CI ran and passed for the
+affected packages, and investigates every failure rather than re-running until green. Actions are
+pinned by commit SHA with the version in a comment; keep it that way when you edit a workflow.
+
+## Releases
+
+Maintainers only, and mostly automatic:
+
+1. Release Please keeps a release pull request open on `main`, listing every package whose version
+   will change and its changelog.
+2. Merging it tags each changed package (`core-v0.2.0`, `dotnet-v0.2.0`, ...) and creates its GitHub
+   Release.
+3. When publishing is switched on, the same workflow publishes the changed npm packages with
+   provenance and the NuGet packages with attestations, and attaches an SBOM to each release
+   (`.github/workflows/release-please.yml`).
+
+Nobody publishes from a laptop: every published version can be traced to the commit and workflow
+that built it.
 
 ## Pull requests
 
@@ -69,4 +116,5 @@ Describe what changes for someone running it, link the issue, and tick the templ
 CI must be green.
 
 By contributing you agree that your contributions are licensed under the MIT licence, and to follow
-the [Code of Conduct](CODE_OF_CONDUCT.md).
+the [Code of Conduct](CODE_OF_CONDUCT.md). How the project is run, and how to become a maintainer, is
+in [GOVERNANCE.md](GOVERNANCE.md).

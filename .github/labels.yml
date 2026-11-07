@@ -1,0 +1,111 @@
+# Source of truth for the repository's labels, synced by .github/workflows/labels.yml.
+# Type labels feed the release notes; area and adapter labels route issues to whoever owns that part
+# (MAINTAINERS.md). Release Please creates and uses the "autorelease:" labels itself.
+
+# Type
+- name: bug
+  color: d73a4a
+  description: Something does not work as documented
+- name: enhancement
+  color: a2eeef
+  description: New capability or improvement
+- name: documentation
+  color: 0075ca
+  description: Docs only
+- name: chore
+  color: c5def5
+  description: Housekeeping, tooling, CI
+- name: dependencies
+  color: 0366d6
+  description: Updates a dependency (Dependabot)
+- name: security
+  color: b60205
+  description: Security hardening (report vulnerabilities privately, see SECURITY.md)
+- name: breaking change
+  color: e11d21
+  description: Needs a major version (minor before 1.0) and a migration note
+- name: deprecation
+  color: fbca04
+  description: Deprecates a public API (docs/versioning.md)
+
+# Area
+- name: area/contract
+  color: 5319e7
+  description: The HTTP contract (docs/contract.md, contract/); changes both servers
+- name: area/core
+  color: 1d76db
+  description: "@earful/core"
+- name: area/widget
+  color: 1d76db
+  description: "@earful/widget and @earful/react"
+- name: area/dotnet
+  color: 1d76db
+  description: The .NET packages (Earful.*)
+- name: area/ci
+  color: 1d76db
+  description: Workflows, release, repository tooling
+- name: area/docs
+  color: 1d76db
+  description: Documentation and the docs site
+
+# Adapters (stores and notifiers)
+- name: adapter/new
+  color: 0e8a16
+  description: Proposal for a new store or notifier
+- name: adapter/postgres
+  color: c2e0c6
+  description: PostgreSQL store (TypeScript and .NET)
+- name: adapter/mongodb
+  color: c2e0c6
+  description: MongoDB / Cosmos DB store (TypeScript and .NET)
+- name: adapter/s3
+  color: c2e0c6
+  description: S3-compatible file store
+- name: adapter/azure-blob
+  color: c2e0c6
+  description: Azure Blob file store (TypeScript and .NET)
+- name: adapter/discord
+  color: c2e0c6
+  description: Discord notifier (TypeScript and .NET)
+- name: adapter/slack
+  color: c2e0c6
+  description: Slack notifier
+- name: adapter/email
+  color: c2e0c6
+  description: Email notifier
+
+# Status
+- name: needs triage
+  color: ededed
+  description: Not looked at by a maintainer yet
+- name: needs info
+  color: fef2c0
+  description: Waiting for the reporter
+- name: accepted
+  color: 0e8a16
+  description: A maintainer agrees this should be done
+- name: blocked
+  color: 000000
+  description: Waiting on something outside this issue
+- name: duplicate
+  color: cfd3d7
+  description: Already reported
+- name: wontfix
+  color: ffffff
+  description: Not going to be done (the issue says why)
+
+# Contributors
+- name: good first issue
+  color: 7057ff
+  description: Small, well-described, a good place to start
+- name: help wanted
+  color: 008672
+  description: Maintainers would welcome a pull request
+
+# Release Please
+- name: "autorelease: pending"
+  color: ededed
+  description: Release PR merged, release not yet tagged
+- name: "autorelease: tagged"
+  color: ededed
+  description: Release PR merged and tagged

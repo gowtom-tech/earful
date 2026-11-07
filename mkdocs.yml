@@ -1,0 +1,53 @@
+# Docs site skeleton (MkDocs + Material, as the Testcontainers docs sites use).
+# Build locally: uvx --with-requirements docs/requirements.txt mkdocs serve
+# CI builds it with --strict (.github/workflows/docs.yml); publishing it waits for the repository to be public.
+site_name: Earful
+site_description: A feedback button for your web app that keeps the reports yours.
+repo_url: https://github.com/gowtom-tech/earful
+repo_name: gowtom-tech/earful
+edit_uri: edit/main/docs/
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/brightness-7, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/brightness-4, name: Light mode }
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+
+validation:
+  # Pages link to source files outside docs/ (packages/, dotnet/, the root community files); those
+  # resolve on GitHub and are checked by scripts/check-links.mjs instead.
+  links:
+    not_found: info
+    unrecognized_links: info
+    anchors: warn
+
+not_in_nav: |
+  /research.md
+  /oss-practices.md
+
+nav:
+  - Home: index.md
+  - Using Earful:
+      - HTTP contract: contract.md
+      - Privacy: privacy.md
+      - Versioning and support: versioning.md
+      - Upgrading: upgrading.md
+  - Adapters:
+      - Catalogue: community-adapters.md
+      - Writing an adapter: adapters.md

@@ -10,9 +10,9 @@ services:
     image: mongo:8
     ports: ["27217:27017"]
   azurite:
-    image: mcr.microsoft.com/azure-storage/azurite
+    image: mcr.microsoft.com/azure-storage/azurite:3.37.0
     command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
     ports: ["10200:10000"]
   s3:
-    image: adobe/s3mock
+    image: adobe/s3mock:5.2.3
     ports: ["9200:9090"]

@@ -1,16 +1,39 @@
 # Security policy
 
+Earful handles what your visitors type and the screenshots and recordings they attach, so security
+reports get priority over everything else.
+
 ## Supported versions
 
-Until 1.0, only the latest release of each package gets security fixes.
+| Package | Supported |
+|---|---|
+| Each `@earful/*` npm package | The latest minor release (0.x) |
+| `Earful.*` NuGet packages | The latest minor release (0.x) |
+
+From 1.0, the latest minor of the current major, and the previous major for six months after a new
+major is released.
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue.** Use GitHub's private vulnerability reporting ("Report a
-vulnerability" under the Security tab), or email **security@TODO-set-before-going-public**.
+Please **do not open a public issue, discussion or pull request.**
 
-Include what you found, how to reproduce it, and the impact you expect. We aim to acknowledge within
-3 working days and to agree a disclosure date with you.
+- Preferred: GitHub [private vulnerability reporting](https://github.com/gowtom-tech/earful/security/advisories/new)
+  ("Report a vulnerability" under the Security tab).
+- Or email **security@TODO-set-before-going-public**.
+
+Include what you found, how to reproduce it, the versions affected and the impact you expect.
+
+## What happens next
+
+| Step | Target |
+|---|---|
+| We acknowledge your report | 3 working days |
+| We confirm or rule out the problem, and tell you our plan | 10 working days |
+| A fix is released | Agreed with you; 90 days at most |
+
+Fixes are released as patch versions of every supported line. We publish a GitHub security advisory
+(with a CVE where it applies), credit you unless you would rather not be named, and agree the
+disclosure date with you. Please give us that time before talking about it in public.
 
 ## In scope
 
@@ -19,4 +42,15 @@ notifier ping people or render attacker-controlled markup; store a file type oth
 pictures and videos; bypass size or rate limits enough to exhaust a server; or learn a reply email
 from a notification.
 
+Out of scope: problems that need an attacker who already controls the host application or its
+configuration, and denial of service by sheer traffic volume against a server with rate limiting
+turned off.
+
 The defaults are described in [docs/privacy.md](docs/privacy.md).
+
+## How releases are protected
+
+Once publishing is switched on (see [docs/oss-practices.md](docs/oss-practices.md)), npm packages are
+published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements),
+NuGet packages carry GitHub build attestations, and each release has a CycloneDX SBOM attached.
+Workflows use pinned actions and least-privilege tokens.
