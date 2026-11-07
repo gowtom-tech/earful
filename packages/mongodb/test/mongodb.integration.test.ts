@@ -1,10 +1,10 @@
-import { report, services, triageStoreConformance, uniqueName } from "@feedback-relay/test-support";
+import { report, services, triageStoreConformance, uniqueName } from "@earful/test-support";
 import { MongoClient } from "mongodb";
 import { afterAll, describe, expect, it } from "vitest";
 import { MongoFeedbackStore } from "../src/index.js";
 
 const client = new MongoClient(services.mongoUrl, { serverSelectionTimeoutMS: 5000 });
-const db = client.db(uniqueName("feedback_relay_test"));
+const db = client.db(uniqueName("earful_test"));
 
 afterAll(async () => {
   await db.dropDatabase();

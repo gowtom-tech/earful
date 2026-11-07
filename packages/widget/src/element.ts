@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, type Limits } from "@feedback-relay/core/rules";
+import { DEFAULT_LIMITS, type Limits } from "@earful/core/rules";
 import {
   ACCEPT,
   attachmentProblem,
@@ -55,9 +55,9 @@ export const DEFAULT_CATEGORIES: readonly Category[] = [
 ];
 
 /** Fired on the element after a report is accepted; `detail.id` is the report's id. */
-export const SENT_EVENT = "feedback-relay:sent";
+export const SENT_EVENT = "earful:sent";
 /** Dispatch this on `window` to open the widget from anywhere (a menu item, an error page). */
-export const OPEN_EVENT = "feedback-relay:open";
+export const OPEN_EVENT = "earful:open";
 
 type Capture = "none" | "screenshot" | "recording";
 
@@ -66,9 +66,9 @@ const fill = (template: string, values: Record<string, string | number>) =>
 
 const TEMPLATE = `
 <button type="button" part="tab" class="tab" data-tab></button>
-<div part="panel" class="panel" role="dialog" aria-labelledby="fr-title" hidden>
+<div part="panel" class="panel" role="dialog" aria-labelledby="earful-title" hidden>
   <div class="head">
-    <h2 id="fr-title" data-heading></h2>
+    <h2 id="earful-title" data-heading></h2>
     <button type="button" class="icon" data-close><span aria-hidden="true">×</span></button>
   </div>
   <form data-form novalidate>
@@ -99,14 +99,14 @@ const TEMPLATE = `
 </div>`;
 
 /**
- * `<feedback-relay endpoint="/api/feedback">`: a slim tab on the right edge that opens a short
+ * `<earful-feedback endpoint="/api/feedback">`: a slim tab on the right edge that opens a short
  * form. Attributes: `endpoint` (required), `page` (defaults to location.pathname), `capture="off"`
  * to hide the screenshot and record buttons, `max-recording-seconds` (default 30). Properties:
  * `strings`, `categories`, `limits`, `requestInit` (extra headers such as a CSRF token), `fetcher`.
- * Theme with CSS custom properties (`--fr-accent`, `--fr-font`, ...) or `::part(tab)` /
+ * Theme with CSS custom properties (`--earful-accent`, `--earful-font`, ...) or `::part(tab)` /
  * `::part(panel)`.
  */
-export class FeedbackRelayElement extends HTMLElement {
+export class EarfulElement extends HTMLElement {
   static observedAttributes = ["capture", "max-recording-seconds"];
 
   strings: WidgetStrings = { ...DEFAULT_STRINGS };
@@ -169,7 +169,7 @@ export class FeedbackRelayElement extends HTMLElement {
 
   #q<T extends HTMLElement = HTMLElement>(selector: string): T {
     const found = this.#root.querySelector<T>(selector);
-    if (!found) throw new Error(`feedback-relay: missing ${selector}`);
+    if (!found) throw new Error(`earful: missing ${selector}`);
     return found;
   }
 
@@ -423,8 +423,8 @@ export class FeedbackRelayElement extends HTMLElement {
 }
 
 /** Registers the element (once) under `tagName`. */
-export function defineFeedbackRelay(tagName = "feedback-relay"): void {
+export function defineEarful(tagName = "earful-feedback"): void {
   if (typeof customElements !== "undefined" && !customElements.get(tagName)) {
-    customElements.define(tagName, class extends FeedbackRelayElement {});
+    customElements.define(tagName, class extends EarfulElement {});
   }
 }

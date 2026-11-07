@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/mongodb",
+  "name": "@earful/mongodb",
   "version": "0.1.0",
-  "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for feedback-relay reports.",
+  "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for Earful reports.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -21,13 +21,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@feedback-relay/core": "workspace:^",
+    "@earful/core": "workspace:^",
     "mongodb": ">=6"
   },
   "devDependencies": {
-    "@feedback-relay/core": "workspace:*",
+    "@earful/core": "workspace:*",
     "mongodb": "^7.8.0",
-    "@feedback-relay/test-support": "workspace:*"
+    "@earful/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=20"

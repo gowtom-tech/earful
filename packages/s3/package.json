@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/s3",
+  "name": "@earful/s3",
   "version": "0.1.0",
-  "description": "S3-compatible private file storage for feedback-relay (AWS S3, Cloudflare R2, MinIO, Backblaze B2...).",
+  "description": "S3-compatible private file storage for Earful (AWS S3, Cloudflare R2, MinIO, Backblaze B2...).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -21,13 +21,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@feedback-relay/core": "workspace:^",
+    "@earful/core": "workspace:^",
     "@aws-sdk/client-s3": ">=3"
   },
   "devDependencies": {
-    "@feedback-relay/core": "workspace:*",
+    "@earful/core": "workspace:*",
     "@aws-sdk/client-s3": "^3.1164.0",
-    "@feedback-relay/test-support": "workspace:*"
+    "@earful/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=20"

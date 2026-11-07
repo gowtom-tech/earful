@@ -1,13 +1,13 @@
 # Writing an adapter
 
-Adapters are small on purpose. Each is its own package, depends only on `@feedback-relay/core`
+Adapters are small on purpose. Each is its own package, depends only on `@earful/core`
 (as a peer) and on the client library it wraps (also a peer), and implements one interface from
 [`packages/core/src/types.ts`](../packages/core/src/types.ts).
 
 ## A notifier
 
 ```ts
-import { type FeedbackNotification, type Notifier, renderText } from "@feedback-relay/core";
+import { type FeedbackNotification, type Notifier, renderText } from "@earful/core";
 
 export class MattermostNotifier implements Notifier {
   readonly name = "mattermost";
@@ -58,7 +58,7 @@ order, with keys `{reportId}/{n}.{extension}` (n from 1). Storage must be privat
 Every store runs the shared conformance suite, so all stores behave the same:
 
 ```ts
-import { triageStoreConformance, fileStoreConformance } from "@feedback-relay/test-support";
+import { triageStoreConformance, fileStoreConformance } from "@earful/test-support";
 
 triageStoreConformance("MyStore", async () => new MyStore(/* a fresh table or collection */));
 fileStoreConformance("MyFileStore", async () => new MyFileStore(/* a fresh bucket */));
@@ -79,7 +79,7 @@ service is missing. Add your service to the compose file and to the CI workflow.
 
 ## .NET
 
-The same interfaces exist in `dotnet/src/FeedbackRelay.Core/Abstractions.cs` (`IFeedbackStore`,
+The same interfaces exist in `dotnet/src/Earful.Core/Abstractions.cs` (`IFeedbackStore`,
 `ITriageStore`, `IFileStore`, `INotifier`). Register yours with `AddStore`, `AddFileStore` or
-`AddNotifier` on the builder `AddFeedbackRelay()` returns. Stores in both languages should write the
+`AddNotifier` on the builder `AddEarful()` returns. Stores in both languages should write the
 same schema so that a database can be shared.

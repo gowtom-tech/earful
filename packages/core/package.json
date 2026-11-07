@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/core",
+  "name": "@earful/core",
   "version": "0.1.0",
-  "description": "Validation, file sniffing, ordering and the HTTP handler for feedback-relay servers. Framework-free; runs on Node, Next.js route handlers, Bun and Deno.",
+  "description": "Validation, file sniffing, ordering and the HTTP handler for Earful servers. Framework-free; runs on Node, Next.js route handlers, Bun and Deno.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -46,6 +46,6 @@
     "screenshot"
   ],
   "devDependencies": {
-    "@feedback-relay/test-support": "workspace:*"
+    "@earful/test-support": "workspace:*"
   }
 }

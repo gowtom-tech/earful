@@ -76,7 +76,7 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
   const timeoutMs = options.notifyTimeoutMs ?? 30_000;
 
   if (!options.files) {
-    logger.info("feedback-relay: no file store configured; attached files will only reach the notifiers");
+    logger.info("earful: no file store configured; attached files will only reach the notifiers");
   }
 
   const deliver = async (notification: FeedbackNotification) => {

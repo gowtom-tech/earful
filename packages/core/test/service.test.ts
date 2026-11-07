@@ -37,7 +37,7 @@ describe("FeedbackService", () => {
     const { store, notifier, service } = setup();
     const result = await service.submit(
       { category: "bug", message: "Checkout fails", contactEmail: "me@example.com", page: "/checkout?step=2" },
-      { reporterId: "user-1", reporterLabel: "kevin" },
+      { reporterId: "user-1", reporterLabel: "sam" },
     );
     expect(result).toEqual({ ok: true, id: ID });
     expect(store.reports.get(ID)).toEqual<FeedbackReport>({
@@ -63,7 +63,7 @@ describe("FeedbackService", () => {
       message: "Checkout fails",
       page: "/checkout",
       replyPossible: true,
-      reporterLabel: "kevin",
+      reporterLabel: "sam",
       filesNote: null,
     });
     expect(JSON.stringify(ping)).not.toContain("me@example.com");

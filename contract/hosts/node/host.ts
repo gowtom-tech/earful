@@ -3,14 +3,8 @@
  * ways over in-memory adapters, plus the inspection routes the suite reads. Test-only.
  */
 import { createServer, type Server } from "node:http";
-import {
-  createFeedbackHandler,
-  type FeedbackHandlerOptions,
-  inlineDispatcher,
-  renderText,
-  TokenBucketRateLimiter,
-} from "@feedback-relay/core";
-import { toNodeListener } from "@feedback-relay/core/node";
+import { createFeedbackHandler, type FeedbackHandlerOptions, inlineDispatcher, renderText, TokenBucketRateLimiter } from "@earful/core";
+import { toNodeListener } from "@earful/core/node";
 import {
   FailingFileStore,
   FailingNotifier,
@@ -18,7 +12,7 @@ import {
   MemoryFileStore,
   RecordingNotifier,
   silentLogger,
-} from "@feedback-relay/core/testing";
+} from "@earful/core/testing";
 
 export function createContractHost(): Server {
   const store = new MemoryFeedbackStore();

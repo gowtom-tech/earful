@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/azure-blob",
+  "name": "@earful/azure-blob",
   "version": "0.1.0",
-  "description": "Azure Blob Storage private file storage for feedback-relay.",
+  "description": "Azure Blob Storage private file storage for Earful.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -21,13 +21,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@feedback-relay/core": "workspace:^",
+    "@earful/core": "workspace:^",
     "@azure/storage-blob": ">=12"
   },
   "devDependencies": {
-    "@feedback-relay/core": "workspace:*",
+    "@earful/core": "workspace:*",
     "@azure/storage-blob": "^12.34.0",
-    "@feedback-relay/test-support": "workspace:*"
+    "@earful/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=20"

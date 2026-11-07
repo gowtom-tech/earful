@@ -12,7 +12,7 @@ import {
   type MessageKey,
   type Messages,
   VIDEO_MIME_TYPES,
-} from "@feedback-relay/core/rules";
+} from "@earful/core/rules";
 
 /** What the file input offers. */
 export const ACCEPT = [...IMAGE_MIME_TYPES, ...VIDEO_MIME_TYPES].join(",");

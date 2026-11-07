@@ -1,6 +1,6 @@
-import { createFeedbackHandler, inlineDispatcher } from "@feedback-relay/core";
-import { RecordingNotifier, sampleFile, silentLogger } from "@feedback-relay/core/testing";
-import { fileStoreConformance, services, triageStoreConformance, uniqueName } from "@feedback-relay/test-support";
+import { createFeedbackHandler, inlineDispatcher } from "@earful/core";
+import { RecordingNotifier, sampleFile, silentLogger } from "@earful/core/testing";
+import { fileStoreConformance, services, triageStoreConformance, uniqueName } from "@earful/test-support";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresFeedbackStore, PostgresFileStore } from "../src/index.js";

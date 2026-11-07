@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/react",
+  "name": "@earful/react",
   "version": "0.1.0",
-  "description": "React wrapper for the feedback-relay widget. Works in Next.js (client component).",
+  "description": "React wrapper for the Earful widget. Works in Next.js (client component).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -10,7 +10,7 @@
   },
   "files": ["dist", "src"],
   "scripts": { "build": "tsc -p tsconfig.build.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "dependencies": { "@feedback-relay/widget": "workspace:^" },
+  "dependencies": { "@earful/widget": "workspace:^" },
   "peerDependencies": { "react": ">=18" },
   "devDependencies": { "@types/react": "^19.3.0", "@types/react-dom": "^19.2.0", "react": "^19.3.1", "react-dom": "^19.3.1" },
   "engines": { "node": ">=20" }

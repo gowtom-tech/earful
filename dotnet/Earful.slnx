@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Earful.AspNetCore/Earful.AspNetCore.csproj" />
+    <Project Path="src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
+    <Project Path="src/Earful.Core/Earful.Core.csproj" />
+    <Project Path="src/Earful.Discord/Earful.Discord.csproj" />
+    <Project Path="src/Earful.MongoDB/Earful.MongoDB.csproj" />
+    <Project Path="src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Earful.ContractHost/Earful.ContractHost.csproj" />
+    <Project Path="tests/Earful.Tests/Earful.Tests.csproj" />
+  </Folder>
+</Solution>

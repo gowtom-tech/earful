@@ -1,4 +1,4 @@
-// Side-effect entry: `import "@feedback-relay/widget/auto"` or the <script> build defines <feedback-relay>.
-import { defineFeedbackRelay } from "./element.js";
+// Side-effect entry: `import "@earful/widget/auto"` or the <script> build defines <earful-feedback>.
+import { defineEarful } from "./element.js";
 
-defineFeedbackRelay();
+defineEarful();

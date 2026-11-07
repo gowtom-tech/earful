@@ -1,9 +1,9 @@
-// The single-file build for a plain <script> tag: defines <feedback-relay> on load.
+// The single-file build for a plain <script> tag: defines <earful-feedback> on load.
 import { build } from "esbuild";
 
 await build({
   entryPoints: [new URL("../src/auto.ts", import.meta.url).pathname],
-  outfile: new URL("../dist/feedback-relay.js", import.meta.url).pathname,
+  outfile: new URL("../dist/earful.js", import.meta.url).pathname,
   bundle: true,
   minify: true,
   format: "iife",

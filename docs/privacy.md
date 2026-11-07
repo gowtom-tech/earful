@@ -1,6 +1,6 @@
 # Privacy and security defaults
 
-feedback-relay is built so that a host can describe, in one paragraph of its privacy notice, exactly
+Earful is built so that a host can describe, in one paragraph of its privacy notice, exactly
 where a visitor's report goes. This page is that paragraph's source.
 
 ## What is stored, and where
@@ -43,7 +43,7 @@ Only what your notifiers send, and only after the report is stored:
 
 ## Retention and deletion
 
-feedback-relay keeps reports until you delete them. Recommended:
+Earful keeps reports until you delete them. Recommended:
 
 - Decide a retention period (for example 12 months) and delete older rows and files on a schedule.
 - On account deletion, call `anonymizeReporter(userId)` on the store, then `files.delete(fileKeys)`

@@ -1,5 +1,5 @@
 {
-  "name": "feedback-relay-monorepo",
+  "name": "earful-monorepo",
   "private": true,
   "description": "In-app feedback widget plus server libraries that keep reports in your own database and ping your own chat.",
   "license": "MIT",

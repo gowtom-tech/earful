@@ -1,4 +1,4 @@
-# HTTP contract, version 1
+# Earful HTTP contract, version 1
 
 This is the whole interface between the widget and a server. Any server that follows it works with
 the widget, and the contract test suite (`contract/suite`) checks a server against it. The

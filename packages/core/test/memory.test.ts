@@ -1,4 +1,4 @@
-import { fileStoreConformance, triageStoreConformance } from "@feedback-relay/test-support";
+import { fileStoreConformance, triageStoreConformance } from "@earful/test-support";
 import { MemoryFeedbackStore, MemoryFileStore } from "../src/testing.js";
 
 triageStoreConformance("MemoryFeedbackStore", async () => new MemoryFeedbackStore());

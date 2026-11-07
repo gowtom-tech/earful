@@ -1,5 +1,5 @@
 import type { ContainerClient } from "@azure/storage-blob";
-import type { AcceptedFile, FileStore, StoredFile } from "@feedback-relay/core";
+import type { AcceptedFile, FileStore, StoredFile } from "@earful/core";
 
 /**
  * Screenshots and recordings in an Azure Blob Storage container, as `{reportId}/{n}.{ext}`: our

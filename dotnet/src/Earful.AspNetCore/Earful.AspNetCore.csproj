@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The Earful endpoint for ASP.NET Core minimal APIs: app.MapEarful("/api/feedback").</Description>
+    <RootNamespace>Earful.AspNetCore</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

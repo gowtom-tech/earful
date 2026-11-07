@@ -6,8 +6,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 port="${CONTRACT_PORT:-5299}"
 
-dotnet build "$here/FeedbackRelay.ContractHost" -c Release --nologo -v quiet
-dotnet run --project "$here/FeedbackRelay.ContractHost" -c Release --no-build -- --urls "http://127.0.0.1:$port" &
+dotnet build "$here/Earful.ContractHost" -c Release --nologo -v quiet
+dotnet run --project "$here/Earful.ContractHost" -c Release --no-build -- --urls "http://127.0.0.1:$port" &
 host=$!
 trap 'kill $host 2>/dev/null || true; wait $host 2>/dev/null || true' EXIT
 

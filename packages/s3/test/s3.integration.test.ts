@@ -1,6 +1,6 @@
 import { CreateBucketCommand, GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { sampleFile } from "@feedback-relay/core/testing";
-import { fileStoreConformance, services, uniqueName } from "@feedback-relay/test-support";
+import { sampleFile } from "@earful/core/testing";
+import { fileStoreConformance, services, uniqueName } from "@earful/test-support";
 import { beforeAll, describe, expect, it } from "vitest";
 import { S3FileStore } from "../src/index.js";
 
@@ -10,7 +10,7 @@ const s3 = new S3Client({
   forcePathStyle: true,
   credentials: { accessKeyId: "test", secretAccessKey: "test" },
 });
-const bucket = uniqueName("fr-test").replaceAll("_", "-").toLowerCase();
+const bucket = uniqueName("earful-test").replaceAll("_", "-").toLowerCase();
 
 beforeAll(async () => {
   await s3.send(new CreateBucketCommand({ Bucket: bucket }));

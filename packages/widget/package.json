@@ -1,12 +1,12 @@
 {
-  "name": "@feedback-relay/widget",
+  "name": "@earful/widget",
   "version": "0.1.0",
   "description": "A framework-free feedback widget (web component): a right-edge tab, bug/idea/other, optional reply email, paste or capture a screenshot, record 30 s of screen. Posts to your own endpoint.",
   "license": "MIT",
   "type": "module",
   "sideEffects": [
     "./dist/auto.js",
-    "./dist/feedback-relay.js"
+    "./dist/earful.js"
   ],
   "exports": {
     ".": {
@@ -24,9 +24,9 @@
       "types": "./dist/attachments.d.ts",
       "default": "./dist/attachments.js"
     },
-    "./feedback-relay.js": "./dist/feedback-relay.js"
+    "./earful.js": "./dist/earful.js"
   },
-  "unpkg": "./dist/feedback-relay.js",
+  "unpkg": "./dist/earful.js",
   "files": [
     "dist",
     "src"
@@ -36,7 +36,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@feedback-relay/core": "workspace:^"
+    "@earful/core": "workspace:^"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

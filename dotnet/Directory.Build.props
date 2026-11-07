@@ -8,10 +8,10 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <Version>0.1.0</Version>
-    <Authors>The feedback-relay authors</Authors>
+    <Authors>The Earful authors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/OWNER/feedback-relay</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/OWNER/feedback-relay</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/gowtom-tech/earful</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/gowtom-tech/earful</RepositoryUrl>
     <PackageTags>feedback;bug-report;widget;discord;screenshot</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

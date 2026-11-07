@@ -1,13 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { defineFeedbackRelay, type FeedbackRelayElement, openFeedback, SENT_EVENT } from "../src/index.js";
+import { defineEarful, type EarfulElement, openFeedback, SENT_EVENT } from "../src/index.js";
 
-beforeAll(() => defineFeedbackRelay("fr-test"));
+beforeAll(() => defineEarful("earful-test"));
 afterEach(() => document.body.replaceChildren());
 
 type Call = { url: string; init: RequestInit };
 
 function mount(responses: Response[] = [new Response(JSON.stringify({ id: "abc" }), { status: 202 })], attrs: Record<string, string> = {}) {
-  const el = document.createElement("fr-test") as FeedbackRelayElement;
+  const el = document.createElement("earful-test") as EarfulElement;
   el.setAttribute("endpoint", "/api/feedback");
   el.setAttribute("page", "/pricing");
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -34,7 +34,7 @@ async function submit(q: <T extends HTMLElement>(s: string) => T) {
   for (let i = 0; i < 5; i++) await flush();
 }
 
-describe("<feedback-relay>", () => {
+describe("<earful-feedback>", () => {
   it("shows a Feedback tab and opens the form on click", () => {
     const { q } = mount();
     expect(q("[data-tab]").textContent).toBe("Feedback");

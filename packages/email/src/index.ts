@@ -1,4 +1,4 @@
-import { type FeedbackNotification, type Logger, type Notifier, renderText } from "@feedback-relay/core";
+import { type FeedbackNotification, type Logger, type Notifier, renderText } from "@earful/core";
 
 /** One email, in the shape most senders take (nodemailer's sendMail, Resend, SES wrappers...). */
 export interface FeedbackEmail {

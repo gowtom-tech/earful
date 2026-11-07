@@ -2,8 +2,8 @@
  * Shared behaviour tests for storage adapters. A new adapter calls these from its own test file,
  * so every store behaves the same way (docs/adapters.md).
  */
-import type { AcceptedFile, FeedbackReport, FileStore, TriageStore } from "@feedback-relay/core";
-import { sampleFile } from "@feedback-relay/core/testing";
+import type { AcceptedFile, FeedbackReport, FileStore, TriageStore } from "@earful/core";
+import { sampleFile } from "@earful/core/testing";
 import { describe, expect, it } from "vitest";
 
 let counter = 0;

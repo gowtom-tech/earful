@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Adapter tests against real PostgreSQL, MongoDB and Azurite. Deliberately not in Earful.slnx,
+       so a plain dotnet test runs unit tests only; run these by project path (dotnet/README.md). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
+    <ProjectReference Include="../../src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
+    <ProjectReference Include="../../src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: input
     id: packages
-    attributes: { label: Packages and versions, placeholder: "@feedback-relay/core 0.1.0, FeedbackRelay.AspNetCore 0.1.0" }
+    attributes: { label: Packages and versions, placeholder: "@earful/core 0.1.0, Earful.AspNetCore 0.1.0" }
     validations: { required: true }
   - type: textarea
     id: what

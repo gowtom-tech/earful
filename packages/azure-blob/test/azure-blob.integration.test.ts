@@ -1,6 +1,6 @@
 import { BlobServiceClient, StorageSharedKeyCredential } from "@azure/storage-blob";
-import { sampleFile } from "@feedback-relay/core/testing";
-import { fileStoreConformance, services, uniqueName } from "@feedback-relay/test-support";
+import { sampleFile } from "@earful/core/testing";
+import { fileStoreConformance, services, uniqueName } from "@earful/test-support";
 import { afterAll, describe, expect, it } from "vitest";
 import { AzureBlobFileStore } from "../src/index.js";
 
@@ -11,7 +11,7 @@ const service = new BlobServiceClient(services.azuriteBlobUrl, new StorageShared
 const containers: string[] = [];
 
 function freshContainer() {
-  const name = uniqueName("fr-test").replaceAll("_", "-").toLowerCase();
+  const name = uniqueName("earful-test").replaceAll("_", "-").toLowerCase();
   containers.push(name);
   return service.getContainerClient(name);
 }

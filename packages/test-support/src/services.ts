@@ -3,10 +3,10 @@
  * override with the environment variables. These tests fail (never skip) when a service is missing.
  */
 export const services = {
-  postgresUrl: process.env.FEEDBACK_RELAY_POSTGRES_URL ?? "postgres://postgres:feedback@localhost:54329/feedback",
-  mongoUrl: process.env.FEEDBACK_RELAY_MONGO_URL ?? "mongodb://localhost:27217",
-  azuriteBlobUrl: process.env.FEEDBACK_RELAY_AZURITE_BLOB_URL ?? "http://127.0.0.1:10200/devstoreaccount1",
-  s3Endpoint: process.env.FEEDBACK_RELAY_S3_ENDPOINT ?? "http://127.0.0.1:9200",
+  postgresUrl: process.env.EARFUL_POSTGRES_URL ?? "postgres://postgres:feedback@localhost:54329/feedback",
+  mongoUrl: process.env.EARFUL_MONGO_URL ?? "mongodb://localhost:27217",
+  azuriteBlobUrl: process.env.EARFUL_AZURITE_BLOB_URL ?? "http://127.0.0.1:10200/devstoreaccount1",
+  s3Endpoint: process.env.EARFUL_S3_ENDPOINT ?? "http://127.0.0.1:9200",
 };
 
 /** A name no other test run uses. */

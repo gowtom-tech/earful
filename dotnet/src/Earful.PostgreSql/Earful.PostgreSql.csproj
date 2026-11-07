@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PostgreSQL report store for Earful (Npgsql), with triage and account-deletion support.</Description>
+    <RootNamespace>Earful.PostgreSql</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

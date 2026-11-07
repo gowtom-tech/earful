@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 /**
- * Tests run against each package's TypeScript source, not its build: every `@feedback-relay/*`
+ * Tests run against each package's TypeScript source, not its build: every `@earful/*`
  * import is resolved through the package's "source" export condition.
  */
 function sourceAliases() {
@@ -18,7 +18,7 @@ function sourceAliases() {
       });
     }
   }
-  // Longest first, so "@feedback-relay/core/rules" wins over "@feedback-relay/core".
+  // Longest first, so "@earful/core/rules" wins over "@earful/core".
   return aliases.sort((a, b) => b.find.length - a.find.length);
 }
 

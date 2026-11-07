@@ -1,14 +1,7 @@
-import {
-  type FeedbackReport,
-  type FeedbackStatus,
-  type ListOptions,
-  type StoredFile,
-  type TriageStore,
-  toIdPrefix,
-} from "@feedback-relay/core";
+import { type FeedbackReport, type FeedbackStatus, type ListOptions, type StoredFile, type TriageStore, toIdPrefix } from "@earful/core";
 import type { Collection, Db } from "mongodb";
 
-/** A stored report. `_id` is the UUID as a string, the same as the .NET FeedbackRelay.MongoDB store. */
+/** A stored report. `_id` is the UUID as a string, the same as the .NET Earful.MongoDB store. */
 export interface FeedbackDocument {
   _id: string;
   category: string;

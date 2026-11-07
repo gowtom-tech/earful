@@ -4,15 +4,15 @@ import {
   type Category,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,
-  defineFeedbackRelay,
-  type FeedbackRelayElement,
+  defineEarful,
+  type EarfulElement,
   openFeedback,
   SENT_EVENT,
   type WidgetStrings,
-} from "@feedback-relay/widget";
+} from "@earful/widget";
 import { createElement, useEffect, useRef } from "react";
 
-export interface FeedbackRelayProps {
+export interface EarfulProps {
   /** Where reports go, e.g. "/api/feedback". */
   endpoint: string;
   /** The page to report; defaults to location.pathname when the report is sent. */
@@ -27,7 +27,7 @@ export interface FeedbackRelayProps {
   requestInit?: RequestInit;
   /** Called with the report id after the server accepted it. */
   onSent?: (id: string | null) => void;
-  /** Styling hooks: CSS custom properties such as `--fr-accent` go here. */
+  /** Styling hooks: CSS custom properties such as `--earful-accent` go here. */
   style?: Record<string, string>;
   className?: string;
 }
@@ -36,7 +36,7 @@ export interface FeedbackRelayProps {
  * The feedback tab and form, as a React component. Render it once, near the root of the layout.
  * In Next.js, put it in the root layout; it is a client component.
  */
-export function FeedbackRelay({
+export function Earful({
   endpoint,
   page,
   disableCapture,
@@ -47,13 +47,13 @@ export function FeedbackRelay({
   onSent,
   style,
   className,
-}: FeedbackRelayProps) {
-  const ref = useRef<FeedbackRelayElement>(null);
+}: EarfulProps) {
+  const ref = useRef<EarfulElement>(null);
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
 
   // Registered in an effect, so server rendering only ever emits the inert tag.
-  useEffect(() => defineFeedbackRelay(), []);
+  useEffect(() => defineEarful(), []);
 
   useEffect(() => {
     const el = ref.current;
@@ -71,7 +71,7 @@ export function FeedbackRelay({
     return () => el.removeEventListener(SENT_EVENT, listener);
   }, []);
 
-  return createElement("feedback-relay", {
+  return createElement("earful-feedback", {
     ref,
     endpoint,
     page,

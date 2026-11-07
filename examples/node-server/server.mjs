@@ -3,15 +3,15 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { createFeedbackHandler } from "@feedback-relay/core";
-import { toNodeListener } from "@feedback-relay/core/node";
-import { MemoryFeedbackStore, MemoryFileStore } from "@feedback-relay/core/testing";
-import { DiscordNotifier } from "@feedback-relay/discord";
+import { createFeedbackHandler } from "@earful/core";
+import { toNodeListener } from "@earful/core/node";
+import { MemoryFeedbackStore, MemoryFileStore } from "@earful/core/testing";
+import { DiscordNotifier } from "@earful/discord";
 
 const port = Number(process.env.PORT ?? 5288);
 const require = createRequire(import.meta.url);
 // The single-file widget build, served to the page as a plain <script>.
-const widgetScript = readFileSync(require.resolve("@feedback-relay/widget/feedback-relay.js"));
+const widgetScript = readFileSync(require.resolve("@earful/widget/earful.js"));
 
 async function stores() {
   if (!process.env.DATABASE_URL) {
@@ -19,7 +19,7 @@ async function stores() {
     return { store: new MemoryFeedbackStore(), files: new MemoryFileStore() };
   }
   const { default: pg } = await import("pg");
-  const { PostgresFeedbackStore, PostgresFileStore } = await import("@feedback-relay/postgres");
+  const { PostgresFeedbackStore, PostgresFileStore } = await import("@earful/postgres");
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const store = new PostgresFeedbackStore(pool);
   const files = new PostgresFileStore(pool);
@@ -44,22 +44,22 @@ const page = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>feedback-relay example</title>
+  <title>Earful example</title>
   <style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
 </head>
 <body>
   <h1>An ordinary page</h1>
   <p>The Feedback tab on the right edge is the widget. Send a report; the server logs where it went.</p>
-  <p><button onclick="window.dispatchEvent(new Event('feedback-relay:open'))">Open it from a button</button></p>
-  <feedback-relay endpoint="/api/feedback"></feedback-relay>
-  <script src="/feedback-relay.js"></script>
+  <p><button onclick="window.dispatchEvent(new Event('earful:open'))">Open it from a button</button></p>
+  <earful-feedback endpoint="/api/feedback"></earful-feedback>
+  <script src="/earful.js"></script>
 </body>
 </html>`;
 
 createServer((req, res) => {
   const path = new URL(req.url ?? "/", "http://x").pathname;
   if (path === "/api/feedback") return feedback(req, res);
-  if (path === "/feedback-relay.js") {
+  if (path === "/earful.js") {
     res.setHeader("content-type", "text/javascript; charset=utf-8");
     return res.end(widgetScript);
   }

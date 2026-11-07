@@ -1,5 +1,6 @@
 # Services for the adapter integration tests (pnpm test:adapters, dotnet IntegrationTests).
 # Host ports are deliberately non-default so they do not clash with services you already run.
+name: earful-test
 services:
   postgres:
     image: postgres:17-alpine

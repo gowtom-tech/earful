@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/slack",
+  "name": "@earful/slack",
   "version": "0.1.0",
-  "description": "Slack incoming-webhook notifier for feedback-relay. Text only: incoming webhooks cannot carry files.",
+  "description": "Slack incoming-webhook notifier for Earful. Text only: incoming webhooks cannot carry files.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -10,7 +10,7 @@
   },
   "files": ["dist", "src"],
   "scripts": { "build": "tsc -p tsconfig.build.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "peerDependencies": { "@feedback-relay/core": "workspace:^" },
-  "devDependencies": { "@feedback-relay/core": "workspace:*" },
+  "peerDependencies": { "@earful/core": "workspace:^" },
+  "devDependencies": { "@earful/core": "workspace:*" },
   "engines": { "node": ">=20" }
 }

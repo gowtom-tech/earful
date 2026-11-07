@@ -29,22 +29,22 @@ importers:
 
   contract:
     dependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../packages/core
 
   examples/node-server:
     dependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@feedback-relay/discord':
+      '@earful/discord':
         specifier: workspace:*
         version: link:../../packages/discord
-      '@feedback-relay/postgres':
+      '@earful/postgres':
         specifier: workspace:*
         version: link:../../packages/postgres
-      '@feedback-relay/widget':
+      '@earful/widget':
         specifier: workspace:*
         version: link:../../packages/widget
       pg:
@@ -56,37 +56,37 @@ importers:
       '@azure/storage-blob':
         specifier: ^12.34.0
         version: 12.34.0
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
-      '@feedback-relay/test-support':
+      '@earful/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/core:
     devDependencies:
-      '@feedback-relay/test-support':
+      '@earful/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/discord:
     devDependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
 
   packages/email:
     devDependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
 
   packages/mongodb:
     devDependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
-      '@feedback-relay/test-support':
+      '@earful/test-support':
         specifier: workspace:*
         version: link:../test-support
       mongodb:
@@ -95,10 +95,10 @@ importers:
 
   packages/postgres:
     devDependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
-      '@feedback-relay/test-support':
+      '@earful/test-support':
         specifier: workspace:*
         version: link:../test-support
       '@types/pg':
@@ -110,7 +110,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@feedback-relay/widget':
+      '@earful/widget':
         specifier: workspace:^
         version: link:../widget
     devDependencies:
@@ -132,22 +132,22 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1164.0
         version: 3.1164.0
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
-      '@feedback-relay/test-support':
+      '@earful/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/slack:
     devDependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
 
   packages/test-support:
     dependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:*
         version: link:../core
       vitest:
@@ -160,7 +160,7 @@ importers:
 
   packages/widget:
     dependencies:
-      '@feedback-relay/core':
+      '@earful/core':
         specifier: workspace:^
         version: link:../core
     devDependencies:

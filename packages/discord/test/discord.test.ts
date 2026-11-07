@@ -1,5 +1,5 @@
-import type { FeedbackNotification } from "@feedback-relay/core";
-import { silentLogger } from "@feedback-relay/core/testing";
+import type { FeedbackNotification } from "@earful/core";
+import { silentLogger } from "@earful/core/testing";
 import { describe, expect, it } from "vitest";
 import { buildDiscordPayload, DiscordNotifier } from "../src/index.js";
 

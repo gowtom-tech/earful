@@ -20,3 +20,5 @@ What none of them has: a .NET server, MongoDB/Cosmos DB storage, Azure Blob stor
 recordings, a language-neutral contract with a test suite, and a plain end-user feedback tab.
 
 If you only need Node, PostgreSQL and S3, and no screen recording, SitePing is a reasonable choice.
+
+This research was done under the working name "feedback-relay"; the project is now Earful.

@@ -7,7 +7,7 @@ import {
   type StoredFile,
   type TriageStore,
   toIdPrefix,
-} from "@feedback-relay/core";
+} from "@earful/core";
 
 /**
  * The one thing these stores need from a database client: `pg`'s `Pool`, `Client` and
@@ -26,7 +26,7 @@ function identifier(name: string): string {
 const STATUSES: readonly FeedbackStatus[] = ["new", "addressed", "dismissed"];
 
 export interface PostgresFeedbackStoreOptions {
-  /** Default "feedback_reports". Same schema as the .NET FeedbackRelay.PostgreSql store. */
+  /** Default "feedback_reports". Same schema as the .NET Earful.PostgreSql store. */
   table?: string;
 }
 

@@ -1,4 +1,4 @@
-import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@feedback-relay/core";
+import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@earful/core";
 
 export interface SlackNotifierOptions {
   /** The incoming webhook URL (a secret). Unset: notifications are skipped. */

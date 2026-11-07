@@ -26,8 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: dotnet build FeedbackRelay.slnx -c Release
-      - run: dotnet format FeedbackRelay.slnx --verify-no-changes --no-restore
+      - run: dotnet build Earful.slnx -c Release
+      - run: dotnet format Earful.slnx --verify-no-changes --no-restore
       - run: dotnet test -c Release --no-build
       - name: Contract suite against the .NET contract host
         run: ./tests/run-contract.sh
@@ -56,4 +56,4 @@ jobs:
       - run: >-
           docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite
           azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
-      - run: dotnet test --project tests/FeedbackRelay.IntegrationTests -c Release
+      - run: dotnet test --project tests/Earful.IntegrationTests -c Release

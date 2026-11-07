@@ -32,7 +32,7 @@ npx playwright test
 cd dotnet
 dotnet test
 ./tests/run-contract.sh
-dotnet test --project tests/FeedbackRelay.IntegrationTests   # needs the compose services
+dotnet test --project tests/Earful.IntegrationTests   # needs the compose services
 ```
 
 ## How the repository is organised

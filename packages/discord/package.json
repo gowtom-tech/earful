@@ -1,7 +1,7 @@
 {
-  "name": "@feedback-relay/discord",
+  "name": "@earful/discord",
   "version": "0.1.0",
-  "description": "Discord webhook notifier for feedback-relay: one embed per report, screenshots attached, optional fixed @everyone ping.",
+  "description": "Discord webhook notifier for earful: one embed per report, screenshots attached, optional fixed @everyone ping.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -14,10 +14,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@feedback-relay/core": "workspace:^"
+    "@earful/core": "workspace:^"
   },
   "devDependencies": {
-    "@feedback-relay/core": "workspace:*"
+    "@earful/core": "workspace:*"
   },
   "engines": { "node": ">=20" }
 }

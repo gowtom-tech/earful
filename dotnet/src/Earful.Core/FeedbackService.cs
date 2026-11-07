@@ -1,0 +1,193 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Earful;
+
+/// <summary>Settings of <see cref="FeedbackService"/>.</summary>
+public class FeedbackServiceOptions
+{
+    /// <summary>Shown in notification titles: "Acme feedback: bug".</summary>
+    public string? AppName { get; set; }
+
+    /// <summary>The limits in force (contract defaults).</summary>
+    public FeedbackLimits Limits { get; set; } = FeedbackLimits.Default;
+
+    /// <summary>Replacements for any default message, by key (<see cref="MessageKeys"/>), e.g. translations.</summary>
+    public IDictionary<string, string> Messages { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Per-notifier time limit. Default 30 s.</summary>
+    public TimeSpan NotifyTimeout { get; set; } = TimeSpan.FromSeconds(30);
+}
+
+/// <summary>The outcome of <see cref="FeedbackService.SubmitAsync"/>.</summary>
+public abstract record SubmitResult
+{
+    private SubmitResult()
+    {
+    }
+
+    /// <summary>Stored; <paramref name="Id"/> is what the visitor can quote.</summary>
+    public sealed record Accepted(Guid Id) : SubmitResult;
+
+    /// <summary>Refused; nothing was kept.</summary>
+    public sealed record Invalid(IReadOnlyDictionary<string, string[]> Errors) : SubmitResult;
+}
+
+/// <summary>
+/// The pipeline, in the order the contract fixes: validate everything, store the files, store the
+/// report, then notify. A failing file store loses only the files' storage (the notification
+/// carries them and says so); a failing report store throws and notifies nobody.
+/// </summary>
+public sealed class FeedbackService
+{
+    private readonly IFeedbackStore _store;
+    private readonly IFileStore? _files;
+    private readonly IReadOnlyList<INotifier> _notifiers;
+    private readonly IFeedbackDispatcher _dispatcher;
+    private readonly FeedbackServiceOptions _options;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly IReadOnlyDictionary<string, string> _messages;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="store">Where reports are kept. Required: the report is the record.</param>
+    /// <param name="notifiers">Who to ping. Each is independent: one failing never stops the others.</param>
+    /// <param name="dispatcher">When notifications are delivered.</param>
+    /// <param name="options">Settings.</param>
+    /// <param name="files">Where screenshots and recordings are kept. Without one, files only reach the notifiers.</param>
+    /// <param name="timeProvider">The clock.</param>
+    /// <param name="logger">Where warnings go.</param>
+    public FeedbackService(
+        IFeedbackStore store,
+        IEnumerable<INotifier> notifiers,
+        IFeedbackDispatcher dispatcher,
+        FeedbackServiceOptions? options = null,
+        IFileStore? files = null,
+        TimeProvider? timeProvider = null,
+        ILogger<FeedbackService>? logger = null)
+    {
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _notifiers = [.. notifiers ?? []];
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _options = options ?? new FeedbackServiceOptions();
+        _files = files;
+        _time = timeProvider ?? TimeProvider.System;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _messages = new Dictionary<string, string>(_options.Messages, StringComparer.Ordinal);
+        if (_files is null)
+            _logger.LogInformation("earful: no file store configured; attached files will only reach the notifiers");
+    }
+
+    /// <summary>The limits in force.</summary>
+    public FeedbackLimits Limits => _options.Limits;
+
+    /// <summary>A message by key, with any host override, filled in.</summary>
+    public string Say(string key) => FeedbackMessages.Say(key, _options.Limits, _messages);
+
+    /// <summary>Validates, stores and notifies. Throws only when the report itself could not be stored.</summary>
+    public async Task<SubmitResult> SubmitAsync(RawSubmission raw, SubmissionContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        context ??= new SubmissionContext();
+        var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages);
+        if (outcome.Value is not { } valid)
+            return new SubmitResult.Invalid(outcome.Errors);
+
+        var id = Guid.NewGuid();
+        IReadOnlyList<StoredFile> stored = [];
+        var filesLost = false;
+        if (valid.Files.Count > 0)
+        {
+            try
+            {
+                stored = _files is null
+                    ? throw new InvalidOperationException("No file store is configured.")
+                    : await _files.SaveAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // The report matters more than its pictures: keep it, and say in the ping what was lost.
+                filesLost = true;
+                _logger.LogWarning(ex, "Feedback files could not be stored; keeping report {ReportId} without them", id);
+            }
+        }
+
+        var userAgent = context.UserAgent;
+        var report = new FeedbackReport
+        {
+            Id = id,
+            Category = valid.Category,
+            Message = valid.Message,
+            ContactEmail = valid.ContactEmail,
+            Page = valid.Page,
+            ReporterId = context.ReporterId,
+            UserAgent = string.IsNullOrEmpty(userAgent) ? null : userAgent[..Math.Min(userAgent.Length, 300)],
+            Files = stored,
+            CreatedAt = _time.GetUtcNow(),
+        };
+
+        // Stored first: if this throws, nobody is told about a report that was not kept.
+        await _store.SaveAsync(report, cancellationToken).ConfigureAwait(false);
+
+        if (_notifiers.Count > 0)
+        {
+            var notification = new FeedbackNotification
+            {
+                ReportId = id,
+                Title = $"{(string.IsNullOrEmpty(_options.AppName) ? "Feedback" : $"{_options.AppName} feedback")}: {report.Category}",
+                Category = report.Category,
+                Message = report.Message,
+                Page = report.Page,
+                ReplyPossible = report.ContactEmail is not null,
+                ReporterLabel = context.ReporterLabel,
+                CreatedAt = report.CreatedAt,
+                // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed:
+                // the bytes are in hand, and the notification is then their only copy.
+                Files = [.. valid.Files.Select((f, i) => new NotificationFile($"{i + 1}.{f.Extension}", f.ContentType, f.Bytes, f.IsImage))],
+                FilesNote = filesLost
+                    ? $"{valid.Files.Count} could not be stored; shown here only"
+                    : valid.Files.Count > 0 ? Describe(valid.Files) : null,
+            };
+            try
+            {
+                await _dispatcher.DispatchAsync(notification, DeliverAsync, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Feedback notification could not be dispatched ({ReportId})", id);
+            }
+        }
+
+        return new SubmitResult.Accepted(id);
+    }
+
+    private async Task DeliverAsync(FeedbackNotification notification, CancellationToken cancellationToken)
+    {
+        foreach (var notifier in _notifiers)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_options.NotifyTimeout);
+            try
+            {
+                await notifier.NotifyAsync(notification, timeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Feedback notifier {Notifier} failed ({ReportId})", notifier.Name, notification.ReportId);
+            }
+        }
+    }
+
+    /// <summary>"2 pictures", "1 picture, 1 video".</summary>
+    private static string Describe(IReadOnlyList<AcceptedFile> files)
+    {
+        var videos = files.Count(f => !f.IsImage);
+        var pictures = files.Count - videos;
+        var parts = new List<string>(2);
+        if (pictures > 0)
+            parts.Add(pictures == 1 ? "1 picture" : $"{pictures} pictures");
+        if (videos > 0)
+            parts.Add(videos == 1 ? "1 video" : $"{videos} videos");
+        return string.Join(", ", parts);
+    }
+}

@@ -13,8 +13,8 @@ export {
   type Category,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,
-  defineFeedbackRelay,
-  FeedbackRelayElement,
+  defineEarful,
+  EarfulElement,
   OPEN_EVENT,
   SENT_EVENT,
   type WidgetStrings,
@@ -23,5 +23,5 @@ export { type Report, type SendResult, sendReport } from "./send.js";
 
 /** Opens the widget from anywhere: a menu item, an error page, a keyboard shortcut. */
 export function openFeedback(): void {
-  window.dispatchEvent(new Event("feedback-relay:open"));
+  window.dispatchEvent(new Event("earful:open"));
 }

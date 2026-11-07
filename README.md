@@ -1,6 +1,6 @@
-# feedback-relay
+# Earful
 
-> Working name. See "Status" below.
+> Give us an earful.
 
 A feedback button for your web app that keeps the reports **yours**.
 
@@ -40,15 +40,15 @@ Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
 ## Quick start (Next.js, PostgreSQL, Discord)
 
 ```sh
-npm install @feedback-relay/core @feedback-relay/postgres @feedback-relay/discord @feedback-relay/react pg
+npm install @earful/core @earful/postgres @earful/discord @earful/react pg
 ```
 
 `app/api/feedback/route.ts`:
 
 ```ts
-import { createFeedbackHandler, scheduledDispatcher } from "@feedback-relay/core";
-import { DiscordNotifier } from "@feedback-relay/discord";
-import { PostgresFeedbackStore, PostgresFileStore } from "@feedback-relay/postgres";
+import { createFeedbackHandler, scheduledDispatcher } from "@earful/core";
+import { DiscordNotifier } from "@earful/discord";
+import { PostgresFeedbackStore, PostgresFileStore } from "@earful/postgres";
 import { after } from "next/server";
 import { Pool } from "pg";
 
@@ -74,14 +74,14 @@ await new PostgresFileStore(pool).ensureSchema();
 `app/layout.tsx`:
 
 ```tsx
-import { FeedbackRelay } from "@feedback-relay/react";
+import { Earful } from "@earful/react";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
         {children}
-        <FeedbackRelay endpoint="/api/feedback" />
+        <Earful endpoint="/api/feedback" />
       </body>
     </html>
   );
@@ -93,14 +93,14 @@ That is all. Open any page, click **Feedback**, send one, and look in the `feedb
 ### Without a framework
 
 ```html
-<feedback-relay endpoint="/api/feedback"></feedback-relay>
-<script src="/feedback-relay.js"></script> <!-- @feedback-relay/widget/feedback-relay.js -->
+<earful-feedback endpoint="/api/feedback"></earful-feedback>
+<script src="/earful.js"></script> <!-- @earful/widget/earful.js -->
 ```
 
 ```ts
 import { createServer } from "node:http";
-import { createFeedbackHandler } from "@feedback-relay/core";
-import { toNodeListener } from "@feedback-relay/core/node";
+import { createFeedbackHandler } from "@earful/core";
+import { toNodeListener } from "@earful/core/node";
 
 const feedback = toNodeListener(createFeedbackHandler({ store, files, notifiers }));
 createServer((req, res) => (req.url === "/api/feedback" ? feedback(req, res) : serveTheRest(req, res)));
@@ -111,12 +111,12 @@ A runnable version is in [examples/node-server](examples/node-server/server.mjs)
 ### ASP.NET Core
 
 ```csharp
-builder.Services.AddFeedbackRelay(o => o.AppName = "Acme")
+builder.Services.AddEarful(o => o.AppName = "Acme")
     .AddMongoFeedbackStore(_ => mongoDatabase)
     .AddAzureBlobFileStore(_ => new BlobContainerClient(storageConnectionString, "feedback-files"))
     .AddDiscordNotifier(o => o.WebhookUrl = builder.Configuration["Feedback:DiscordWebhookUrl"]);
 
-app.MapFeedbackRelay("/api/feedback");
+app.MapEarful("/api/feedback");
 ```
 
 See [dotnet/README.md](dotnet/README.md).
@@ -124,8 +124,8 @@ See [dotnet/README.md](dotnet/README.md).
 ## Customising the widget
 
 ```html
-<feedback-relay endpoint="/api/feedback" capture="off" max-recording-seconds="20"
-  style="--fr-accent: #7c3aed; --fr-accent-hover: #6d28d9"></feedback-relay>
+<earful-feedback endpoint="/api/feedback" capture="off" max-recording-seconds="20"
+  style="--earful-accent: #7c3aed; --earful-accent-hover: #6d28d9"></earful-feedback>
 ```
 
 - Text: `element.strings = { ...element.strings, tab: "Retour", heading: "Votre avis" }` (every
@@ -133,11 +133,11 @@ See [dotnet/README.md](dotnet/README.md).
 - Categories: `element.categories = [{ value: "question", label: "A question" }, ...]` (and the same
   list in the server's `limits.categories`).
 - Headers such as a CSRF token: `element.requestInit = { headers: { "x-csrf-token": token } }`.
-- Open it from your own button: `window.dispatchEvent(new Event("feedback-relay:open"))` or
+- Open it from your own button: `window.dispatchEvent(new Event("earful:open"))` or
   `openFeedback()`.
-- Hear about sent reports: the `feedback-relay:sent` event, `detail.id`.
-- Style: CSS custom properties (`--fr-accent`, `--fr-bg`, `--fr-text`, `--fr-font`, `--fr-radius`,
-  `--fr-z`, ...), or `::part(tab)` and `::part(panel)`. Follows the system dark mode.
+- Hear about sent reports: the `earful:sent` event, `detail.id`.
+- Style: CSS custom properties (`--earful-accent`, `--earful-bg`, `--earful-text`, `--earful-font`, `--earful-radius`,
+  `--earful-z`, ...), or `::part(tab)` and `::part(panel)`. Follows the system dark mode.
 
 ## Server options worth knowing
 
@@ -157,17 +157,17 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 
 | Package | |
 |---|---|
-| [`@feedback-relay/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
-| [`@feedback-relay/widget`](packages/widget) | `<feedback-relay>` web component and capture helpers |
-| [`@feedback-relay/react`](packages/react) | `<FeedbackRelay>` and `openFeedback()` |
-| [`@feedback-relay/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
-| [`@feedback-relay/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
-| [`@feedback-relay/s3`](packages/s3) | `S3FileStore` |
-| [`@feedback-relay/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
-| [`@feedback-relay/discord`](packages/discord) | `DiscordNotifier` |
-| [`@feedback-relay/slack`](packages/slack) | `SlackNotifier` (an example of a small notifier) |
-| [`@feedback-relay/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
-| [`dotnet/`](dotnet) | `FeedbackRelay.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord` |
+| [`@earful/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
+| [`@earful/widget`](packages/widget) | `<earful-feedback>` web component and capture helpers |
+| [`@earful/react`](packages/react) | `<Earful>` and `openFeedback()` |
+| [`@earful/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
+| [`@earful/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
+| [`@earful/s3`](packages/s3) | `S3FileStore` |
+| [`@earful/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
+| [`@earful/discord`](packages/discord) | `DiscordNotifier` |
+| [`@earful/slack`](packages/slack) | `SlackNotifier` (an example of a small notifier) |
+| [`@earful/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord` |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 
@@ -187,8 +187,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Status
 
-0.1.0, not yet published. The HTTP contract is version 1. Names, scope and licence are still being
-decided; see the project's first issue.
+0.1.0, not yet published. The HTTP contract is version 1. Source:
+<https://github.com/gowtom-tech/earful>.
 
 ## Licence
 
