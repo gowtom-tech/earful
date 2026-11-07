@@ -82,22 +82,26 @@ A project used in other people's production apps must outlive any one person's a
 
 - At least **two people** hold owner access to the GitHub organisation and to the npm and NuGet
   publishing accounts, and the release process ([CONTRIBUTING.md](CONTRIBUTING.md#releases)) works
-  for either of them without the other.
+  for either of them without the other. Besides the lead maintainer, that is the **backup owner**
+  named in [MAINTAINERS.md](MAINTAINERS.md#continuity). The backup owner is not a maintainer: they
+  do not review, merge or release in the normal course of things, and act only under the rules
+  below.
 - If the lead maintainer cannot be reached for **90 days**, the remaining maintainers may, by
-  majority, appoint a new lead maintainer. If there are no other maintainers, the backup account
-  holder named in MAINTAINERS.md may do so, or may archive the project with a notice in the README.
+  majority, appoint a new lead maintainer. If there are no other maintainers, the backup owner may
+  do so, or may archive the project with a notice in the README.
 - If the project is archived, the last release stays published and documented; nothing is unpublished.
 
 ## Code of Conduct
 
 Everyone in every project space follows the [Code of Conduct](CODE_OF_CONDUCT.md). Maintainers
 enforce it. A report about a maintainer goes to the lead maintainer; a report about the lead
-maintainer goes to another maintainer or the backup account holder.
+maintainer goes to another maintainer or the backup owner.
 
 ## Money
 
-Earful takes no money today. If it ever does (sponsorships, a fund), how money comes in and how it
-is spent is published, as [Testcontainers does](https://github.com/testcontainers/.github/blob/main/FUNDING.md),
+Earful takes no money: no sponsorships, donations or paid support, and so no funding file. This will
+be revisited after the repository is public. If it ever changes, how money comes in and how it is
+spent will be published, as [Testcontainers does](https://github.com/testcontainers/.github/blob/main/FUNDING.md),
 and decided by the maintainers, not by any one sponsor.
 
 ## Changing this document

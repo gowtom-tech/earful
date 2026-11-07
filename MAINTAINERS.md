@@ -24,8 +24,12 @@ None besides the lead maintainer yet. If you would like to help, see
 
 | Role | Who |
 |---|---|
-| Second owner of the GitHub organisation, npm scope and NuGet account | **To be named** before the first public release |
-| Security contact | [SECURITY.md](SECURITY.md) |
+| Backup owner of the GitHub organisation and repository, the npm scope and the NuGet account | [@ngowran](https://github.com/ngowran) |
+| Security and conduct reports | Through GitHub only: [SECURITY.md](SECURITY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
+
+The backup owner is not an active maintainer or code owner. They hold access so that the project
+can continue if the lead maintainer cannot be reached, as [GOVERNANCE.md](GOVERNANCE.md#continuity)
+describes.
 
 ## Emeritus
 
