@@ -1,0 +1,57 @@
+# Privacy and security defaults
+
+feedback-relay is built so that a host can describe, in one paragraph of its privacy notice, exactly
+where a visitor's report goes. This page is that paragraph's source.
+
+## What is stored, and where
+
+All of it in **your** infrastructure, through the stores you configure.
+
+| Data | Where | Notes |
+|---|---|---|
+| Category, message | report store | Message trimmed, at most 2000 characters. |
+| Reply email | report store only | Optional, typed by the visitor, never filled in from an account. **Never given to any notifier.** |
+| Page | report store, notifications | Path only: query string and fragment are dropped (they often hold tokens and search terms). |
+| Screenshots, recordings | file store (private), notifications | Optional. Server-chosen names; the visitor's file names are discarded. |
+| Reporter id | report store | Only if the host's `identify` supplies one, from its own session. Used to honour account deletion. |
+| Reporter label | notifications only | Only if the host supplies one (e.g. a username). Not stored. |
+| User agent | report store | **Off** unless the host sets `storeUserAgent`. |
+| IP address | nowhere | The library never stores it. A host's `clientKey` may use it for rate limiting, in memory. |
+| Triage state | report store | `status`, `resolvedAt`, `resolution`: written by your team, not the visitor. |
+
+## What leaves your infrastructure
+
+Only what your notifiers send, and only after the report is stored:
+
+- **Discord / Slack / email**: title, category, message, page, short ref, "reply possible" yes/no,
+  the reporter label if you supply one, and (Discord and email) the attached files. Discord and Slack
+  are US companies; list them in your privacy notice as your team's notification channel.
+- Nothing else. The widget talks only to the endpoint you give it.
+
+## Defaults that protect you
+
+- **Private files.** The Azure Blob store creates its container with no public access. The S3 store
+  writes objects with no ACL and server-side encryption, and both set `Content-Disposition:
+  attachment`, so a file opened from storage downloads instead of rendering. Never make the bucket or
+  container public: screenshots show whatever was on the visitor's screen.
+- **Bytes decide file types.** SVG, HTML and PDF are refused, so a "picture" can never carry script.
+- **No mention injection.** Visitor text goes only into the Discord embed and Slack text is escaped.
+- **Bounded.** 10 MiB per request, 3 files, a rate limit by default, a capped notification queue that
+  drops files (not reports) under memory pressure.
+- **No credentials from the client.** The reporter's identity comes from the host's session, never
+  from a form field.
+
+## Retention and deletion
+
+feedback-relay keeps reports until you delete them. Recommended:
+
+- Decide a retention period (for example 12 months) and delete older rows and files on a schedule.
+- On account deletion, call `anonymizeReporter(userId)` on the store, then `files.delete(fileKeys)`
+  with the keys it returns. Reports are kept (they are about your product), stripped of the reporter
+  id, reply email, user agent and files.
+- Reports from visitors who were not signed in carry no reporter id; if one asks for deletion, find
+  their report by its short ref or by the reply email in your database.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](../SECURITY.md).

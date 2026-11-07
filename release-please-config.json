@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "separate-pull-requests": false,
+  "plugins": ["node-workspace"],
+  "packages": {
+    "packages/core": { "release-type": "node", "component": "core" },
+    "packages/widget": { "release-type": "node", "component": "widget" },
+    "packages/react": { "release-type": "node", "component": "react" },
+    "packages/postgres": { "release-type": "node", "component": "postgres" },
+    "packages/mongodb": { "release-type": "node", "component": "mongodb" },
+    "packages/s3": { "release-type": "node", "component": "s3" },
+    "packages/azure-blob": { "release-type": "node", "component": "azure-blob" },
+    "packages/discord": { "release-type": "node", "component": "discord" },
+    "packages/slack": { "release-type": "node", "component": "slack" },
+    "packages/email": { "release-type": "node", "component": "email" },
+    "dotnet": { "release-type": "simple", "component": "dotnet", "extra-files": [{ "type": "xml", "path": "Directory.Build.props", "xpath": "//Project/PropertyGroup/Version" }] }
+  }
+}

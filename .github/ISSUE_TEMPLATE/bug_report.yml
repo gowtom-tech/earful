@@ -1,0 +1,19 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: input
+    id: packages
+    attributes: { label: Packages and versions, placeholder: "@feedback-relay/core 0.1.0, FeedbackRelay.AspNetCore 0.1.0" }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "And what you expected instead." }
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes: { label: How to reproduce, description: "The smallest setup that shows it. Please remove webhook URLs, emails and other secrets." }
+    validations: { required: true }
+  - type: input
+    id: env
+    attributes: { label: Environment, placeholder: "Node 22 / .NET 10, Next.js 16, Chrome 141, PostgreSQL 17" }

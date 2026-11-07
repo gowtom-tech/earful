@@ -1,0 +1,13 @@
+{
+  "packages/core": "0.1.0",
+  "packages/widget": "0.1.0",
+  "packages/react": "0.1.0",
+  "packages/postgres": "0.1.0",
+  "packages/mongodb": "0.1.0",
+  "packages/s3": "0.1.0",
+  "packages/azure-blob": "0.1.0",
+  "packages/discord": "0.1.0",
+  "packages/slack": "0.1.0",
+  "packages/email": "0.1.0",
+  "dotnet": "0.1.0"
+}

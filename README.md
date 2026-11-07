@@ -1,0 +1,195 @@
+# feedback-relay
+
+> Working name. See "Status" below.
+
+A feedback button for your web app that keeps the reports **yours**.
+
+Visitors click a slim **Feedback** tab on the right edge, pick *Something's broken*, *An idea* or
+*Other*, write a message, and can attach a screenshot (paste one, or capture the tab) or record up
+to 30 seconds of their screen. The report goes to **your own endpoint**, is stored in **your own
+database**, the files in **your own private storage**, and your team gets a ping in **your own
+Discord** (or Slack, or email).
+
+No third-party service sees your users' reports unless you choose to notify one.
+
+| | |
+|---|---|
+| Widget | A framework-free web component, 7.6 KB gzipped. React wrapper included. |
+| Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno) and .NET (ASP.NET Core minimal API). Both pass the same [contract test suite](docs/contract.md). |
+| Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
+| File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
+| Notifiers | Discord, Slack, email (bring your own sender) |
+
+## What it guarantees
+
+- **The database row comes first.** Files are stored, then the report, then notifications go out.
+  A dead webhook never loses a report; a report that failed to save is never announced.
+- **File types are decided by bytes,** never by the name or the declared type. PNG, JPEG, WebP,
+  GIF, WebM and MP4 only. Files get server-chosen names (`{reportId}/1.png`).
+- **One bad file refuses the whole report,** so you never get a report missing some of its pictures.
+- **The reply email never leaves your database.** Notifiers are not even given it: they only learn
+  whether one was left.
+- **Visitor text cannot ping your team.** Discord's `@everyone` comes only from fixed text you turn
+  on; the visitor's words go in the embed, where Discord ignores mentions.
+- **If the chat refuses the files,** the text is posted alone, saying so. If file storage is down,
+  the report is kept and the notification carries the files.
+- **Rate-limited** by default, bounded memory for queued notifications, 10 MiB request cap.
+
+Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
+
+## Quick start (Next.js, PostgreSQL, Discord)
+
+```sh
+npm install @feedback-relay/core @feedback-relay/postgres @feedback-relay/discord @feedback-relay/react pg
+```
+
+`app/api/feedback/route.ts`:
+
+```ts
+import { createFeedbackHandler, scheduledDispatcher } from "@feedback-relay/core";
+import { DiscordNotifier } from "@feedback-relay/discord";
+import { PostgresFeedbackStore, PostgresFileStore } from "@feedback-relay/postgres";
+import { after } from "next/server";
+import { Pool } from "pg";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+export const POST = createFeedbackHandler({
+  appName: "Acme",
+  store: new PostgresFeedbackStore(pool),
+  files: new PostgresFileStore(pool), // or S3FileStore / AzureBlobFileStore
+  notifiers: [new DiscordNotifier({ webhookUrl: process.env.FEEDBACK_DISCORD_WEBHOOK_URL, mentionEveryone: true })],
+  // Serverless: deliver notifications after the response instead of in-process.
+  dispatcher: scheduledDispatcher((task) => after(task)),
+});
+```
+
+Create the tables once (or copy `store.schemaSql()` into your migrations):
+
+```ts
+await new PostgresFeedbackStore(pool).ensureSchema();
+await new PostgresFileStore(pool).ensureSchema();
+```
+
+`app/layout.tsx`:
+
+```tsx
+import { FeedbackRelay } from "@feedback-relay/react";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        {children}
+        <FeedbackRelay endpoint="/api/feedback" />
+      </body>
+    </html>
+  );
+}
+```
+
+That is all. Open any page, click **Feedback**, send one, and look in the `feedback_reports` table.
+
+### Without a framework
+
+```html
+<feedback-relay endpoint="/api/feedback"></feedback-relay>
+<script src="/feedback-relay.js"></script> <!-- @feedback-relay/widget/feedback-relay.js -->
+```
+
+```ts
+import { createServer } from "node:http";
+import { createFeedbackHandler } from "@feedback-relay/core";
+import { toNodeListener } from "@feedback-relay/core/node";
+
+const feedback = toNodeListener(createFeedbackHandler({ store, files, notifiers }));
+createServer((req, res) => (req.url === "/api/feedback" ? feedback(req, res) : serveTheRest(req, res)));
+```
+
+A runnable version is in [examples/node-server](examples/node-server/server.mjs).
+
+### ASP.NET Core
+
+```csharp
+builder.Services.AddFeedbackRelay(o => o.AppName = "Acme")
+    .AddMongoFeedbackStore(_ => mongoDatabase)
+    .AddAzureBlobFileStore(_ => new BlobContainerClient(storageConnectionString, "feedback-files"))
+    .AddDiscordNotifier(o => o.WebhookUrl = builder.Configuration["Feedback:DiscordWebhookUrl"]);
+
+app.MapFeedbackRelay("/api/feedback");
+```
+
+See [dotnet/README.md](dotnet/README.md).
+
+## Customising the widget
+
+```html
+<feedback-relay endpoint="/api/feedback" capture="off" max-recording-seconds="20"
+  style="--fr-accent: #7c3aed; --fr-accent-hover: #6d28d9"></feedback-relay>
+```
+
+- Text: `element.strings = { ...element.strings, tab: "Retour", heading: "Votre avis" }` (every
+  visible word is in `DEFAULT_STRINGS`).
+- Categories: `element.categories = [{ value: "question", label: "A question" }, ...]` (and the same
+  list in the server's `limits.categories`).
+- Headers such as a CSRF token: `element.requestInit = { headers: { "x-csrf-token": token } }`.
+- Open it from your own button: `window.dispatchEvent(new Event("feedback-relay:open"))` or
+  `openFeedback()`.
+- Hear about sent reports: the `feedback-relay:sent` event, `detail.id`.
+- Style: CSS custom properties (`--fr-accent`, `--fr-bg`, `--fr-text`, `--fr-font`, `--fr-radius`,
+  `--fr-z`, ...), or `::part(tab)` and `::part(panel)`. Follows the system dark mode.
+
+## Server options worth knowing
+
+| Option | Default | |
+|---|---|---|
+| `rateLimiter` | 10 a minute, one bucket for the endpoint | Pass `clientKey` for per-user/IP buckets (only trust headers your own proxy sets), a shared limiter for many replicas, or `false`. |
+| `identify(request)` | none | Returns `{ reporterId, reporterLabel }` from your session. Stored for account deletion; never read from the body. |
+| `storeUserAgent` | `false` | |
+| `limits` | contract defaults | `maxFiles: 0` turns attachments off. |
+| `messages` | English | Translate any validation message by key. |
+| `dispatcher` | in-process queue | `inlineDispatcher` waits for delivery; `scheduledDispatcher(after)` for serverless. |
+
+Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `setStatus(id,
+"addressed" | "dismissed", note)` and `anonymizeReporter(userId)` for account deletion.
+
+## Packages
+
+| Package | |
+|---|---|
+| [`@feedback-relay/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
+| [`@feedback-relay/widget`](packages/widget) | `<feedback-relay>` web component and capture helpers |
+| [`@feedback-relay/react`](packages/react) | `<FeedbackRelay>` and `openFeedback()` |
+| [`@feedback-relay/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
+| [`@feedback-relay/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
+| [`@feedback-relay/s3`](packages/s3) | `S3FileStore` |
+| [`@feedback-relay/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
+| [`@feedback-relay/discord`](packages/discord) | `DiscordNotifier` |
+| [`@feedback-relay/slack`](packages/slack) | `SlackNotifier` (an example of a small notifier) |
+| [`@feedback-relay/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
+| [`dotnet/`](dotnet) | `FeedbackRelay.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord` |
+
+Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
+
+## Development
+
+```sh
+pnpm install
+pnpm test              # unit, widget and the contract suite against the TypeScript server
+pnpm typecheck && pnpm lint
+docker compose -f docker-compose.test.yml up -d
+pnpm test:adapters     # PostgreSQL, MongoDB, S3 and Azure Blob against real services
+pnpm build && npx playwright test   # the widget in Chromium, real tab capture included
+cd dotnet && dotnet test && ./tests/run-contract.sh
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Status
+
+0.1.0, not yet published. The HTTP contract is version 1. Names, scope and licence are still being
+decided; see the project's first issue.
+
+## Licence
+
+[MIT](LICENSE)

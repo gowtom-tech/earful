@@ -1,0 +1,17 @@
+# Services for the adapter integration tests (pnpm test:adapters, dotnet IntegrationTests).
+# Host ports are deliberately non-default so they do not clash with services you already run.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: feedback, POSTGRES_DB: feedback }
+    ports: ["54329:5432"]
+  mongo:
+    image: mongo:8
+    ports: ["27217:27017"]
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+    ports: ["10200:10000"]
+  s3:
+    image: adobe/s3mock
+    ports: ["9200:9090"]

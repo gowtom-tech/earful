@@ -1,0 +1,17 @@
+name: Feature or adapter request
+description: A new store, notifier, framework, or behaviour.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: The problem, description: "What are you trying to do that you cannot today?" }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: Proposal, description: "Does it change the HTTP contract, or is it an adapter? (Adapters are the easy kind: see docs/adapters.md.)" }
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to send a pull request for this.
