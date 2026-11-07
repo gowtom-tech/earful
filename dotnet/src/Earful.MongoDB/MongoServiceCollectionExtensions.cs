@@ -18,7 +18,7 @@ public static class MongoEarfulBuilderExtensions
         configure?.Invoke(options);
         builder.AddStore(sp => new MongoFeedbackStore(database(sp), options));
         builder.Services.AddHostedService(sp => new MongoFeedbackIndexInitializer(
-            sp.GetRequiredService<MongoFeedbackStore>(), sp.GetService<ILogger<MongoFeedbackIndexInitializer>>()));
+            sp.GetRequiredService<MongoFeedbackStore>, sp.GetService<ILogger<MongoFeedbackIndexInitializer>>()));
         return builder;
     }
 }

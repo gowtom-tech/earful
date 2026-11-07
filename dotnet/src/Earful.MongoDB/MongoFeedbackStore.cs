@@ -141,16 +141,21 @@ public sealed class MongoFeedbackStore : ITriageStore
     };
 }
 
-/// <summary>Creates the triage index at startup. A failure is logged, not fatal: writes do not need it.</summary>
-internal sealed class MongoFeedbackIndexInitializer(MongoFeedbackStore store, ILogger<MongoFeedbackIndexInitializer>? logger = null) : IHostedService
+/// <summary>
+/// Creates the triage index at startup. Best effort: writes do not need it, so any failure, including
+/// a store that cannot even be built because the host has no database configured (the build-time
+/// OpenAPI generator starts the host like that), is logged and the host starts anyway. The store is
+/// resolved here, inside the try, never when the hosted service is constructed.
+/// </summary>
+internal sealed class MongoFeedbackIndexInitializer(Func<MongoFeedbackStore> store, ILogger<MongoFeedbackIndexInitializer>? logger = null) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await store.EnsureIndexesAsync(cancellationToken).ConfigureAwait(false);
+            await store().EnsureIndexesAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is MongoException or TimeoutException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             ((ILogger?)logger ?? NullLogger.Instance).LogWarning(ex, "Could not create the feedback index; reports still save, triage listing will scan");
         }
