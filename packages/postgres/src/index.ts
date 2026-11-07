@@ -11,10 +11,36 @@ import {
 
 /**
  * The one thing these stores need from a database client: `pg`'s `Pool`, `Client` and
- * `@neondatabase/serverless` all have it.
+ * `@neondatabase/serverless` all have it. For postgres.js, wrap the client with `fromPostgresJs`.
  */
 export interface Queryable {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
+}
+
+/**
+ * The part of a postgres.js `sql` instance (`import postgres from "postgres"`) these stores use.
+ * Declared here so this package needs no dependency on postgres.js.
+ */
+export interface PostgresJsSql {
+  unsafe(query: string, parameters?: unknown[]): PromiseLike<ArrayLike<Record<string, unknown>> & { count: number }>;
+}
+
+/**
+ * Wraps a postgres.js client (the one Drizzle's `postgres-js` driver holds, for example) as a
+ * `Queryable`, so the stores share an app's existing pool instead of opening a second one with pg.
+ *
+ * ```ts
+ * const store = new PostgresFeedbackStore(fromPostgresJs(sql));
+ * ```
+ */
+export function fromPostgresJs(sql: PostgresJsSql): Queryable {
+  return {
+    async query(text, values) {
+      // Without parameters postgres.js uses the simple protocol, which also runs the multi-statement schema.
+      const result = await (values?.length ? sql.unsafe(text, values) : sql.unsafe(text));
+      return { rows: Array.from(result), rowCount: result.count };
+    },
+  };
 }
 
 /** A SQL identifier, optionally schema-qualified ("feedback_reports", "app.feedback_reports"). */
