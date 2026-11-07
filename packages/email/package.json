@@ -1,6 +1,6 @@
 {
   "name": "@earful/email",
-  "version": "0.1.1-cl.2",
+  "version": "0.1.1-cl.3",
   "description": "Email notifier for earful: bring your own sender (nodemailer, Resend, SES...).",
   "license": "MIT",
   "type": "module",
