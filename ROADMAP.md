@@ -32,6 +32,8 @@ Comment on the linked issue or start a discussion to change it (a change of dire
 
 ## 1.0
 
+*Draft: these criteria are not final yet.*
+
 1.0 is released when the public API has been stable for a few minor releases, at least two
 production adopters have upgraded across a minor release without code changes, and the items under
 "Next" are done.

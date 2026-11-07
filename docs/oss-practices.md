@@ -85,19 +85,19 @@ waits for the repository to be public (most need GitHub settings or public visib
 | Practice | Source | Status | In Earful |
 |---|---|---|---|
 | Licence file (OSI) | [Scorecard: License](https://github.com/ossf/scorecard/blob/main/docs/checks.md#license) | Already | [LICENSE](../LICENSE) (MIT) |
-| Code of Conduct (Contributor Covenant) | [Testcontainers .NET](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/CODE_OF_CONDUCT.md) | Already | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md); contact address is a placeholder |
+| Code of Conduct (Contributor Covenant) | [Testcontainers .NET](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/CODE_OF_CONDUCT.md) | Already | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md); reports through GitHub only |
 | Written governance: roles, decisions, onboarding, amendments | [Testcontainers GOVERNANCE.md](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md) | Now | [GOVERNANCE.md](../GOVERNANCE.md) (lead maintainer, implementation leads, maintainers, adapter owners) |
-| Maintainers list and continuity plan | [Testcontainers Java AUTHORS](https://github.com/testcontainers/testcontainers-java/blob/main/AUTHORS), [governance](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md) | Now | [MAINTAINERS.md](../MAINTAINERS.md); second owner to be named |
+| Maintainers list and continuity plan | [Testcontainers Java AUTHORS](https://github.com/testcontainers/testcontainers-java/blob/main/AUTHORS), [governance](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md) | Now | [MAINTAINERS.md](../MAINTAINERS.md); backup owner @ngowran |
 | CODEOWNERS | [Testcontainers Java](https://github.com/testcontainers/testcontainers-java/blob/main/.github/CODEOWNERS) | Now | [.github/CODEOWNERS](../.github/CODEOWNERS) |
 | CONTRIBUTING with setup, rules, how to pick work | [Java contributing](https://java.testcontainers.org/contributing/), [JUnit CONTRIBUTING](https://github.com/junit-team/junit-framework/blob/main/CONTRIBUTING.md) | Already, extended now | [CONTRIBUTING.md](../CONTRIBUTING.md): before you start, deprecations, dependency updates, releases |
 | Adopters list | Not in Testcontainers' repositories; common in CNCF projects | Now | [ADOPTERS.md](../ADOPTERS.md): ChooseLocal and Algomancer |
-| Public roadmap | Testcontainers language leads own a roadmap ([governance](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md)) | Now | [ROADMAP.md](../ROADMAP.md) (a proposal for Kevin to confirm) |
+| Public roadmap | Testcontainers language leads own a roadmap ([governance](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md)) | Now | [ROADMAP.md](../ROADMAP.md) (1.0 criteria still a draft) |
 | GitHub Discussions for questions | [Java issue config](https://github.com/testcontainers/testcontainers-java/blob/main/.github/ISSUE_TEMPLATE/config.yml) | When public | Linked from the issue chooser and README already; enable in Settings |
 | Chat (Slack) | [slack.testcontainers.org](http://slack.testcontainers.org) | No | Too early: Discussions is enough until there is a community to chat |
-| Funding (GitHub Sponsors, Open Collective) and a published funding policy | [FUNDING.md](https://github.com/testcontainers/.github/blob/main/FUNDING.md), [FUNDING.yml](https://github.com/testcontainers/testcontainers-java/blob/main/.github/FUNDING.yml) | Decision | GOVERNANCE.md commits to publishing any policy; whether to take money is Kevin's call |
+| Funding (GitHub Sponsors, Open Collective) and a published funding policy | [FUNDING.md](https://github.com/testcontainers/.github/blob/main/FUNDING.md), [FUNDING.yml](https://github.com/testcontainers/testcontainers-java/blob/main/.github/FUNDING.yml) | No | None for now ([GOVERNANCE.md](../GOVERNANCE.md#money)); revisit after going public |
 | Stale-issue bot | [Node close-inactive-issues](https://github.com/testcontainers/testcontainers-node/blob/main/.github/workflows/close-inactive-issues.yml) | No | Closing reports for silence hurts a young project; revisit if triage falls behind |
 | Ask that issues are not AI-written | [JUnit CONTRIBUTING](https://github.com/junit-team/junit-framework/blob/main/CONTRIBUTING.md) | No | Earful is built with agents ([AGENTS.md](../AGENTS.md)); judge contributions on quality |
-| Contributor sign-off: DCO or CLA | [JUnit dco.yml](https://github.com/junit-team/junit-framework/blob/main/.github/dco.yml) and CLA statement, [developercertificate.org](https://developercertificate.org/) | Decision | Today: inbound = outbound MIT, stated in CONTRIBUTING (Testcontainers does the same) |
+| Contributor sign-off: DCO or CLA | [JUnit dco.yml](https://github.com/junit-team/junit-framework/blob/main/.github/dco.yml) and CLA statement, [developercertificate.org](https://developercertificate.org/) | No | Inbound = outbound MIT, stated in CONTRIBUTING (Testcontainers does the same) |
 
 ### Contribution flow
 
@@ -128,7 +128,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 
 | Practice | Source | Status | In Earful |
 |---|---|---|---|
-| SECURITY.md: private reporting, supported versions, timelines | [.NET SECURITY.md](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/SECURITY.md), [JUnit SECURITY.md](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md), [Scorecard: Security-Policy](https://github.com/ossf/scorecard/blob/main/docs/checks.md#security-policy) | Already, extended now | [SECURITY.md](../SECURITY.md); the email address is a placeholder |
+| SECURITY.md: private reporting, supported versions, timelines | [.NET SECURITY.md](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/SECURITY.md), [JUnit SECURITY.md](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md), [Scorecard: Security-Policy](https://github.com/ossf/scorecard/blob/main/docs/checks.md#security-policy) | Already, extended now | [SECURITY.md](../SECURITY.md); GitHub private vulnerability reporting is the only channel, as in Testcontainers .NET |
 | Private vulnerability reporting switched on | [GitHub docs](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability) | When public | Settings, Security; linked from SECURITY.md and the issue chooser already |
 | Least-privilege workflow tokens (`permissions: {}` at the top, per-job grants) | [Scorecard: Token-Permissions](https://github.com/ossf/scorecard/blob/main/docs/checks.md#token-permissions), [.NET workflows](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/.github/workflows/scorecard-analysis.yml) | Now | Every workflow in [.github/workflows](../.github/workflows) |
 | Actions pinned by commit SHA, version in a comment | [Scorecard: Pinned-Dependencies](https://github.com/ossf/scorecard/blob/main/docs/checks.md#pinned-dependencies), [.NET workflows](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/.github/workflows/codeql-analysis.yml) | Now | Every workflow; test service images pinned by tag |
@@ -145,7 +145,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 | Branch protection / rulesets on `main` | [Scorecard: Branch-Protection](https://github.com/ossf/scorecard/blob/main/docs/checks.md#branch-protection), [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) | When public | Settings listed below |
 | Code review before merge | [Scorecard: Code-Review](https://github.com/ossf/scorecard/blob/main/docs/checks.md#code-review) | When public | With one maintainer, required reviews would block every change; turn on with the second maintainer |
 | OpenSSF Best Practices badge | [Criteria](https://www.bestpractices.dev/en/criteria/0), [JUnit's badge](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md) | When public | Self-assessment at bestpractices.dev; most "passing" criteria are met by this checklist |
-| Reserve package namespaces | [NuGet ID prefix reservation](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) | When public | `Earful.` prefix on NuGet, `@earful` org on npm (decision below) |
+| Reserve package namespaces | [NuGet ID prefix reservation](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) | When public | `Earful.` prefix on NuGet, `@earful` org on npm |
 | SPDX licence headers / REUSE | [reuse.software](https://reuse.software/) | Later | Would touch every source file in `packages/*/src` and `dotnet/src`; follow-up after the migrations land |
 | Fuzzing | [Scorecard: Fuzzing](https://github.com/ossf/scorecard/blob/main/docs/checks.md#fuzzing) | Later | File sniffing and multipart parsing are good targets (property tests with fast-check / FsCheck) |
 | Reproducible builds check | [JUnit reproducible-build workflow](https://github.com/junit-team/junit-framework/blob/main/.github/workflows/_reproducible-build.yml) | Later | After publishing exists |
@@ -165,13 +165,14 @@ waits for the repository to be public (most need GitHub settings or public visib
 
 In order, once Kevin decides to open the repository:
 
-1. Fill the placeholders: security and conduct email addresses ([SECURITY.md](../SECURITY.md),
-   [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)), the Algomancer link ([ADOPTERS.md](../ADOPTERS.md)),
-   the second account owner ([MAINTAINERS.md](../MAINTAINERS.md)).
+1. Give the backup owner, @ngowran, owner access to the GitHub organisation, the `@earful` npm
+   organisation and the NuGet account ([MAINTAINERS.md](../MAINTAINERS.md#continuity)).
 2. Make the repository public and switch Actions on. Run the **labels** workflow once by hand.
 3. Settings, Security: turn on private vulnerability reporting, Dependabot alerts and security
-   updates, secret scanning and push protection. Settings, General: turn on Discussions; allow
-   squash or rebase merges only; delete branches on merge.
+   updates, secret scanning and push protection; private vulnerability reporting is the only
+   security and conduct channel. Settings, Moderation options: accept reported content and send it
+   to repository admins (CODE_OF_CONDUCT.md relies on it). Settings, General: turn on Discussions;
+   allow squash or rebase merges only; delete branches on merge.
 4. A ruleset on `main`: no deletion, no force push, linear history, required status checks (node
    `lint`, `test` matrix, `adapters`, `browser`; dotnet `build-test`, `contract`, `adapters`; `docs`;
    `zizmor`; `codeql`), and, once there is a second maintainer, one approving review with code owner
@@ -208,16 +209,22 @@ Not done on this branch, because the ChooseLocal and Algomancer migrations are c
   `dotnet/README.md`, ...). It has no effect on tracked files, but would hide a new copy of any of
   them; remove those lines after the migrations land.
 
-## Decisions for Kevin
+## Decisions
 
-- **Security and conduct contact**: an address (security@ and conduct@ on a domain you control), or
-  GitHub private reporting only.
-- **Second owner** for the GitHub organisation, npm and NuGet (continuity, [GOVERNANCE.md](../GOVERNANCE.md#continuity)).
-- **DCO sign-off or not.** Recommendation: not yet. Inbound = outbound MIT is what Testcontainers
-  relies on; a DCO check adds friction for first-time contributors. Revisit if a company contributor
-  asks for it.
-- **Funding.** GitHub Sponsors or Open Collective, or none for now. If yes, add `.github/FUNDING.yml`
-  and a funding policy like Testcontainers'.
+Made by Kevin on 2026-11-07:
+
+- **Security and conduct reports** go through GitHub only (private vulnerability reporting, and
+  GitHub's reported content for conduct); there is no email address.
+- **Backup owner** for the GitHub organisation, npm and NuGet: @ngowran, for continuity only, not
+  an active maintainer or code owner ([GOVERNANCE.md](../GOVERNANCE.md#continuity)).
+- **Funding**: none for now; revisit after going public. No `.github/FUNDING.yml`.
+- **Governance** as written: one lead maintainer (@kmanjt), lazy consensus with a 7-day window for
+  significant changes, emeritus after 12 months without activity.
+- **Supported versions after 1.0**: the latest minor of the current major, and the previous major
+  for six months after a new major ([SECURITY.md](../SECURITY.md)).
+- **No DCO or CLA**: inbound = outbound MIT, as Testcontainers does.
+
+Still open:
+
 - **Docs hosting and domain**: GitHub Pages under `gowtom-tech.github.io/earful`, or a domain.
-- **1.0 criteria and the roadmap** in [ROADMAP.md](../ROADMAP.md): a proposal, not yet agreed.
-- **Supported-versions promise after 1.0** in SECURITY.md (previous major for six months).
+- **1.0 criteria** in [ROADMAP.md](../ROADMAP.md): a draft.

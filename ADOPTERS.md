@@ -6,5 +6,5 @@ adding a row (alphabetical order); a link and one line on how you use it is plen
 
 | Who | How they use Earful |
 |---|---|
-| Algomancer (link: TODO) | First adopter: the React widget and the TypeScript server, reports in PostgreSQL through postgres.js. |
+| Algomancer | First adopter: the React widget and the TypeScript server, reports in PostgreSQL through postgres.js. |
 | [ChooseLocal](https://chooselocal.ie) | First adopter: the widget on chooselocal.ie, the .NET server (`Earful.AspNetCore`) with the MongoDB store and Discord pings. |
