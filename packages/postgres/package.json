@@ -1,0 +1,36 @@
+{
+  "name": "@feedback-relay/postgres",
+  "version": "0.1.0",
+  "description": "PostgreSQL storage for feedback-relay: reports (and optionally small files) in your own database. Works with pg, or anything with a pg-style query().",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@feedback-relay/core": "workspace:^",
+    "pg": ">=8"
+  },
+  "devDependencies": {
+    "@feedback-relay/core": "workspace:*",
+    "pg": "^8.23.1",
+    "@types/pg": "^8.15.0",
+    "@feedback-relay/test-support": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationFields, renderText } from "../src/format.js";
+import { notificationFields, renderText, toIdPrefix } from "../src/format.js";
 import type { FeedbackNotification } from "../src/types.js";
 
 const base: FeedbackNotification = {
@@ -38,5 +38,19 @@ describe("notification formatting", () => {
 
   it("renders plain text", () => {
     expect(renderText(base)).toBe("Acme feedback: bug\n\nIt broke\n\nPage: /checkout\nReply possible: yes, email stored\nRef: 3f2b8c1d");
+  });
+});
+
+describe("toIdPrefix", () => {
+  it.each([
+    ["3f2b8c1d", "3f2b8c1d"],
+    ["3F2B8C1D4E", "3f2b8c1d-4e"],
+    [" 3f2b8c1d-4e ", "3f2b8c1d-4e"],
+    ["3f2b8c1d00004000800000000000000a", "3f2b8c1d-0000-4000-8000-00000000000a"],
+    ["", null],
+    ["xyz", null],
+    ["3f2b8c1d00004000800000000000000a0", null],
+  ])("%j becomes %j", (input, expected) => {
+    expect(toIdPrefix(input)).toBe(expected);
   });
 });

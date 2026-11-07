@@ -6,7 +6,7 @@ export {
   type NotificationQueueOptions,
   scheduledDispatcher,
 } from "./dispatch.js";
-export { notificationFields, renderText } from "./format.js";
+export { notificationFields, renderText, toIdPrefix } from "./format.js";
 export { createFeedbackHandler, type FeedbackHandler, type FeedbackHandlerOptions, problem } from "./http.js";
 export { type TokenBucketOptions, TokenBucketRateLimiter } from "./rate-limit.js";
 export * from "./rules.js";

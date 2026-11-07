@@ -44,5 +44,8 @@
     "widget",
     "discord",
     "screenshot"
-  ]
+  ],
+  "devDependencies": {
+    "@feedback-relay/test-support": "workspace:*"
+  }
 }

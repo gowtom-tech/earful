@@ -1,0 +1,35 @@
+{
+  "name": "@feedback-relay/azure-blob",
+  "version": "0.1.0",
+  "description": "Azure Blob Storage private file storage for feedback-relay.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@feedback-relay/core": "workspace:^",
+    "@azure/storage-blob": ">=12"
+  },
+  "devDependencies": {
+    "@feedback-relay/core": "workspace:*",
+    "@azure/storage-blob": "^12.34.0",
+    "@feedback-relay/test-support": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

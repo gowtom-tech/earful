@@ -1,0 +1,35 @@
+{
+  "name": "@feedback-relay/mongodb",
+  "version": "0.1.0",
+  "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for feedback-relay reports.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@feedback-relay/core": "workspace:^",
+    "mongodb": ">=6"
+  },
+  "devDependencies": {
+    "@feedback-relay/core": "workspace:*",
+    "mongodb": "^7.8.0",
+    "@feedback-relay/test-support": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

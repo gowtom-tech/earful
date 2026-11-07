@@ -2,6 +2,7 @@
  * In-memory adapters for tests and local development. Not for production: everything is lost on
  * restart.
  */
+import { toIdPrefix } from "./format.js";
 import type {
   AcceptedFile,
   FeedbackNotification,
@@ -18,6 +19,7 @@ export class MemoryFeedbackStore implements TriageStore {
   readonly reports = new Map<string, FeedbackReport>();
 
   async save(report: FeedbackReport): Promise<void> {
+    if (this.reports.has(report.id)) throw new Error(`A report with id ${report.id} already exists.`);
     this.reports.set(report.id, structuredClone(report));
   }
 
@@ -29,9 +31,11 @@ export class MemoryFeedbackStore implements TriageStore {
   }
 
   async find(idOrPrefix: string): Promise<FeedbackReport | null> {
-    const wanted = idOrPrefix.toLowerCase().replaceAll("-", "");
-    const matches = [...this.reports.values()].filter((r) => r.id.replaceAll("-", "").startsWith(wanted));
-    return matches.length === 1 ? (matches[0] ?? null) : null;
+    // Copies, like a database read: callers cannot change what is stored.
+    const prefix = toIdPrefix(idOrPrefix);
+    if (!prefix) return null;
+    const matches = [...this.reports.values()].filter((r) => r.id.startsWith(prefix));
+    return matches.length === 1 && matches[0] ? structuredClone(matches[0]) : null;
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {

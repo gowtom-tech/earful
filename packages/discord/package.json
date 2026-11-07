@@ -1,0 +1,23 @@
+{
+  "name": "@feedback-relay/discord",
+  "version": "0.1.0",
+  "description": "Discord webhook notifier for feedback-relay: one embed per report, screenshots attached, optional fixed @everyone ping.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@feedback-relay/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@feedback-relay/core": "workspace:*"
+  },
+  "engines": { "node": ">=20" }
+}
