@@ -8,3 +8,5 @@ bin/
 obj/
 *.user
 TestResults/
+e2e/.results/
+playwright-report/

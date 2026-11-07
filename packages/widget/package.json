@@ -1,0 +1,47 @@
+{
+  "name": "@feedback-relay/widget",
+  "version": "0.1.0",
+  "description": "A framework-free feedback widget (web component): a right-edge tab, bug/idea/other, optional reply email, paste or capture a screenshot, record 30 s of screen. Posts to your own endpoint.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./dist/auto.js",
+    "./dist/feedback-relay.js"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./auto": {
+      "source": "./src/auto.ts",
+      "types": "./dist/auto.d.ts",
+      "default": "./dist/auto.js"
+    },
+    "./attachments": {
+      "source": "./src/attachments.ts",
+      "types": "./dist/attachments.d.ts",
+      "default": "./dist/attachments.js"
+    },
+    "./feedback-relay.js": "./dist/feedback-relay.js"
+  },
+  "unpkg": "./dist/feedback-relay.js",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@feedback-relay/core": "workspace:^"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

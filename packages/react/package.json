@@ -1,0 +1,17 @@
+{
+  "name": "@feedback-relay/react",
+  "version": "0.1.0",
+  "description": "React wrapper for the feedback-relay widget. Works in Next.js (client component).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "source": "./src/index.tsx", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"],
+  "scripts": { "build": "tsc -p tsconfig.build.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "dependencies": { "@feedback-relay/widget": "workspace:^" },
+  "peerDependencies": { "react": ">=18" },
+  "devDependencies": { "@types/react": "^19.3.0", "@types/react-dom": "^19.2.0", "react": "^19.3.1", "react-dom": "^19.3.1" },
+  "engines": { "node": ">=20" }
+}

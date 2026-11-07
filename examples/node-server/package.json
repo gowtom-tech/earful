@@ -1,0 +1,14 @@
+{
+  "name": "example-node-server",
+  "private": true,
+  "type": "module",
+  "description": "A plain Node server with the widget on a page. Reports go to memory, or PostgreSQL when DATABASE_URL is set; Discord when DISCORD_WEBHOOK_URL is set.",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": {
+    "@feedback-relay/core": "workspace:*",
+    "@feedback-relay/discord": "workspace:*",
+    "@feedback-relay/postgres": "workspace:*",
+    "@feedback-relay/widget": "workspace:*",
+    "pg": "^8.23.1"
+  }
+}
