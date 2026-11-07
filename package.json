@@ -1,0 +1,28 @@
+{
+  "name": "feedback-relay-monorepo",
+  "private": true,
+  "description": "In-app feedback widget plus server libraries that keep reports in your own database and ping your own chat.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter ./packages/** run build",
+    "typecheck": "pnpm -r --filter ./packages/** run typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run --project unit --project dom",
+    "test:adapters": "vitest run --project adapters",
+    "contract:node": "node contract/run-against-node.mjs",
+    "contract": "node contract/suite/run.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "^24.19.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

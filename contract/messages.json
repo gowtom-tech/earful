@@ -1,0 +1,17 @@
+{
+  "$comment": "Default English validation messages of contract v1, keyed by rule. {name} placeholders are filled from the limits in force. Implementations may let hosts translate them; the defaults must equal these.",
+  "message.required": "Please tell us what happened.",
+  "message.tooLong": "Please keep it under {maxMessageLength} characters.",
+  "contactEmail.invalid": "That doesn't look like an email address.",
+  "files.tooMany": "Please attach at most {maxFiles} files.",
+  "files.totalTooLarge": "Attachments can be up to {maxTotalFileMB} MB in total.",
+  "file.empty": "That file is empty.",
+  "file.unsupported": "Only pictures (PNG, JPEG, WebP, GIF) and videos (WebM, MP4) can be attached.",
+  "file.imageTooLarge": "Pictures can be up to {maxImageMB} MB.",
+  "file.videoTooLarge": "Videos can be up to {maxVideoMB} MB.",
+  "file.tooManyVideos": "Only one video per report.",
+  "request.tooLarge": "That report is too large to send.",
+  "request.unsupportedMediaType": "Send the report as multipart/form-data or application/json.",
+  "request.rateLimited": "That's a lot of feedback in a short time. Please try again in a minute.",
+  "request.malformed": "The report could not be read."
+}

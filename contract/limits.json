@@ -1,0 +1,16 @@
+{
+  "$comment": "Default limits of contract v1. Every implementation's defaults must equal these; a test in each one checks it.",
+  "maxMessageLength": 2000,
+  "maxEmailLength": 320,
+  "maxPageLength": 200,
+  "maxFiles": 3,
+  "maxImageBytes": 3145728,
+  "maxVideoBytes": 8388608,
+  "maxTotalFileBytes": 9961472,
+  "maxRequestBytes": 10485760,
+  "categories": [
+    "bug",
+    "idea",
+    "other"
+  ]
+}

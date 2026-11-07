@@ -1,0 +1,11 @@
+{
+  "name": "@feedback-relay/contract",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The contract v1 test suite. Runs against any server: node contract/suite/run.mjs --base-url http://localhost:5299",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@feedback-relay/core": "workspace:*"
+  }
+}

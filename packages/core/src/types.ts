@@ -1,0 +1,140 @@
+/**
+ * The extension points. A storage or notification adapter implements one of these small
+ * interfaces and nothing else; see docs/adapters.md.
+ */
+import type { FileKind } from "./sniff.js";
+
+export type FeedbackStatus = "new" | "addressed" | "dismissed";
+
+/** A file kept in private storage, as recorded on the report. */
+export interface StoredFile {
+  /** Where the file store put it, e.g. "3f2b.../1.png". Server-chosen, never the visitor's name. */
+  key: string;
+  contentType: string;
+  size: number;
+}
+
+/** One report: the record. Notifications are only pings about it. */
+export interface FeedbackReport {
+  /** A random UUID, chosen by the server. */
+  id: string;
+  category: string;
+  message: string;
+  /** Optional reply address. Stored here, never given to a notifier. */
+  contactEmail: string | null;
+  /** The path the visitor was on, without query or fragment. */
+  page: string | null;
+  /** The host's own user id, when the host supplies one (see `identify`). Never from the client. */
+  reporterId: string | null;
+  /** Only stored when the host turns `storeUserAgent` on. */
+  userAgent: string | null;
+  files: StoredFile[];
+  status: FeedbackStatus;
+  createdAt: Date;
+  resolvedAt: Date | null;
+  resolution: string | null;
+}
+
+/** A file that passed validation, with its type decided from its bytes. */
+export interface AcceptedFile {
+  /** Zero-based position among the request's `files` parts. */
+  index: number;
+  kind: FileKind;
+  contentType: string;
+  /** "png", "jpg", "webm"... */
+  extension: string;
+  bytes: Uint8Array;
+}
+
+/** Keeps reports. `save` must throw if the report was not stored: nothing is notified then. */
+export interface FeedbackStore {
+  save(report: FeedbackReport): Promise<void>;
+}
+
+/** Filters for listing reports during triage. */
+export interface ListOptions {
+  status?: FeedbackStatus;
+  limit?: number;
+}
+
+/**
+ * Optional extras for reading and triaging reports, and for honouring account deletion.
+ * The PostgreSQL and MongoDB stores implement it.
+ */
+export interface TriageStore extends FeedbackStore {
+  /** Newest first. */
+  list(options?: ListOptions): Promise<FeedbackReport[]>;
+  /** By full id or a unique prefix (the short ref in notifications). Null when none or ambiguous. */
+  find(idOrPrefix: string): Promise<FeedbackReport | null>;
+  setStatus(id: string, status: FeedbackStatus, resolution?: string | null): Promise<boolean>;
+  /**
+   * For account deletion: keeps the reports but removes what identifies the person (reporter id,
+   * reply email, user agent, attached files list). Returns the reports' file keys so the caller can
+   * delete the files too. Triage fields are kept.
+   */
+  anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }>;
+}
+
+/** Keeps a report's files privately. */
+export interface FileStore {
+  /**
+   * Stores every file under the report's id and returns what was stored, in order. Throwing is
+   * allowed: the report is then kept without its files and the notification says so.
+   */
+  save(reportId: string, files: readonly AcceptedFile[]): Promise<StoredFile[]>;
+  /** Reads a stored file back (triage tools). Optional. */
+  read?(key: string): Promise<Uint8Array | null>;
+  /** Deletes stored files (account deletion). Optional. */
+  delete?(keys: readonly string[]): Promise<void>;
+}
+
+/** A file riding along with a notification: our own name ("1.png"), never the visitor's. */
+export interface NotificationFile {
+  name: string;
+  contentType: string;
+  bytes: Uint8Array;
+  isImage: boolean;
+}
+
+/**
+ * What a notifier is told about a report. There is deliberately no reply-email field: a notifier
+ * cannot leak what it never receives.
+ */
+export interface FeedbackNotification {
+  reportId: string;
+  /** The first 8 hex characters of the id: what people quote. */
+  shortRef: string;
+  /** e.g. "Acme feedback: bug". */
+  title: string;
+  category: string;
+  /** Visitor text. Notifiers must never put it where the chat service acts on mentions. */
+  message: string;
+  page: string | null;
+  /** True when the visitor left a reply email (which stays in the database). */
+  replyPossible: boolean;
+  /** Present when a host-supplied reporter label was given (e.g. a username). */
+  reporterLabel: string | null;
+  createdAt: Date;
+  files: NotificationFile[];
+  /** Why files are missing or only shown here, e.g. "2 could not be stored; shown here only". */
+  filesNote: string | null;
+}
+
+/** Sends a ping somewhere. Should not throw; if it does, the error is logged and ignored. */
+export interface Notifier {
+  /** For logs, e.g. "discord". */
+  readonly name: string;
+  notify(notification: FeedbackNotification, signal?: AbortSignal): Promise<void>;
+}
+
+/** Decides whether a request may go ahead. */
+export interface RateLimiter {
+  /** Takes one token for `key`. When refused, `retryAfterSeconds` says when to try again. */
+  take(key: string): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>;
+}
+
+/** Where warnings go. Defaults to the console. */
+export interface Logger {
+  info(message: string, data?: Record<string, unknown>): void;
+  warn(message: string, data?: Record<string, unknown>): void;
+}

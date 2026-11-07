@@ -1,0 +1,334 @@
+// The contract v1 suite: plain fetch calls against a contract host (docs/contract.md, "The
+// contract host"), so a server in any language can be checked with Node alone.
+import { readFileSync } from "node:fs";
+import { MiB, sample } from "./files.mjs";
+
+const messages = JSON.parse(readFileSync(new URL("../messages.json", import.meta.url), "utf8"));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALIDATION_TYPE = "https://tools.ietf.org/html/rfc9110#section-15.5.1";
+
+class AssertionError extends Error {}
+
+function assert(condition, message) {
+  if (!condition) throw new AssertionError(message);
+}
+
+function equal(actual, expected, what) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  assert(a === e, `${what}: expected ${e}, got ${a}`);
+}
+
+/** The cases, in order. Each gets a client bound to the base URL. */
+export const cases = [];
+const test = (name, fn) => cases.push({ name, fn });
+
+function client(baseUrl) {
+  const url = (path) => new URL(path, baseUrl).toString();
+
+  const postJson = (body, path = "/feedback") =>
+    fetch(url(path), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  /** files: [{ bytes, type?, name? }] */
+  const postForm = (fields, files = [], path = "/feedback") => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    for (const [i, f] of files.entries()) {
+      form.append("files", new Blob([f.bytes], { type: f.type ?? "application/octet-stream" }), f.name ?? `visitor-${i}.bin`);
+    }
+    return fetch(url(path), { method: "POST", body: form });
+  };
+
+  const inspect = async (id) => {
+    const res = await fetch(url(`/__contract/reports/${id}`));
+    assert(res.status === 200, `GET /__contract/reports/${id} answered ${res.status}`);
+    return res.json();
+  };
+
+  const reset = async () => {
+    const res = await fetch(url("/__contract/reset"), { method: "POST" });
+    assert(res.ok, `POST /__contract/reset answered ${res.status}`);
+  };
+
+  return { url, postJson, postForm, inspect, reset };
+}
+
+async function accepted(res) {
+  const text = await res.text();
+  assert(res.status === 202, `expected 202, got ${res.status}: ${text.slice(0, 300)}`);
+  const body = JSON.parse(text);
+  assert(UUID.test(body.id ?? ""), `202 body should be {"id": "<uuid>"}, got ${text}`);
+  return body.id;
+}
+
+async function problem(res, status) {
+  const text = await res.text();
+  assert(res.status === status, `expected ${status}, got ${res.status}: ${text.slice(0, 300)}`);
+  const type = res.headers.get("content-type") ?? "";
+  assert(type.includes("application/problem+json"), `expected application/problem+json, got ${type}`);
+  const body = JSON.parse(text);
+  equal(body.status, status, "problem status");
+  assert(typeof body.title === "string" && body.title.length > 0, "problem has a title");
+  return body;
+}
+
+async function validationErrors(res) {
+  const body = await problem(res, 400);
+  equal(body.type, VALIDATION_TYPE, "validation problem type");
+  return body.errors;
+}
+
+// --- accepted reports -----------------------------------------------------------------------
+
+test("JSON report: 202 with an id; stored with server-side defaults", async (c) => {
+  const id = await accepted(await c.postJson({ message: "It broke" }));
+  const { report, notifications } = await c.inspect(id);
+  equal(report.id, id, "report.id");
+  equal(report.message, "It broke", "report.message");
+  equal(report.category, "other", "report.category");
+  equal(report.status, "new", "report.status");
+  equal(report.contactEmail, null, "report.contactEmail");
+  equal(report.page, null, "report.page");
+  equal(report.files, [], "report.files");
+  assert(!Number.isNaN(Date.parse(report.createdAt)), "report.createdAt is ISO 8601");
+  equal(notifications.length, 1, "notifications sent");
+  equal(notifications[0].replyPossible, false, "replyPossible");
+});
+
+test("fields are normalised: trimmed message, category, page without query", async (c) => {
+  const id = await accepted(
+    await c.postJson({
+      category: " BUG ",
+      message: "  Checkout fails  ",
+      contactEmail: " me@example.com ",
+      page: "/checkout?token=secret#x",
+    }),
+  );
+  const { report } = await c.inspect(id);
+  equal(report.category, "bug", "category");
+  equal(report.message, "Checkout fails", "message");
+  equal(report.contactEmail, "me@example.com", "contactEmail");
+  equal(report.page, "/checkout", "page");
+});
+
+test("unknown category becomes the last configured one", async (c) => {
+  const id = await accepted(await c.postJson({ category: "praise", message: "x" }));
+  equal((await c.inspect(id)).report.category, "other", "category");
+});
+
+test("page that is not a same-site path is dropped; long ones are cut", async (c) => {
+  for (const page of ["https://evil.example/", "//evil.example/", "relative"]) {
+    const id = await accepted(await c.postJson({ message: "x", page }));
+    equal((await c.inspect(id)).report.page, null, `page ${page}`);
+  }
+  const id = await accepted(await c.postJson({ message: "x", page: `/${"p".repeat(300)}` }));
+  equal((await c.inspect(id)).report.page.length, 200, "cut page length");
+});
+
+test("the reply email is stored but never reaches a notification", async (c) => {
+  const id = await accepted(await c.postJson({ category: "idea", message: "Dark mode", contactEmail: "private.person@example.com" }));
+  const { report, notifications } = await c.inspect(id);
+  equal(report.contactEmail, "private.person@example.com", "stored email");
+  equal(notifications[0].replyPossible, true, "replyPossible");
+  assert(!JSON.stringify(notifications).includes("private.person"), "notification must not contain the email");
+  assert(notifications[0].text.includes("Dark mode"), "notification text carries the message");
+  assert(notifications[0].text.includes(id.replaceAll("-", "").slice(0, 8)), "notification text carries the short ref");
+});
+
+test("multipart without files is accepted", async (c) => {
+  await accepted(await c.postForm({ message: "plain form" }));
+});
+
+test("files are typed by bytes and stored under server-chosen names", async (c) => {
+  const files = [
+    { bytes: sample("png", 1000), type: "video/mp4", name: "../../etc/passwd" },
+    { bytes: sample("jpeg", 2000), type: "image/png", name: "holiday.png" },
+    { bytes: sample("webm", 3000), type: "text/plain", name: "clip.txt" },
+  ];
+  const id = await accepted(await c.postForm({ message: "see attached" }, files));
+  const { report, notifications } = await c.inspect(id);
+  equal(
+    report.files,
+    [
+      { key: `${id}/1.png`, contentType: "image/png", size: 1000 },
+      { key: `${id}/2.jpg`, contentType: "image/jpeg", size: 2000 },
+      { key: `${id}/3.webm`, contentType: "video/webm", size: 3000 },
+    ],
+    "stored files",
+  );
+  equal(
+    notifications[0].files,
+    [
+      { name: "1.png", contentType: "image/png", size: 1000 },
+      { name: "2.jpg", contentType: "image/jpeg", size: 2000 },
+      { name: "3.webm", contentType: "video/webm", size: 3000 },
+    ],
+    "notification files",
+  );
+  const everything = JSON.stringify({ report, notifications });
+  for (const name of ["passwd", "holiday", "clip.txt"]) assert(!everything.includes(name), `visitor file name ${name} must not be kept`);
+});
+
+test("every accepted kind is recognised", async (c) => {
+  const kinds = [
+    ["gif", "image/gif", "gif"],
+    ["webp", "image/webp", "webp"],
+    ["mp4", "video/mp4", "mp4"],
+    ["quicktime", "video/mp4", "mp4"],
+  ];
+  for (const [kind, contentType, ext] of kinds) {
+    const id = await accepted(await c.postForm({ message: kind }, [{ bytes: sample(kind) }]));
+    equal((await c.inspect(id)).report.files, [{ key: `${id}/1.${ext}`, contentType, size: 256 }], `${kind} stored`);
+  }
+});
+
+test("limits at their exact edges are accepted", async (c) => {
+  await accepted(await c.postJson({ message: "m".repeat(2000) }));
+  await accepted(await c.postForm({ message: "edge" }, [{ bytes: sample("png", 3 * MiB) }]));
+  await accepted(await c.postForm({ message: "edge" }, [{ bytes: sample("mp4", 6.5 * MiB) }, { bytes: sample("png", 3 * MiB) }]));
+});
+
+// --- refused reports ------------------------------------------------------------------------
+
+test("400: missing message", async (c) => {
+  equal(await validationErrors(await c.postJson({ category: "bug" })), { message: [messages["message.required"]] }, "errors");
+  equal(await validationErrors(await c.postForm({ message: "   " })), { message: [messages["message.required"]] }, "errors (blank)");
+});
+
+test("400: message too long", async (c) => {
+  equal(
+    await validationErrors(await c.postJson({ message: "m".repeat(2001) })),
+    { message: ["Please keep it under 2000 characters."] },
+    "errors",
+  );
+});
+
+test("400: invalid reply email", async (c) => {
+  for (const contactEmail of ["nope", "a@b", "a b@c.de", "<a@b.co>"]) {
+    equal(
+      await validationErrors(await c.postJson({ message: "x", contactEmail })),
+      { contactEmail: [messages["contactEmail.invalid"]] },
+      contactEmail,
+    );
+  }
+});
+
+test("400: unsupported files, keyed by position, reported with text errors", async (c) => {
+  const errors = await validationErrors(
+    await c.postForm({ message: "" }, [{ bytes: sample("png") }, { bytes: sample("svg"), type: "image/png" }]),
+  );
+  equal(errors, { "files[1]": [messages["file.unsupported"]], message: [messages["message.required"]] }, "errors");
+});
+
+test("400: HEIC, Matroska and empty files are refused", async (c) => {
+  for (const kind of ["heic", "mkv"]) {
+    equal(
+      await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample(kind) }])),
+      { "files[0]": [messages["file.unsupported"]] },
+      kind,
+    );
+  }
+  equal(
+    await validationErrors(await c.postForm({ message: "x" }, [{ bytes: new Uint8Array() }])),
+    { "files[0]": [messages["file.empty"]] },
+    "empty",
+  );
+});
+
+test("400: more than three files", async (c) => {
+  const four = [1, 2, 3, 4].map(() => ({ bytes: sample("png") }));
+  equal(await validationErrors(await c.postForm({ message: "x" }, four)), { files: ["Please attach at most 3 files."] }, "errors");
+});
+
+test("400: picture and video size limits", async (c) => {
+  equal(
+    await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample("png", 3 * MiB + 1) }])),
+    { "files[0]": ["Pictures can be up to 3 MB."] },
+    "big picture",
+  );
+  equal(
+    await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample("webm", 8 * MiB + 1) }])),
+    { "files[0]": ["Videos can be up to 8 MB."] },
+    "big video",
+  );
+});
+
+test("400: one video per report", async (c) => {
+  equal(
+    await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample("webm") }, { bytes: sample("mp4") }])),
+    { "files[1]": [messages["file.tooManyVideos"]] },
+    "errors",
+  );
+});
+
+test("400: total size, only when each file is fine alone", async (c) => {
+  equal(
+    await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample("mp4", 6.6 * MiB) }, { bytes: sample("png", 3 * MiB) }])),
+    { files: ["Attachments can be up to 9.5 MB in total."] },
+    "errors",
+  );
+});
+
+test("400: unreadable JSON", async (c) => {
+  const res = await fetch(c.url("/feedback"), { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
+  equal(await validationErrors(res), { request: [messages["request.malformed"]] }, "errors");
+});
+
+test("413: request body over 10 MiB", async (c) => {
+  const body = await problem(await c.postForm({ message: "x" }, [{ bytes: sample("mp4", 11 * MiB) }]), 413);
+  equal(body.errors, { request: [messages["request.tooLarge"]] }, "errors");
+});
+
+test("415: neither multipart nor JSON", async (c) => {
+  const res = await fetch(c.url("/feedback"), { method: "POST", headers: { "content-type": "text/plain" }, body: "hello" });
+  const body = await problem(res, 415);
+  equal(body.errors, { request: [messages["request.unsupportedMediaType"]] }, "errors");
+});
+
+test("429: over the rate limit, with Retry-After", async (c) => {
+  await accepted(await c.postJson({ message: "1" }, "/feedback-limited"));
+  await accepted(await c.postJson({ message: "2" }, "/feedback-limited"));
+  const res = await c.postJson({ message: "3" }, "/feedback-limited");
+  const retryAfter = res.headers.get("retry-after");
+  const body = await problem(res, 429);
+  assert(/^\d+$/.test(retryAfter ?? "") && Number(retryAfter) >= 1, `Retry-After should be whole seconds >= 1, got ${retryAfter}`);
+  equal(body.errors, { request: [messages["request.rateLimited"]] }, "errors");
+});
+
+// --- ordering and resilience ----------------------------------------------------------------
+
+test("a failing file store keeps the report; the notification carries the files and says so", async (c) => {
+  const id = await accepted(
+    await c.postForm({ message: "with pics" }, [{ bytes: sample("png") }, { bytes: sample("gif") }], "/feedback-failing-files"),
+  );
+  const { report, notifications } = await c.inspect(id);
+  equal(report.message, "with pics", "report kept");
+  equal(report.files, [], "no stored files");
+  equal(notifications[0].files.length, 2, "files still sent");
+  equal(notifications[0].filesNote, "2 could not be stored; shown here only", "filesNote");
+});
+
+test("a failing notifier never fails the request", async (c) => {
+  const id = await accepted(await c.postJson({ message: "chat is down" }, "/feedback-failing-notifier"));
+  equal((await c.inspect(id)).report.message, "chat is down", "report kept");
+});
+
+/**
+ * Runs every case against a contract host. Returns [{ name, ok, error? }].
+ * `only` filters case names by substring.
+ */
+export async function runSuite(baseUrl, { only } = {}) {
+  const c = client(baseUrl);
+  const results = [];
+  for (const { name, fn } of cases) {
+    if (only && !name.includes(only)) continue;
+    try {
+      await c.reset();
+      await fn(c);
+      results.push({ name, ok: true });
+    } catch (error) {
+      results.push({ name, ok: false, error: error instanceof AssertionError ? error.message : String(error?.stack ?? error) });
+    }
+  }
+  return results;
+}

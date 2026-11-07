@@ -1,0 +1,169 @@
+import { type Dispatcher, NotificationQueue } from "./dispatch.js";
+import type { Limits, Messages } from "./rules.js";
+import type {
+  AcceptedFile,
+  FeedbackNotification,
+  FeedbackReport,
+  FeedbackStore,
+  FileStore,
+  Logger,
+  Notifier,
+  StoredFile,
+} from "./types.js";
+import { type RawSubmission, type ValidationErrors, validateSubmission } from "./validate.js";
+
+export interface FeedbackServiceOptions {
+  /** Where reports are kept. Required: the report is the record. */
+  store: FeedbackStore;
+  /** Where screenshots and recordings are kept. Without one, files only reach the notifiers. */
+  files?: FileStore;
+  /** Who to ping. Each is independent: one failing never stops the others. */
+  notifiers?: readonly Notifier[];
+  /** Shown in notification titles: "Acme feedback: bug". */
+  appName?: string;
+  limits?: Partial<Limits>;
+  /** Replace any default message, e.g. to translate them. */
+  messages?: Partial<Messages>;
+  /** When notifications are delivered. Default: an in-process NotificationQueue. */
+  dispatcher?: Dispatcher;
+  /** Per-notifier time limit in milliseconds. Default 30 000. */
+  notifyTimeoutMs?: number;
+  logger?: Logger;
+  /** For tests. */
+  now?: () => Date;
+  /** For tests. */
+  newId?: () => string;
+}
+
+/** Who sent the report, as the host knows it. Never taken from the request body. */
+export interface SubmissionContext {
+  /** The host's own user id, stored on the report (for account deletion). */
+  reporterId?: string | null;
+  /** A display name for notifications, e.g. a username. Not stored. */
+  reporterLabel?: string | null;
+  /** Stored only when given; the HTTP handler passes it only with `storeUserAgent`. */
+  userAgent?: string | null;
+}
+
+export type SubmitResult = { ok: true; id: string } | { ok: false; errors: ValidationErrors };
+
+export interface FeedbackService {
+  submit(raw: RawSubmission, context?: SubmissionContext): Promise<SubmitResult>;
+  /** Resolves when queued notifications are delivered, if the dispatcher queues (tests, shutdown). */
+  drain(): Promise<void>;
+}
+
+const describeFiles = (files: readonly AcceptedFile[]): string => {
+  const videos = files.filter((f) => f.contentType.startsWith("video/")).length;
+  const pictures = files.length - videos;
+  const parts: string[] = [];
+  if (pictures) parts.push(pictures === 1 ? "1 picture" : `${pictures} pictures`);
+  if (videos) parts.push(videos === 1 ? "1 video" : `${videos} videos`);
+  return parts.join(", ");
+};
+
+/**
+ * The pipeline, in the order the contract fixes: validate everything, store the files, store the
+ * report, then notify. A failing file store loses only the files' storage (the notification carries
+ * them and says so); a failing report store fails the request and notifies nobody.
+ */
+export function createFeedbackService(options: FeedbackServiceOptions): FeedbackService {
+  const logger = options.logger ?? console;
+  const dispatcher = options.dispatcher ?? new NotificationQueue({ logger });
+  const notifiers = options.notifiers ?? [];
+  const now = options.now ?? (() => new Date());
+  const newId = options.newId ?? (() => crypto.randomUUID());
+  const timeoutMs = options.notifyTimeoutMs ?? 30_000;
+
+  if (!options.files) {
+    logger.info("feedback-relay: no file store configured; attached files will only reach the notifiers");
+  }
+
+  const deliver = async (notification: FeedbackNotification) => {
+    for (const notifier of notifiers) {
+      try {
+        await notifier.notify(notification, AbortSignal.timeout(timeoutMs));
+      } catch (error) {
+        logger.warn(`feedback notifier "${notifier.name}" failed`, { reportId: notification.reportId, error: String(error) });
+      }
+    }
+  };
+
+  return {
+    async submit(raw, context = {}) {
+      const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages });
+      if (!checked.ok) return checked;
+      const valid = checked.value;
+      const id = newId();
+
+      let stored: StoredFile[] = [];
+      let filesLost = false;
+      if (valid.files.length > 0) {
+        try {
+          if (!options.files) throw new Error("No file store is configured.");
+          stored = await options.files.save(id, valid.files);
+        } catch (error) {
+          // The report matters more than its pictures: keep it, and say in the ping what was lost.
+          filesLost = true;
+          logger.warn("feedback files could not be stored; keeping the report without them", { reportId: id, error: String(error) });
+        }
+      }
+
+      const report: FeedbackReport = {
+        id,
+        category: valid.category,
+        message: valid.message,
+        contactEmail: valid.contactEmail,
+        page: valid.page,
+        reporterId: context.reporterId ?? null,
+        userAgent: context.userAgent ? context.userAgent.slice(0, 300) : null,
+        files: stored,
+        status: "new",
+        createdAt: now(),
+        resolvedAt: null,
+        resolution: null,
+      };
+
+      // Stored first: if this throws, nobody is told about a report that was not kept.
+      await options.store.save(report);
+
+      if (notifiers.length > 0) {
+        const notification: FeedbackNotification = {
+          reportId: id,
+          shortRef: id.replaceAll("-", "").slice(0, 8),
+          title: `${options.appName ? `${options.appName} feedback` : "Feedback"}: ${report.category}`,
+          category: report.category,
+          message: report.message,
+          page: report.page,
+          replyPossible: report.contactEmail !== null,
+          reporterLabel: context.reporterLabel ?? null,
+          createdAt: report.createdAt,
+          // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed: the
+          // bytes are in hand, and the notification is then their only copy.
+          files: valid.files.map((f, i) => ({
+            name: `${i + 1}.${f.extension}`,
+            contentType: f.contentType,
+            bytes: f.bytes,
+            isImage: f.contentType.startsWith("image/"),
+          })),
+          filesNote: filesLost
+            ? `${valid.files.length} could not be stored; shown here only`
+            : valid.files.length > 0
+              ? describeFiles(valid.files)
+              : null,
+        };
+        try {
+          await dispatcher.dispatch(notification, deliver);
+        } catch (error) {
+          logger.warn("feedback notification could not be dispatched", { reportId: id, error: String(error) });
+        }
+      }
+
+      return { ok: true, id };
+    },
+
+    async drain() {
+      if (dispatcher instanceof NotificationQueue) await dispatcher.drain();
+    },
+  };
+}
