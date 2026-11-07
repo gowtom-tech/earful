@@ -17,9 +17,11 @@ major is released.
 
 Please **do not open a public issue, discussion or pull request.**
 
-- Preferred: GitHub [private vulnerability reporting](https://github.com/gowtom-tech/earful/security/advisories/new)
-  ("Report a vulnerability" under the Security tab).
-- Or email **security@TODO-set-before-going-public**.
+Report it through GitHub
+[private vulnerability reporting](https://github.com/gowtom-tech/earful/security/advisories/new)
+("Report a vulnerability" under the Security tab). It is the only channel: the report, our replies
+and the fix stay private between you and the maintainers until the advisory is published. There is
+no security email address.
 
 Include what you found, how to reproduce it, the versions affected and the impact you expect.
 
