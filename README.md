@@ -33,6 +33,8 @@ No third-party service sees your users' reports unless you choose to notify one.
   on; the visitor's words go in the embed, where Discord ignores mentions.
 - **If the chat refuses the files,** the text is posted alone, saying so. If file storage is down,
   the report is kept and the notification carries the files.
+- **If the server is too busy for files** (a 429 on a report with attachments), the widget sends the
+  words alone and tells the visitor their pictures were not sent.
 - **Rate-limited** by default, bounded memory for queued notifications, 10 MiB request cap.
 
 Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
@@ -133,6 +135,8 @@ See [dotnet/README.md](dotnet/README.md).
 - Categories: `element.categories = [{ value: "question", label: "A question" }, ...]` (and the same
   list in the server's `limits.categories`).
 - Headers such as a CSRF token: `element.requestInit = { headers: { "x-csrf-token": token } }`.
+- Your own transport: `element.fetcher = (url, init) => ...` (React: the `fetcher` prop), e.g. to
+  send reports with files to another origin. Return a `Response` whose body is unread.
 - Open it from your own button: `window.dispatchEvent(new Event("earful:open"))` or
   `openFeedback()`.
 - Hear about sent reports: the `earful:sent` event, `detail.id`.

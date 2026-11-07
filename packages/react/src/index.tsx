@@ -25,6 +25,11 @@ export interface EarfulProps {
   categories?: readonly Category[];
   /** Extra fetch options, e.g. `{ headers: { "x-csrf-token": token } }`. */
   requestInit?: RequestInit;
+  /**
+   * Replaces `fetch` for sending, e.g. to route reports with files to another origin or through
+   * the host's own API client. It must return a Response whose body is still unread.
+   */
+  fetcher?: typeof fetch;
   /** Called with the report id after the server accepted it. */
   onSent?: (id: string | null) => void;
   /** Styling hooks: CSS custom properties such as `--earful-accent` go here. */
@@ -44,6 +49,7 @@ export function Earful({
   strings,
   categories,
   requestInit,
+  fetcher,
   onSent,
   style,
   className,
@@ -62,6 +68,12 @@ export function Earful({
     el.categories = categories ?? DEFAULT_CATEGORIES;
     el.requestInit = requestInit ?? {};
   }, [strings, categories, requestInit]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.fetcher = fetcher ?? ((...args) => globalThis.fetch(...args));
+  }, [fetcher]);
 
   useEffect(() => {
     const el = ref.current;

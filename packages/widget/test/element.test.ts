@@ -107,6 +107,70 @@ describe("<earful-feedback>", () => {
     expect(body.has("contactEmail")).toBe(false);
   });
 
+  function attachPng(q: <T extends HTMLElement>(s: string) => T) {
+    const input = q<HTMLInputElement>("[data-file]");
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "shot.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [png], configurable: true });
+    input.dispatchEvent(new Event("change"));
+  }
+
+  it("sends the words alone when the server is too busy for files, and says the pictures were not sent", async () => {
+    const { el, q, calls } = mount([
+      new Response(JSON.stringify({ errors: { request: ["busy"] } }), { status: 429 }),
+      new Response(JSON.stringify({ id: "abc" }), { status: 202 }),
+    ]);
+    el.open();
+    attachPng(q);
+    type(q("[data-message]"), "see picture");
+    await submit(q);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.init.body).toBeInstanceOf(FormData);
+    expect(new Headers(calls[1]?.init.headers).get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ category: "bug", message: "see picture", page: "/pricing" });
+    expect(q("[data-sent]").hidden).toBe(false);
+    expect(q("[data-thanks]").textContent).toBe(
+      "Thank you. We read every message, and if you left an email we will get back to you. " +
+        "Your message reached us, but your pictures could not be sent this time.",
+    );
+    expect(q("[data-previews]").children).toHaveLength(0);
+  });
+
+  it("shows the plain thanks again after a report whose pictures were dropped", async () => {
+    const { el, q } = mount([
+      new Response("{}", { status: 429 }),
+      new Response(JSON.stringify({ id: "a" }), { status: 202 }),
+      new Response(JSON.stringify({ id: "b" }), { status: 202 }),
+    ]);
+    el.open();
+    attachPng(q);
+    type(q("[data-message]"), "one");
+    await submit(q);
+    el.close();
+    el.open();
+    type(q("[data-message]"), "two");
+    await submit(q);
+    expect(q("[data-thanks]").textContent).toBe("Thank you. We read every message, and if you left an email we will get back to you.");
+  });
+
+  it("explains the rate limit when the words alone are refused too", async () => {
+    const { el, q, calls } = mount([new Response("{}", { status: 429 }), new Response("{}", { status: 429 })]);
+    el.open();
+    attachPng(q);
+    type(q("[data-message]"), "see picture");
+    await submit(q);
+    expect(calls).toHaveLength(2);
+    expect(q("[data-error]").textContent).toBe("That's a lot of feedback in a short time. Please try again in a minute.");
+    expect(q("[data-previews]").children).toHaveLength(1);
+  });
+
+  it("does not resend a report without files after a 429", async () => {
+    const { el, q, calls } = mount([new Response("{}", { status: 429 })]);
+    el.open();
+    type(q("[data-message]"), "words");
+    await submit(q);
+    expect(calls).toHaveLength(1);
+  });
+
   it("refuses files the server would refuse, before sending", () => {
     const { el, q } = mount();
     el.open();

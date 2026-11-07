@@ -28,6 +28,13 @@ describe("<Earful>", () => {
     expect(customElements.get("earful-feedback")).toBeDefined();
   });
 
+  it("passes a fetcher to the element, for hosts that send through their own client", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: "abc" }), { status: 202 }));
+    const el = await render(<Earful endpoint="/api/feedback" fetcher={fetcher as unknown as typeof fetch} />);
+    await el.fetcher("/api/feedback", { method: "POST" });
+    expect(fetcher).toHaveBeenCalledWith("/api/feedback", { method: "POST" });
+  });
+
   it("calls onSent with the id", async () => {
     const onSent = vi.fn();
     const el = await render(<Earful endpoint="/api/feedback" onSent={onSent} />);

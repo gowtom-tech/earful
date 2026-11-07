@@ -28,6 +28,7 @@ export const DEFAULT_STRINGS = {
   send: "Send feedback",
   sending: "Sending…",
   thanks: "Thank you. We read every message, and if you left an email we will get back to you.",
+  filesDropped: "Your message reached us, but your pictures could not be sent this time.",
   recording: "Recording {seconds}s of {max}s",
   stop: "Stop",
   remove: "Remove {name}",
@@ -403,7 +404,13 @@ export class EarfulElement extends HTMLElement {
       page: this.getAttribute("page") ?? globalThis.location?.pathname ?? "/",
     };
     const endpoint = this.getAttribute("endpoint") ?? "/api/feedback";
-    const result = await sendReport(endpoint, report, this.#files, this.fetcher, this.requestInit);
+    let result = await sendReport(endpoint, report, this.#files, this.fetcher, this.requestInit);
+    // Too busy for files (they can carry megabytes): the words still matter, so send them alone.
+    let filesDropped = false;
+    if (result.status === 429 && this.#files.length > 0) {
+      result = await sendReport(endpoint, report, [], this.fetcher, this.requestInit);
+      filesDropped = result.ok;
+    }
     this.#sending = false;
 
     if (result.ok) {
@@ -411,6 +418,7 @@ export class EarfulElement extends HTMLElement {
       this.#q<HTMLInputElement>("[data-email]").value = "";
       this.#setFiles([]);
       this.#showError("[data-attach-error]", null);
+      this.#q("[data-thanks]").textContent = filesDropped ? `${this.strings.thanks} ${this.strings.filesDropped}` : this.strings.thanks;
       this.#q("[data-form]").hidden = true;
       this.#q("[data-sent]").hidden = false;
       this.#q<HTMLButtonElement>("[data-close-sent]").focus();
