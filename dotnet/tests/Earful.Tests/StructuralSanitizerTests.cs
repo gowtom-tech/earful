@@ -147,4 +147,62 @@ public class StructuralSanitizerTests
         var skipped = StructuralSanitizer.Sanitize(FileKind.Webm, input, FeedbackLimits.Default, skipDimensionLimits: true);
         Assert.True(skipped.Width > 0, $"width {skipped.Width}");
     }
+
+    /// <summary>
+    /// The review's amplification file: <paramref name="tracks"/> video tracks, each one chunk of
+    /// <paramref name="samples"/> fixed-size one-byte samples at the start of an mdat of as many bytes,
+    /// plus a GPS track (so zeroing runs) whose one sample is the mdat's last byte.
+    /// </summary>
+    internal static byte[] Amplified(int tracks, int samples)
+    {
+        static byte[] U32(uint v)
+        {
+            var o = new byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(o, v);
+            return o;
+        }
+
+        static byte[] Box(string type, params byte[][] parts)
+        {
+            var body = parts.SelectMany(x => x).ToArray();
+            return [.. U32((uint)(body.Length + 8)), .. System.Text.Encoding.ASCII.GetBytes(type), .. body];
+        }
+
+        static byte[] Full(string type, params byte[][] parts) => Box(type, [new byte[4], .. parts]);
+        byte[] Track(string handler, byte[] entry, int count, int offset) =>
+            Box("trak", Full("tkhd", new byte[72], U32(640u << 16), U32(480u << 16)),
+                Box("mdia", Full("hdlr", new byte[4], System.Text.Encoding.ASCII.GetBytes(handler), new byte[12]),
+                    Box("minf", Box("stbl", Full("stsd", U32(1), entry), Full("stsz", U32(1), U32((uint)count)),
+                        Full("stsc", U32(1), U32(1), U32((uint)count), U32(1)), Full("stco", U32(1), U32((uint)offset))))));
+        var avc1 = Box("avc1", new byte[6], [0, 1], new byte[16], [2, 128, 1, 224], new byte[50]);
+        var gpmd = Box("gpmd", new byte[6], [0, 1]);
+        byte[] Moov(int dataStart) => Box("moov", [.. Enumerable.Range(0, tracks).Select(_ => Track("vide", avc1, samples, dataStart)), Track("meta", gpmd, 1, dataStart + samples - 1)]);
+        var ftyp = Box("ftyp", "isom"u8.ToArray(), U32(0), "isom"u8.ToArray());
+        var dataStart = ftyp.Length + Moov(0).Length + 8;
+        byte[] head = [.. ftyp, .. Moov(dataStart), .. U32((uint)(samples + 8)), .. "mdat"u8];
+        var output = new byte[head.Length + samples];
+        head.CopyTo(output, 0);
+        return output;
+    }
+
+    [Theory]
+    [InlineData(8, 8_000_000, MessageKeys.FileMalformed)]
+    [InlineData(10, 1_000_000, MessageKeys.FileMalformed)]
+    [InlineData(1, 1_000_000, MessageKeys.FileMalformed)] // 1 000 001 samples with the GPS one
+    [InlineData(1, 900_000, MessageKeys.FileMetadataTrack)]
+    [InlineData(100, 9000, MessageKeys.FileMetadataTrack)]
+    public void Declared_sample_counts_never_drive_memory_or_time(int tracks, int samples, string error)
+    {
+        var bytes = Amplified(tracks, samples);
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var outcome = StructuralSanitizer.Sanitize(FileKind.Mp4, bytes, FeedbackLimits.Default);
+        var elapsed = clock.ElapsedMilliseconds;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.Equal(error, outcome.Error);
+        Assert.True(elapsed < 1000, $"took {elapsed} ms");
+
+        // A copy of the file, at most, plus small change: nothing per declared sample.
+        Assert.True(allocated < (2L * bytes.Length) + (1024 * 1024), $"allocated {allocated} bytes for {bytes.Length}");
+    }
 }

@@ -73,8 +73,8 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   startup. Every attachment is
   structurally sanitized by default (EXIF/GPS removed, trailing data cut, header bombs refused); see
   [docs/attachment-security.md](../docs/attachment-security.md). The limits `MaxDimension` (10 000),
-  `MaxPixels` (40 MP), `MaxFrames` (1000) and `MaxAnimationPixels` (200 MP, frames x canvas) are on
-  `FeedbackLimits`.
+  `MaxPixels` (40 MP), `MaxFrames` (1000), `MaxAnimationPixels` (200 MP, frames x canvas) and `MaxVideoSamples`
+  (1 000 000) are on `FeedbackLimits`.
 - Attachment plug-ins are experimental (`EARFUL001`; add `<NoWarn>$(NoWarn);EARFUL001</NoWarn>` to opt
   in): `AddFileSanitizer` (e.g. `AddSkiaReencoder()`), `UseFileScanner` (e.g. `UseClamAvScanner()`).
   Serve stored files with `AttachmentHeaders.For(storedFile)`.

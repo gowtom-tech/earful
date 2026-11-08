@@ -30,8 +30,9 @@ public class ContractDefaultsTests
         Assert.Equal(json.GetProperty("maxPixels").GetInt64(), limits.MaxPixels);
         Assert.Equal(json.GetProperty("maxFrames").GetInt32(), limits.MaxFrames);
         Assert.Equal(json.GetProperty("maxAnimationPixels").GetInt64(), limits.MaxAnimationPixels);
+        Assert.Equal(json.GetProperty("maxVideoSamples").GetInt64(), limits.MaxVideoSamples);
         Assert.Equal(json.GetProperty("categories").EnumerateArray().Select(c => c.GetString()!), limits.Categories);
-        var known = new[] { "$comment", "maxMessageLength", "maxEmailLength", "maxPageLength", "maxFiles", "maxImageBytes", "maxVideoBytes", "maxTotalFileBytes", "maxRequestBytes", "maxDimension", "maxPixels", "maxFrames", "maxAnimationPixels", "categories" };
+        var known = new[] { "$comment", "maxMessageLength", "maxEmailLength", "maxPageLength", "maxFiles", "maxImageBytes", "maxVideoBytes", "maxTotalFileBytes", "maxRequestBytes", "maxDimension", "maxPixels", "maxFrames", "maxAnimationPixels", "maxVideoSamples", "categories" };
         Assert.Empty(json.EnumerateObject().Select(p => p.Name).Except(known));
     }
 

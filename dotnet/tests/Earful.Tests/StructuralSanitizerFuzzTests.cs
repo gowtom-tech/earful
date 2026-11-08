@@ -142,7 +142,7 @@ public class StructuralSanitizerFuzzTests
                 return all.Count > 1 ? all.Skip(1).ToList() : all;
             }
 
-            switch (random.Next(11))
+            switch (random.Next(12))
             {
                 case 0:
                     {
@@ -206,6 +206,14 @@ public class StructuralSanitizerFuzzTests
                         var (s, e) = list[random.Next(list.Count)];
                         if (s >= lo && list.Count > 1)
                             b.RemoveRange(s, e - s);
+                        break;
+                    }
+
+                case 10:
+                    {
+                        var values = new uint[] { 1, 999_999, 1_000_000, 1_000_001, 0x10000000, 0x7FFFFFFF, 0xFFFFFFFF };
+                        var list = Pieces();
+                        b = [.. Amplify(kind, [.. b], list[random.Next(list.Count)], random.Next(), values[random.Next(values.Length)], random.Next(3))];
                         break;
                     }
 
@@ -343,6 +351,132 @@ public class StructuralSanitizerFuzzTests
         }
 
         return b;
+    }
+
+    /// <summary>
+    /// Inflates what a file declares without adding the bytes, as in the TypeScript fuzzer: MP4 sample
+    /// and chunk counts, fixed sample sizes and samples per chunk, or the review's many-track shape over a
+    /// large mdat; WebM element sizes (same width, near the maximum); many more frames otherwise.
+    /// </summary>
+    private static byte[] Amplify(FileKind kind, byte[] b, (int Start, int End) piece, int target, uint value, int field)
+    {
+        if (kind == FileKind.Mp4 && field == 2)
+            return AmplifiedTracks(b, 4 + (target % 13), (int)Math.Min(400_000u, Math.Max(1000u, value)));
+        var output = (byte[])b.Clone();
+        void Put(int at, uint v)
+        {
+            if (at >= 0 && at + 4 <= output.Length)
+                BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(at), v);
+        }
+
+        if (kind == FileKind.Mp4)
+        {
+            var sites = new List<(string Type, int At)>();
+            for (var i = 4; i + 4 <= output.Length; i++)
+            {
+                var type = System.Text.Encoding.Latin1.GetString(output, i, 4);
+                if (type is "stsz" or "stz2" or "stsc" or "stco" or "co64")
+                    sites.Add((type, i));
+            }
+
+            if (sites.Count == 0)
+                return output;
+            var (t, at) = sites[target % sites.Count];
+            if (t == "stsz")
+            {
+                if (field == 0)
+                    Put(at + 8, 1);
+                Put(at + 12, value);
+            }
+            else if (t == "stz2")
+            {
+                Put(at + 12, value);
+            }
+            else if (t == "stsc")
+            {
+                Put(field == 0 ? at + 8 : at + 16, value);
+            }
+            else
+            {
+                Put(at + 8, value);
+            }
+
+            return output;
+        }
+
+        if (kind == FileKind.Webm)
+        {
+            var ids = new uint[] { 0x18538067, 0x1654AE6B, 0x1F43B675, 0x1549A966 };
+            var sites = new List<int>();
+            for (var i = 0; i + 5 <= output.Length; i++)
+            {
+                if (ids.Contains(BinaryPrimitives.ReadUInt32BigEndian(output.AsSpan(i))))
+                    sites.Add(i + 4);
+            }
+
+            if (sites.Count == 0)
+                return output;
+            var at = sites[target % sites.Count];
+            int lead = output[at], width = 1;
+            while (width <= 8 && (lead & (0x80 >> (width - 1))) == 0)
+                width++;
+            if (width > 8 || at + width > output.Length)
+                return output;
+            output[at] = (byte)((0x80 >> (width - 1)) | (0xFF >> width));
+            for (var k = 1; k < width; k++)
+                output[at + k] = 0xFF;
+            output[at + width - 1] = width == 1 ? (byte)(output[at] & 0xFE) : (byte)0xFE; // never all ones ("unknown")
+            return output;
+        }
+
+        return Nest(kind, output, piece, 2000);
+    }
+
+    /// <summary>The review's amplification shape inside any MP4 (see StructuralSanitizerTests.Amplified).</summary>
+    private static byte[] AmplifiedTracks(byte[] b, int tracks, int samples)
+    {
+        var extra = StructuralSanitizerTests.Amplified(tracks, samples);
+
+        // Take the generated moov's tracks and the mdat, and graft them into this file's moov.
+        long moovAt = -1, moovSize = 0;
+        for (long p = 0; p + 8 <= b.Length;)
+        {
+            long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan((int)p));
+            if (size < 8)
+                break;
+            if (b.AsSpan((int)p + 4, 4).SequenceEqual("moov"u8) && p + size <= b.Length)
+            {
+                moovAt = p;
+                moovSize = size;
+                break;
+            }
+
+            p += size;
+        }
+
+        if (moovAt < 0)
+            return b;
+        var ftypSize = (int)BinaryPrimitives.ReadUInt32BigEndian(extra);
+        var genMoovSize = (int)BinaryPrimitives.ReadUInt32BigEndian(extra.AsSpan(ftypSize));
+        var trakBytes = extra.AsSpan(ftypSize + 8, genMoovSize - 8).ToArray();
+        var mdat = extra.AsSpan(ftypSize + genMoovSize).ToArray();
+
+        // The grafted tracks' chunk offsets point into the generated file; move them to the new mdat.
+        var newDataStart = b.Length + trakBytes.Length + 8;
+        var oldDataStart = ftypSize + genMoovSize + 8;
+        for (var i = 0; i + 16 <= trakBytes.Length; i++)
+        {
+            if (trakBytes.AsSpan(i, 4).SequenceEqual("stco"u8))
+            {
+                var at = i + 12;
+                var v = BinaryPrimitives.ReadUInt32BigEndian(trakBytes.AsSpan(at));
+                BinaryPrimitives.WriteUInt32BigEndian(trakBytes.AsSpan(at), (uint)(v - oldDataStart + newDataStart));
+            }
+        }
+
+        byte[] output = [.. b.AsSpan(0, (int)(moovAt + moovSize)), .. trakBytes, .. b.AsSpan((int)(moovAt + moovSize)), .. mdat];
+        BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan((int)moovAt), (uint)(moovSize + trakBytes.Length));
+        return output;
     }
 
     /// <summary>The properties; throws with the input in base64 on the first violation.</summary>

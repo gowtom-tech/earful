@@ -43,6 +43,9 @@ public sealed record FeedbackLimits
     /// <summary>Most pixels an animation decodes in all: frames x canvas width x canvas height.</summary>
     public long MaxAnimationPixels { get; init; } = 200_000_000;
 
+    /// <summary>Most samples, and most chunks, an MP4's sample tables may declare, all tracks together.</summary>
+    public long MaxVideoSamples { get; init; } = 1_000_000;
+
     /// <summary>Allowed categories. Anything else becomes the last one.</summary>
     public IReadOnlyList<string> Categories { get; init; } = ["bug", "idea", "other"];
 

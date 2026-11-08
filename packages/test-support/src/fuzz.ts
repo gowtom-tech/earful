@@ -36,7 +36,8 @@ export type Mutation =
   | { op: "drop"; segment: number }
   | { op: "insert"; at: number; bytes: number[] }
   | { op: "nest"; segment: number; depth: number }
-  | { op: "metadataTrack"; sizes: number[]; chunk: number; handler: string };
+  | { op: "metadataTrack"; sizes: number[]; chunk: number; handler: string }
+  | { op: "amplify"; target: number; value: number; field: number };
 
 /** One mutation. Positions are taken modulo the input's length, so they shrink towards the start. */
 export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
@@ -57,6 +58,12 @@ export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
     op: fc.constant("insert" as const),
     at: fc.nat(),
     bytes: fc.array(fc.integer({ min: 0, max: 255 }), { minLength: 1, maxLength: 12 }),
+  }),
+  fc.record({
+    op: fc.constant("amplify" as const),
+    target: fc.nat(),
+    value: fc.constantFrom(1, 999_999, 1_000_000, 1_000_001, 0x10000000, 0x7fffffff, 0xffffffff),
+    field: fc.integer({ min: 0, max: 2 }),
   }),
   fc.record({
     op: fc.constant("metadataTrack" as const),
@@ -118,6 +125,108 @@ function withMetadataTrack(b: Uint8Array, sizes: number[], chunk: number, handle
     p += size;
   }
   return b;
+}
+
+/**
+ * The review's amplification shape inside any MP4: `tracks` video tracks, each one chunk of
+ * `samples` fixed-size one-byte samples over a new `samples`-byte mdat at the end, and a GPS track
+ * whose one sample is that mdat's last byte (so the metadata zeroing runs over all of them).
+ */
+function amplifiedTracks(b: Uint8Array, tracks: number, samples: number): Uint8Array {
+  const u32 = (v: number) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+  const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+  const box = (type: string, ...parts: number[][]) => {
+    const body = parts.flat();
+    return [...u32(body.length + 8), ...ascii(type), ...body];
+  };
+  const full = (type: string, ...parts: number[][]) => box(type, [0, 0, 0, 0], ...parts);
+  const track = (handler: string, entry: number[], count: number, offset: number) =>
+    box(
+      "trak",
+      full("tkhd", new Array(72).fill(0), u32(640 << 16), u32(480 << 16)),
+      box(
+        "mdia",
+        full("hdlr", [0, 0, 0, 0], ascii(handler), new Array(12).fill(0)),
+        box(
+          "minf",
+          box(
+            "stbl",
+            full("stsd", u32(1), entry),
+            full("stsz", u32(1), u32(count)),
+            full("stsc", u32(1), u32(1), u32(count), u32(1)),
+            full("stco", u32(1), u32(offset)),
+          ),
+        ),
+      ),
+    );
+  const avc1 = box("avc1", new Array(6).fill(0), [0, 1], new Array(16).fill(0), [2, 128, 1, 224], new Array(50).fill(0));
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let p = 0; p + 8 <= b.length; ) {
+    const size = view.getUint32(p);
+    if (size < 8) break;
+    if (String.fromCharCode(...b.subarray(p + 4, p + 8)) === "moov" && p + size <= b.length) {
+      const added = (offset: number) => [
+        ...Array.from({ length: tracks }, () => track("vide", avc1, samples, offset)).flat(),
+        ...track("meta", box("gpmd", new Array(6).fill(0), [0, 1]), 1, offset + samples - 1),
+      ];
+      const dataStart = b.length + added(0).length + 8;
+      const extra = Uint8Array.from(added(dataStart));
+      const mdat = new Uint8Array(8 + samples);
+      mdat.set([...u32(8 + samples), ...ascii("mdat")]);
+      const out = cat(b.subarray(0, p + size), extra, b.subarray(p + size), mdat);
+      new DataView(out.buffer).setUint32(p, size + extra.length);
+      return out;
+    }
+    p += size;
+  }
+  return b;
+}
+
+/**
+ * Inflates what a file declares without adding the bytes: MP4 sample and chunk counts, fixed sample
+ * sizes and samples per chunk; WebM element sizes (same width, near the maximum); for the frame-based
+ * formats, many more frames. A parser that sizes work or memory by declarations fails the properties.
+ */
+function amplify(kind: Kind, b: Uint8Array, piece: readonly [number, number], target: number, value: number, field: number): Uint8Array {
+  const out = Uint8Array.from(b);
+  const view = new DataView(out.buffer);
+  const put = (at: number, v: number) => {
+    if (at >= 0 && at + 4 <= out.length) view.setUint32(at, v >>> 0);
+  };
+  if (kind === "mp4" && field === 2) return amplifiedTracks(out, 4 + (target % 13), Math.min(400_000, Math.max(1000, value)));
+  if (kind === "mp4") {
+    const sites: [string, number][] = [];
+    for (let i = 4; i + 4 <= out.length; i++) {
+      const type = String.fromCharCode(out[i] as number, out[i + 1] as number, out[i + 2] as number, out[i + 3] as number);
+      if (type === "stsz" || type === "stz2" || type === "stsc" || type === "stco" || type === "co64") sites.push([type, i]);
+    }
+    const site = sites[target % Math.max(1, sites.length)];
+    if (!site) return out;
+    const [type, i] = site;
+    if (type === "stsz") {
+      if (field === 0) put(i + 8, 1);
+      put(i + 12, value);
+    } else if (type === "stz2") put(i + 12, value);
+    else if (type === "stsc") put(field === 0 ? i + 8 : i + 16, value);
+    else put(i + 8, value);
+    return out;
+  }
+  if (kind === "webm") {
+    const ids = [0x18538067, 0x1654ae6b, 0x1f43b675, 0x1549a966];
+    const sites: number[] = [];
+    for (let i = 0; i + 5 <= out.length; i++) if (ids.includes(view.getUint32(i))) sites.push(i + 4);
+    const at = sites[target % Math.max(1, sites.length)];
+    if (at === undefined) return out;
+    const lead = out[at] as number;
+    let width = 1;
+    while (width <= 8 && !(lead & (0x80 >> (width - 1)))) width++;
+    if (width > 8 || at + width > out.length) return out;
+    out[at] = (0x80 >> (width - 1)) | (0xff >> width);
+    for (let k = 1; k < width; k++) out[at + k] = 0xff;
+    out[at + width - 1] = width === 1 ? (out[at] as number) & 0xfe : 0xfe; // never all ones ("unknown")
+    return out;
+  }
+  return nest(kind, out, piece, 2000);
 }
 
 const MP4_CHAIN = ["trak", "mdia", "minf", "stbl", "edts", "dinf", "mvex", "traf"];
@@ -305,6 +414,11 @@ export function mutate(kind: Kind, seed: Uint8Array, mutations: readonly Mutatio
         b = cat(b.subarray(0, p), Uint8Array.from(m.bytes), b.subarray(p));
         break;
       }
+      case "amplify": {
+        const list = pieces();
+        b = amplify(kind, b, list[m.target % list.length] as readonly [number, number], m.target, m.value, m.field);
+        break;
+      }
       case "metadataTrack":
         if (kind === "mp4") b = withMetadataTrack(b, m.sizes, m.chunk, m.handler);
         break;
@@ -349,6 +463,11 @@ export const HANG_MS = 2000;
 export function checkSanitizer(input: Uint8Array, limits: Readonly<Limits> = DEFAULT_LIMITS, skipDimensionLimits = false): void {
   const kind = sniffFile(input);
   if (!kind) return; // refused before the sanitizer runs
+  const memory = () => {
+    const m = process.memoryUsage();
+    return m.heapUsed + m.arrayBuffers;
+  };
+  const memoryBefore = memory();
   const started = performance.now();
   let result: ReturnType<typeof sanitizeStructure>;
   try {
@@ -357,6 +476,10 @@ export function checkSanitizer(input: Uint8Array, limits: Readonly<Limits> = DEF
     throw new Error(`${kind}: threw ${String(error)}`);
   }
   let elapsed = performance.now() - started;
+  // Copies of the file at most: never memory in proportion to what the file declares.
+  const grew = memory() - memoryBefore;
+  if (grew > 64 * input.length + 256 * 1024 * 1024)
+    throw new Error(`${kind}: memory grew ${Math.round(grew / 1e6)} MB for ${input.length} bytes`);
   // A blow-up in the parser is deterministic; a stall of the machine is not. Judge the fastest of
   // three runs, so only the first fails the property.
   for (let retry = 0; retry < 2 && elapsed > HANG_MS; retry++) {

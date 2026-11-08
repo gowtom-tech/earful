@@ -72,7 +72,7 @@ public static class StructuralSanitizer
                 FileKind.Jpeg => ParseJpeg(bytes),
                 FileKind.Gif => ParseGif(bytes),
                 FileKind.Webp => ParseWebp(bytes),
-                FileKind.Mp4 => ParseMp4(bytes, allowMetadataTracks),
+                FileKind.Mp4 => ParseMp4(bytes, allowMetadataTracks, limits.MaxVideoSamples),
                 FileKind.Webm => ParseWebm(bytes),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
             };
@@ -712,6 +712,13 @@ public static class StructuralSanitizer
 
         /// <summary>Every chunk offset from stco and co64.</summary>
         public List<long> Offsets { get; } = [];
+
+        /// <summary>Samples and chunks the tables declare, all tracks together, against MaxVideoSamples.</summary>
+        public long Samples { get; set; }
+
+        public long Chunks { get; set; }
+
+        public long MaxSamples { get; init; }
     }
 
     /// <summary>Sample entries that are pictures: their width and height are checked on every track.</summary>
@@ -832,6 +839,9 @@ public static class StructuralSanitizer
                 long constant = U32Be(output, p + 4), count = U32Be(output, p + 8);
                 if (constant == 0 && count * 4 > box.End - p - 12)
                     throw Fail();
+                state.Samples += count;
+                if (state.Samples > state.MaxSamples)
+                    throw Fail();
                 track.SampleSizes = (count, constant, p + 12, 32);
             }
             else if (box.Type == "stz2" && track is not null)
@@ -841,6 +851,9 @@ public static class StructuralSanitizer
                 int field = output[p + 7];
                 long count = U32Be(output, p + 8);
                 if (field is not (4 or 8 or 16) || ((count * field) + 7) / 8 > box.End - p - 12)
+                    throw Fail();
+                state.Samples += count;
+                if (state.Samples > state.MaxSamples)
                     throw Fail();
                 track.SampleSizes = (count, 0, p + 12, field);
             }
@@ -852,6 +865,9 @@ public static class StructuralSanitizer
             else if (box.Type == "stco")
             {
                 var (first, count) = FullBoxEntries(output, box, 4);
+                state.Chunks += count;
+                if (state.Chunks > state.MaxSamples)
+                    throw Fail();
                 for (long i = 0; i < count; i++)
                 {
                     long offset = U32Be(output, first + (int)(i * 4));
@@ -862,6 +878,9 @@ public static class StructuralSanitizer
             else if (box.Type == "co64")
             {
                 var (first, count) = FullBoxEntries(output, box, 8);
+                state.Chunks += count;
+                if (state.Chunks > state.MaxSamples)
+                    throw Fail();
                 for (long i = 0; i < count; i++)
                 {
                     long high = U32Be(output, first + (int)(i * 8));
@@ -876,24 +895,26 @@ public static class StructuralSanitizer
     }
 
     /// <summary>
-    /// Where each sample of a track lies, from its sample sizes, stsc and chunk offsets; null when the
-    /// tables do not agree (more samples declared than the file has bytes, chunks that run out...).
+    /// Where a track's samples lie, one run per chunk (a chunk's samples are contiguous): its offset and
+    /// the sum of its samples' sizes, which is one multiplication for fixed-size samples. Null when the
+    /// tables do not agree, or declare more sample bytes than the kept mdats hold. Work and memory grow
+    /// with the chunks the file contains, never with the samples it declares.
     /// </summary>
-    private static List<(long Start, long End)>? TrackRanges(byte[] output, Track t)
+    private static List<(long Start, long End)>? TrackRuns(byte[] output, Track t, long mdatBytes)
     {
         if (t.SampleSizes is not { } sizes || sizes.Count == 0)
             return [];
-        if (sizes.Count > output.Length || t.Stsc is not { Count: > 0 } stsc || t.Chunks.Count == 0)
+        if (t.Stsc is not { Count: > 0 } stsc || t.Chunks.Count == 0)
             return null;
         long SizeOf(long i) => sizes.Field switch
         {
-            32 => sizes.Constant != 0 ? sizes.Constant : U32Be(output, sizes.At + (int)(i * 4)),
+            32 => U32Be(output, sizes.At + (int)(i * 4)),
             16 => U16Be(output, sizes.At + (int)(i * 2)),
             8 => output[sizes.At + (int)i],
             _ => i % 2 == 0 ? output[sizes.At + (int)(i >> 1)] >> 4 : output[sizes.At + (int)(i >> 1)] & 0x0F,
         };
-        var ranges = new List<(long Start, long End)>();
-        long sample = 0;
+        var runs = new List<(long Start, long End)>();
+        long sample = 0, total = 0;
         for (var e = 0; e < stsc.Count; e++)
         {
             long firstChunk = U32Be(output, stsc.At + (e * 12));
@@ -903,83 +924,107 @@ public static class StructuralSanitizer
                 return null;
             for (var c = firstChunk; c < nextFirst && c <= t.Chunks.Count; c++)
             {
-                var at = t.Chunks[(int)(c - 1)];
-                for (long k = 0; k < perChunk; k++)
+                if (perChunk > sizes.Count - sample)
+                    return null;
+                long length = 0;
+                if (sizes.Field == 32 && sizes.Constant != 0)
                 {
-                    if (sample >= sizes.Count)
-                        return null;
-                    var size = SizeOf(sample++);
-                    ranges.Add((at, at + size));
-                    at += size;
+                    length = sizes.Constant * perChunk;
                 }
+                else
+                {
+                    for (long k = 0; k < perChunk; k++)
+                        length += SizeOf(sample + k);
+                }
+
+                sample += perChunk;
+                total += length;
+                if (total > mdatBytes)
+                    return null;
+                var start = t.Chunks[(int)(c - 1)];
+                runs.Add((start, start + length));
             }
         }
 
-        return sample == sizes.Count ? ranges : null;
+        return sample == sizes.Count ? runs : null;
+    }
+
+    /// <summary>The index of the last run (sorted by start) starting at or before <paramref name="at"/>, or -1.</summary>
+    private static int LastStartingAtOrBefore(List<(long Start, long End)> runs, long at)
+    {
+        int lo = 0, hi = runs.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >>> 1;
+            if (runs[mid].Start <= at)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+
+        return lo - 1;
     }
 
     /// <summary>
     /// Zeroes the samples of timed-metadata tracks in place. Returns false, changing nothing, unless
-    /// every sample can be located, lies inside a kept mdat and overlaps no video or audio sample.
+    /// every video, audio and metadata run lies inside a kept mdat, no track declares more bytes than
+    /// the mdats hold, and no metadata run overlaps a video or audio run.
     /// </summary>
     private static bool ZeroMetadataSamples(byte[] output, List<Box> boxes, bool[] kept, List<Track> tracks, List<Track> metadata)
     {
         if (boxes.Any(x => x.Type == "moof"))
             return false; // samples in fragments are not located
         var regions = boxes.Where((x, i) => x.Type == "mdat" && kept[i]).Select(x => ((long)x.Start + x.Header, (long)x.End)).ToList();
+        var mdatBytes = regions.Sum(r => r.Item2 - r.Item1);
+        bool Inside((long Start, long End) run)
+        {
+            var i = LastStartingAtOrBefore(regions, run.Start);
+            return i >= 0 && run.End <= regions[i].Item2;
+        }
+
         var media = new List<(long Start, long End)>();
         foreach (var t in tracks)
         {
             if (t.Handler is not ("vide" or "soun"))
                 continue;
-            if (TrackRanges(output, t) is not { } ranges)
+            if (TrackRuns(output, t, mdatBytes) is not { } runs)
                 return false;
-            media.AddRange(ranges.Where(r => r.End > r.Start));
+            foreach (var r in runs)
+            {
+                if (r.End <= r.Start)
+                    continue;
+                if (!Inside(r))
+                    return false;
+                media.Add(r);
+            }
         }
 
+        // Merge the media runs, so one binary search answers whether a range touches any of them.
         media.Sort((x, y) => x.Start.CompareTo(y.Start));
-        var reach = new long[media.Count];
-        for (var i = 0; i < media.Count; i++)
-            reach[i] = Math.Max(media[i].End, i > 0 ? reach[i - 1] : 0);
+        var merged = new List<(long Start, long End)>();
+        foreach (var (s, e) in media)
+        {
+            if (merged.Count > 0 && s <= merged[^1].End)
+                merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, e));
+            else
+                merged.Add((s, e));
+        }
+
         var toZero = new List<(long Start, long End)>();
         foreach (var t in metadata)
         {
-            if (TrackRanges(output, t) is not { } ranges)
+            if (TrackRuns(output, t, mdatBytes) is not { } runs)
                 return false;
-            foreach (var (s, e) in ranges)
+            foreach (var r in runs)
             {
-                if (e <= s)
+                if (r.End <= r.Start)
                     continue;
-
-                // Inside one mdat's data...
-                int lo = 0, hi = regions.Count;
-                while (lo < hi)
-                {
-                    var mid = (lo + hi) >>> 1;
-                    if (regions[mid].Item1 <= s)
-                        lo = mid + 1;
-                    else
-                        hi = mid;
-                }
-
-                if (lo == 0 || e > regions[lo - 1].Item2)
+                if (!Inside(r))
                     return false;
-
-                // ...and touching no video or audio sample: the media ranges that start before e reach past s?
-                lo = 0;
-                hi = media.Count;
-                while (lo < hi)
-                {
-                    var mid = (lo + hi) >>> 1;
-                    if (media[mid].Start < e)
-                        lo = mid + 1;
-                    else
-                        hi = mid;
-                }
-
-                if (lo > 0 && reach[lo - 1] > s)
+                var before = LastStartingAtOrBefore(merged, r.End - 1);
+                if (before >= 0 && merged[before].End > r.Start)
                     return false;
-                toZero.Add((s, e));
+                toZero.Add(r);
             }
         }
 
@@ -988,7 +1033,7 @@ public static class StructuralSanitizer
         return true;
     }
 
-    private static Parsed ParseMp4(byte[] b, bool allowMetadataTracks)
+    private static Parsed ParseMp4(byte[] b, bool allowMetadataTracks, long maxSamples)
     {
         var boxes = new List<Box>();
         var pos = 0;
@@ -1005,7 +1050,7 @@ public static class StructuralSanitizer
         if (boxes.Count == 0 || boxes[0].Type != "ftyp" || !boxes.Any(x => x.Type == "moov"))
             throw Fail();
         var output = b.AsSpan(0, pos).ToArray();
-        var state = new Mp4State();
+        var state = new Mp4State { MaxSamples = maxSamples };
         foreach (var box in boxes)
         {
             if (Mp4Neutralise.Contains(box.Type))

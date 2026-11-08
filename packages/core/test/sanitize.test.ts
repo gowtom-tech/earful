@@ -303,7 +303,7 @@ describe("re-review findings", () => {
   });
 
   it("refuses metadata it cannot zero safely, and keeps it intact when allowed", () => {
-    for (const name of ["mp4-meta-overlap", "mp4-meta-outside-mdat", "mp4-meta-bad-tables", "mp4-meta-fragmented"]) {
+    for (const name of ["mp4-meta-overlap", "mp4-meta-outside-mdat", "mp4-amp-outside-mdat", "mp4-meta-fragmented"]) {
       expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS), name).toEqual({ ok: false, error: "file.metadataTrack" });
       expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS, { allowMetadataTracks: true }).ok, name).toBe(true);
     }
@@ -318,5 +318,87 @@ describe("re-review findings", () => {
     });
     // A still picture is never an animation, whatever the budget.
     expect(sanitizeStructure("png", input("png-clean").input, { ...DEFAULT_LIMITS, maxAnimationPixels: 1 }).ok).toBe(true);
+  });
+});
+
+describe("declared sample counts never drive memory or time", () => {
+  /**
+   * The review's amplification file: `tracks` video tracks, each one chunk of `samples` fixed-size
+   * one-byte samples at the start of an mdat of `samples` bytes, plus a GPS track (so zeroing runs)
+   * whose one sample is the mdat's last byte.
+   */
+  function amplified(tracks: number, samples: number): Uint8Array {
+    const u32 = (v: number) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+    const box = (type: string, ...parts: number[][]) => {
+      const body = parts.flat();
+      return [...u32(body.length + 8), ...[...type].map((c) => c.charCodeAt(0)), ...body];
+    };
+    const full = (type: string, ...parts: number[][]) => box(type, [0, 0, 0, 0], ...parts);
+    const visual = (w: number, h: number) =>
+      box("avc1", new Array(6).fill(0), [0, 1], new Array(16).fill(0), [w >> 8, w & 0xff, h >> 8, h & 0xff], new Array(50).fill(0));
+    const track = (handler: string, entry: number[], count: number, size: number, offset: number) =>
+      box(
+        "trak",
+        full("tkhd", new Array(72).fill(0), u32(640 << 16), u32(480 << 16)),
+        box(
+          "mdia",
+          full(
+            "hdlr",
+            [0, 0, 0, 0],
+            [...handler].map((c) => c.charCodeAt(0)),
+            new Array(12).fill(0),
+          ),
+          box(
+            "minf",
+            box(
+              "stbl",
+              full("stsd", u32(1), entry),
+              full("stsz", u32(size), u32(count)),
+              full("stsc", u32(1), u32(1), u32(count), u32(1)),
+              full("stco", u32(1), u32(offset)),
+            ),
+          ),
+        ),
+      );
+    const moov = (dataStart: number) =>
+      box(
+        "moov",
+        ...Array.from({ length: tracks }, () => track("vide", visual(640, 480), samples, 1, dataStart)),
+        track("meta", box("gpmd", new Array(6).fill(0), [0, 1]), 1, 1, dataStart + samples - 1),
+      );
+    const ftyp = box(
+      "ftyp",
+      [..."isom"].map((c) => c.charCodeAt(0)),
+      u32(0),
+      [..."isom"].map((c) => c.charCodeAt(0)),
+    );
+    const dataStart = ftyp.length + moov(0).length + 8;
+    const head = Uint8Array.from([...ftyp, ...moov(dataStart), ...u32(samples + 8), ...[..."mdat"].map((c) => c.charCodeAt(0))]);
+    const out = new Uint8Array(head.length + samples);
+    out.set(head);
+    return out;
+  }
+
+  const measure = (bytes: Uint8Array) => {
+    const before = process.memoryUsage();
+    const started = performance.now();
+    const result = sanitizeStructure("mp4", bytes, DEFAULT_LIMITS);
+    const after = process.memoryUsage();
+    return { result, ms: performance.now() - started, grew: after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers };
+  };
+
+  it.each([
+    [8, 8_000_000, "file.malformed"],
+    [10, 1_000_000, "file.malformed"],
+    [1, 1_000_000, "file.malformed"], // 1 000 001 samples with the GPS one
+    [1, 900_000, "file.metadataTrack"],
+    [100, 9000, "file.metadataTrack"],
+  ])("%i tracks of %i one-byte samples: %s, quickly, without building per-sample state", (tracks, samples, error) => {
+    const bytes = amplified(tracks, samples);
+    const { result, ms, grew } = measure(bytes);
+    expect(result).toEqual({ ok: false, error });
+    expect(ms).toBeLessThan(1000);
+    // Copies of the file (output, sorted runs) at most: nothing per declared sample.
+    expect(grew).toBeLessThan(3 * bytes.length + 64 * 1024 * 1024);
   });
 });

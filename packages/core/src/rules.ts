@@ -25,6 +25,8 @@ export interface Limits {
   maxFrames: number;
   /** Most pixels an animation decodes in all: frames x canvas width x canvas height. */
   maxAnimationPixels: number;
+  /** Most samples, and most chunks, an MP4's sample tables may declare, all tracks together. */
+  maxVideoSamples: number;
   /** Allowed categories. Anything else becomes the last one. */
   categories: readonly string[];
 }
@@ -45,6 +47,7 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxPixels: 40_000_000,
   maxFrames: 1000,
   maxAnimationPixels: 200_000_000,
+  maxVideoSamples: 1_000_000,
   categories: Object.freeze(["bug", "idea", "other"]),
 });
 

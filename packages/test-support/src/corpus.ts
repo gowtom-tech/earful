@@ -1074,8 +1074,8 @@ export function corpus(): CorpusCase[] {
   add({
     name: "mp4-meta-bad-tables",
     kind: "mp4",
-    expect: "file.metadataTrack",
-    note: "A metadata track declaring 4 billion samples: its ranges cannot be trusted.",
+    expect: "file.malformed",
+    note: "A metadata track declaring 4 billion samples: over maxVideoSamples, refused whatever the track.",
     input: withGps(gpsTrack("meta", "gpmd", { sizes: [], chunks: [ref(0, 32)], constantSize: 1, count: 0xffffffff })),
   });
   add({
@@ -1235,6 +1235,62 @@ export function corpus(): CorpusCase[] {
       expect: "file.malformed",
       note: "17 levels: refused, the same in every implementation, before any stack runs out.",
       input: mp4(ftyp(), box("moov", mvhd(), deepTrak(15)), mdat(64)),
+    });
+  }
+
+  // Declared sample counts must not drive memory: a fixed-size stsz can declare millions of samples.
+  {
+    const constantTrack = (count: number, chunk: number, size = 1) =>
+      trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), {
+        sizes: [],
+        chunks: [chunk],
+        constantSize: size,
+        count,
+        perChunk: count,
+      });
+    add({
+      name: "mp4-amp-capped",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "Two tracks declaring 600 000 one-byte samples each: over maxVideoSamples (1 000 000), refused before anything is built from the count.",
+      input: mp4(
+        ftyp(),
+        box("moov", mvhd(), constantTrack(600_000, ref(0, 0)), constantTrack(600_000, ref(0, 0)), gpsTrack("meta", "gpmd")),
+        gpsMdat(),
+      ),
+    });
+    add({
+      name: "mp4-amp-outside-mdat",
+      kind: "mp4",
+      expect: "file.metadataTrack",
+      note: "A video track whose 1000 declared bytes run past its 64-byte mdat: its samples are not all where it says, so the GPS cannot be zeroed safely.",
+      input: mp4(
+        ftyp(),
+        box("moov", mvhd(), constantTrack(1000, ref(0, 0)), gpsTrack("meta", "gpmd", { sizes: [8], chunks: [ref(0, 56)] })),
+        mdat(64),
+      ),
+    });
+    add({
+      name: "mp4-meta-chunked-video",
+      kind: "mp4",
+      expect: "ok",
+      note: "A video in three chunks of two fixed-size samples, GPS after it: zeroed, the video untouched.",
+      input: mp4(
+        ftyp(),
+        box(
+          "moov",
+          mvhd(),
+          trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), {
+            sizes: [],
+            chunks: [ref(0, 0), ref(0, 8), ref(0, 16)],
+            constantSize: 4,
+            count: 6,
+            perChunk: 2,
+          }),
+          gpsTrack("meta", "gpmd"),
+        ),
+        gpsMdat(),
+      ),
     });
   }
 

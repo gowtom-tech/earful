@@ -587,6 +587,10 @@ interface Mp4State {
   tracks: Track[];
   /** Every chunk offset from stco and co64. */
   offsets: number[];
+  /** Samples and chunks the tables declare, all tracks together, against maxVideoSamples. */
+  samples: number;
+  chunks: number;
+  maxSamples: number;
 }
 
 /** Sample entries that are pictures: their width and height are checked on every track. */
@@ -714,18 +718,24 @@ function walkMp4Container(
       const constant = u32be(out, p + 4);
       const count = u32be(out, p + 8);
       if (constant === 0 && count * 4 > box.end - p - 12) fail();
+      state.samples += count;
+      if (state.samples > state.maxSamples) fail();
       track.sampleSizes = { count, constant, at: p + 12, field: 32 };
     } else if (box.type === "stz2" && track) {
       if (p + 12 > box.end) fail();
       const field = out[p + 7] as number;
       const count = u32be(out, p + 8);
       if ((field !== 4 && field !== 8 && field !== 16) || Math.ceil((count * field) / 8) > box.end - p - 12) fail();
+      state.samples += count;
+      if (state.samples > state.maxSamples) fail();
       track.sampleSizes = { count, constant: 0, at: p + 12, field };
     } else if (box.type === "stsc" && track) {
       const { first, count } = fullBoxEntries(out, box, 12);
       track.stsc = { count, at: first };
     } else if (box.type === "stco") {
       const { first, count } = fullBoxEntries(out, box, 4);
+      state.chunks += count;
+      if (state.chunks > state.maxSamples) fail();
       for (let i = 0; i < count; i++) {
         const offset = u32be(out, first + i * 4);
         state.offsets.push(offset);
@@ -733,6 +743,8 @@ function walkMp4Container(
       }
     } else if (box.type === "co64") {
       const { first, count } = fullBoxEntries(out, box, 8);
+      state.chunks += count;
+      if (state.chunks > state.maxSamples) fail();
       for (let i = 0; i < count; i++) {
         const high = u32be(out, first + i * 8);
         const offset = high > 0x1fffff ? Number.MAX_SAFE_INTEGER : high * 0x100000000 + u32be(out, first + i * 8 + 4);
@@ -745,90 +757,106 @@ function walkMp4Container(
 }
 
 /**
- * Where each sample of a track lies, from its sample sizes, stsc and chunk offsets; null when the
- * tables do not agree (more samples declared than the file has bytes, chunks that run out...).
+ * Where a track's samples lie, one run per chunk (a chunk's samples are contiguous): its offset and
+ * the sum of its samples' sizes, which is one multiplication for fixed-size samples. Null when the
+ * tables do not agree, or declare more sample bytes than the kept mdats hold. Work and memory grow
+ * with the chunks the file contains, never with the samples it declares.
  */
-function trackRanges(out: Uint8Array, t: Track): [number, number][] | null {
+function trackRuns(out: Uint8Array, t: Track, mdatBytes: number): [number, number][] | null {
   const sizes = t.sampleSizes;
   if (!sizes || sizes.count === 0) return [];
-  if (sizes.count > out.length || !t.stsc || t.stsc.count === 0 || t.chunks.length === 0) return null;
+  if (!t.stsc || t.stsc.count === 0 || t.chunks.length === 0) return null;
   const sizeOf = (i: number) => {
-    if (sizes.field === 32) return sizes.constant !== 0 ? sizes.constant : u32be(out, sizes.at + i * 4);
+    if (sizes.field === 32) return u32be(out, sizes.at + i * 4);
     if (sizes.field === 16) return u16be(out, sizes.at + i * 2);
     if (sizes.field === 8) return out[sizes.at + i] as number;
     const byte = out[sizes.at + (i >>> 1)] as number;
     return i % 2 === 0 ? byte >>> 4 : byte & 0x0f;
   };
-  const ranges: [number, number][] = [];
+  const runs: [number, number][] = [];
   let sample = 0;
+  let total = 0;
   for (let e = 0; e < t.stsc.count; e++) {
     const firstChunk = u32be(out, t.stsc.at + e * 12);
     const perChunk = u32be(out, t.stsc.at + e * 12 + 4);
     const nextFirst = e + 1 < t.stsc.count ? u32be(out, t.stsc.at + (e + 1) * 12) : t.chunks.length + 1;
     if (firstChunk < 1 || nextFirst <= firstChunk || firstChunk > t.chunks.length) return null;
     for (let c = firstChunk; c < nextFirst && c <= t.chunks.length; c++) {
-      let at = t.chunks[c - 1] as number;
-      for (let k = 0; k < perChunk; k++) {
-        if (sample >= sizes.count) return null;
-        const size = sizeOf(sample++);
-        ranges.push([at, at + size]);
-        at += size;
-      }
+      if (perChunk > sizes.count - sample) return null;
+      let length = 0;
+      if (sizes.field === 32 && sizes.constant !== 0) length = sizes.constant * perChunk;
+      else for (let k = 0; k < perChunk; k++) length += sizeOf(sample + k);
+      sample += perChunk;
+      total += length;
+      if (total > mdatBytes) return null;
+      const start = t.chunks[c - 1] as number;
+      runs.push([start, start + length]);
     }
   }
-  return sample === sizes.count ? ranges : null;
+  return sample === sizes.count ? runs : null;
+}
+
+/** The index of the last run (sorted by start) starting at or before `at`, or -1. */
+function lastStartingAtOrBefore(runs: readonly (readonly [number, number])[], at: number): number {
+  let lo = 0;
+  let hi = runs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((runs[mid] as readonly [number, number])[0] <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
 }
 
 /**
  * Zeroes the samples of timed-metadata tracks in place. Returns false, changing nothing, unless
- * every sample can be located, lies inside a kept mdat and overlaps no video or audio sample.
+ * every video, audio and metadata run lies inside a kept mdat, no track declares more bytes than
+ * the mdats hold, and no metadata run overlaps a video or audio run.
  */
 function zeroMetadataSamples(out: Uint8Array, boxes: Box[], kept: boolean[], tracks: Track[], metadata: Track[]): boolean {
   if (boxes.some((x) => x.type === "moof")) return false; // samples in fragments are not located
   const regions = boxes.filter((x, i) => x.type === "mdat" && kept[i]).map((x) => [x.start + x.header, x.end] as const);
+  const mdatBytes = regions.reduce((n, [s, e]) => n + (e - s), 0);
+  const inside = ([s, e]: readonly [number, number]) => {
+    const r = regions[lastStartingAtOrBefore(regions, s)];
+    return r !== undefined && e <= r[1];
+  };
   const media: [number, number][] = [];
   for (const t of tracks) {
     if (t.handler !== "vide" && t.handler !== "soun") continue;
-    const ranges = trackRanges(out, t);
-    if (!ranges) return false;
-    for (const r of ranges) if (r[1] > r[0]) media.push(r);
+    const runs = trackRuns(out, t, mdatBytes);
+    if (!runs) return false;
+    for (const r of runs) {
+      if (r[1] <= r[0]) continue;
+      if (!inside(r)) return false;
+      media.push(r);
+    }
   }
+  // Merge the media runs, so one binary search answers whether a range touches any of them.
   media.sort((x, y) => x[0] - y[0]);
-  const reach: number[] = [];
-  for (const [, e] of media) reach.push(Math.max(e, reach[reach.length - 1] ?? 0));
+  const merged: [number, number][] = [];
+  for (const [s, e] of media) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
   const toZero: [number, number][] = [];
   for (const t of metadata) {
-    const ranges = trackRanges(out, t);
-    if (!ranges) return false;
-    for (const [s, e] of ranges) {
-      if (e <= s) continue;
-      // Inside one mdat's data...
-      let lo = 0;
-      let hi = regions.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if ((regions[mid] as readonly [number, number])[0] <= s) lo = mid + 1;
-        else hi = mid;
-      }
-      const region = regions[lo - 1];
-      if (!region || e > region[1]) return false;
-      // ...and touching no video or audio sample: the media ranges that start before e reach past s?
-      lo = 0;
-      hi = media.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if ((media[mid] as [number, number])[0] < e) lo = mid + 1;
-        else hi = mid;
-      }
-      if (lo > 0 && (reach[lo - 1] as number) > s) return false;
-      toZero.push([s, e]);
+    const runs = trackRuns(out, t, mdatBytes);
+    if (!runs) return false;
+    for (const r of runs) {
+      if (r[1] <= r[0]) continue;
+      if (!inside(r)) return false;
+      const before = merged[lastStartingAtOrBefore(merged, r[1] - 1)];
+      if (before && before[1] > r[0]) return false;
+      toZero.push(r);
     }
   }
   for (const [s, e] of toZero) out.fill(0, s, e);
   return true;
 }
 
-function parseMp4(b: Uint8Array, options: SanitizeOptions): Parsed {
+function parseMp4(b: Uint8Array, options: SanitizeOptions, limits: SanitizeLimits): Parsed {
   const boxes: Box[] = [];
   let pos = 0;
   while (pos + 8 <= b.length) {
@@ -840,7 +868,7 @@ function parseMp4(b: Uint8Array, options: SanitizeOptions): Parsed {
   }
   if (boxes[0]?.type !== "ftyp" || !boxes.some((x) => x.type === "moov")) fail();
   const out = Uint8Array.from(b.subarray(0, pos));
-  const state: Mp4State = { tracks: [], offsets: [] };
+  const state: Mp4State = { tracks: [], offsets: [], samples: 0, chunks: 0, maxSamples: limits.maxVideoSamples };
   for (const box of boxes) {
     if (MP4_NEUTRALISE.has(box.type)) neutralise(out, box, true);
     else if (box.type === "free" || box.type === "skip") neutralise(out, box, false);
@@ -1084,7 +1112,9 @@ function parseWebm(b: Uint8Array): Parsed {
 
 // ---------------------------------------------------------------------------------------------
 
-const PARSERS: Record<FileKind, (bytes: Uint8Array, options: SanitizeOptions) => Parsed> = {
+type SanitizeLimits = Pick<Limits, "maxDimension" | "maxPixels" | "maxFrames" | "maxAnimationPixels" | "maxVideoSamples">;
+
+const PARSERS: Record<FileKind, (bytes: Uint8Array, options: SanitizeOptions, limits: SanitizeLimits) => Parsed> = {
   png: parsePng,
   jpeg: parseJpeg,
   gif: parseGif,
@@ -1103,12 +1133,12 @@ const PARSERS: Record<FileKind, (bytes: Uint8Array, options: SanitizeOptions) =>
 export function sanitizeStructure(
   kind: FileKind,
   bytes: Uint8Array,
-  limits: Pick<Limits, "maxDimension" | "maxPixels" | "maxFrames" | "maxAnimationPixels">,
+  limits: SanitizeLimits,
   options: SanitizeOptions = {},
 ): SanitizeResult {
   let parsed: Parsed;
   try {
-    parsed = PARSERS[kind](bytes, options);
+    parsed = PARSERS[kind](bytes, options, limits);
   } catch (error) {
     if (error instanceof Malformed) return { ok: false, error: "file.malformed" };
     if (error instanceof NoVideo) return { ok: false, error: "file.noVideo" };
