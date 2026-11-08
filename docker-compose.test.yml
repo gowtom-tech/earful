@@ -25,3 +25,23 @@ services:
     image: clamav/clamav-debian:1.4.3
     environment: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
     ports: ["33310:3310"]
+  # Event publishers over AMQP 1.0 (pnpm test:adapters, dotnet IntegrationTests).
+  rabbitmq:
+    image: rabbitmq:4.2.9-management-alpine
+    environment: { RABBITMQ_DEFAULT_USER: earful, RABBITMQ_DEFAULT_PASS: earful }
+    ports: ["56782:5672", "15782:15672"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, retries: 30 }
+  artemis:
+    image: apache/activemq-artemis:2.44.0
+    environment: { ARTEMIS_USER: earful, ARTEMIS_PASSWORD: earful }
+    ports: ["56792:5672"]
+  # The Azure Service Bus emulator and the SQL it keeps its state in (both run on amd64 and arm64).
+  sqledge:
+    image: mcr.microsoft.com/azure-sql-edge:1.0.7
+    environment: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Earful-Test-Passw0rd!" }
+  servicebus:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+    environment: { ACCEPT_EULA: "Y", SQL_SERVER: sqledge, MSSQL_SA_PASSWORD: "Earful-Test-Passw0rd!" }
+    volumes: ["./docker/servicebus/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro"]
+    ports: ["56802:5672"]
+    depends_on: [sqledge]

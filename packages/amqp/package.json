@@ -1,0 +1,36 @@
+{
+  "name": "@earful/amqp",
+  "version": "0.1.0",
+  "description": "AMQP 1.0 event publisher for earful: report events as durable, settled messages to RabbitMQ 4, Azure Service Bus, ActiveMQ Artemis or Amazon MQ. Experimental.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@earful/core": "workspace:^",
+    "rhea": ">=3"
+  },
+  "devDependencies": {
+    "@azure/service-bus": "7.10.0",
+    "@earful/core": "workspace:*",
+    "@earful/test-support": "workspace:*",
+    "rhea": "3.0.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

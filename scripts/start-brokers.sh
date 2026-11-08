@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Starts the AMQP brokers the event publisher tests use (RabbitMQ 4, ActiveMQ Artemis, the Azure
+# Service Bus emulator and its SQL) from docker-compose.test.yml, and waits until they answer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+compose=(docker compose -f docker-compose.test.yml)
+"${compose[@]}" up -d rabbitmq artemis sqledge servicebus
+for _ in $(seq 1 90); do
+  if "${compose[@]}" logs servicebus 2>&1 | grep -q "Emulator Service is Successfully Up" \
+    && "${compose[@]}" exec -T rabbitmq rabbitmq-diagnostics -q ping >/dev/null 2>&1 \
+    && "${compose[@]}" logs artemis 2>&1 | grep -q "Server is now active"; then
+    echo "brokers ready"
+    exit 0
+  fi
+  sleep 2
+done
+echo "brokers did not come up in time" >&2
+"${compose[@]}" logs --tail 30 servicebus artemis >&2
+exit 1

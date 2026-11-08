@@ -11,6 +11,15 @@ export const services = {
   s3Endpoint: process.env.EARFUL_S3_ENDPOINT ?? "http://127.0.0.1:9200",
   clamavHost: process.env.EARFUL_CLAMAV_HOST ?? "127.0.0.1",
   clamavPort: Number(process.env.EARFUL_CLAMAV_PORT ?? 33310),
+  /** RabbitMQ 4 (native AMQP 1.0) and its management API. */
+  rabbitmqUrl: process.env.EARFUL_RABBITMQ_URL ?? "amqp://earful:earful@127.0.0.1:56782",
+  rabbitmqManagementUrl: process.env.EARFUL_RABBITMQ_MANAGEMENT_URL ?? "http://earful:earful@127.0.0.1:15782",
+  /** ActiveMQ Artemis over AMQP 1.0. */
+  artemisUrl: process.env.EARFUL_ARTEMIS_URL ?? "amqp://earful:earful@127.0.0.1:56792",
+  /** The Azure Service Bus emulator (docker-compose.test.yml has its queues). */
+  serviceBusConnectionString:
+    process.env.EARFUL_SERVICEBUS_CONNECTION_STRING ??
+    "Endpoint=sb://127.0.0.1:56802;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;",
 };
 
 /** A name no other test run uses. */
