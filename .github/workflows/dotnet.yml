@@ -62,6 +62,7 @@ jobs:
 
   adapters:
     name: Adapter tests (PostgreSQL, MongoDB, Azurite, ClamAV)
+    name: Adapter tests (PostgreSQL, MongoDB, Azurite, AMQP brokers, LocalStack)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -97,5 +98,8 @@ jobs:
       - run: >-
           docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite:3.37.0
           azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+      # The event publisher tests need the AMQP brokers and LocalStack (from the repository root).
+      - run: scripts/start-brokers.sh
+        working-directory: .
       # Also guarded by --minimum-expected-tests in the project file.
       - run: dotnet test --project tests/Earful.IntegrationTests -c Release
