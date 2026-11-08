@@ -192,7 +192,9 @@ In order, once Kevin decides to open the repository:
 Not done on this branch, because the ChooseLocal and Algomancer migrations are changing library code:
 
 - **Stability markers.** TypeScript: `@experimental`, `@deprecated` and `@internal` doc tags on
-  exports; .NET: `[Experimental("EARFUL0xx")]` and `[Obsolete]`.
+  exports; .NET: `[Experimental("EARFUL0xx")]` and `[Obsolete]`. Started: the report events API
+  carries `@experimental` and `EARFUL001` ([events.md](events.md)); the rest of the API is not
+  marked yet.
 - **Public API checks in CI.** TypeScript: API Extractor reports (`*.api.md`) checked in and
   compared on every PR. .NET: `Microsoft.CodeAnalysis.PublicApiAnalyzers` (`PublicAPI.Shipped.txt`)
   and NuGet package validation against the last published version (`EnablePackageValidation`,

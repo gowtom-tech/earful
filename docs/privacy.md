@@ -29,6 +29,10 @@ Only what your notifiers send, and only after the report is stored:
   are US companies; list them in your privacy notice as your team's notification channel.
 - **A virus scanner**, if you configure one: `@earful/clamav` / `Earful.ClamAV` send each file to the
   `clamd` you run, normally in your own infrastructure.
+- **Event publishers** (experimental, only if you add one, [events.md](events.md)): the report's
+  id, short ref, category, message, page, reporter id, "reply possible", time and the file keys
+  (never the files). The reply email only for a publisher you set `includeContactEmail` on, for
+  example a support desk that answers people. List each target in your privacy notice.
 - Nothing else. The widget talks only to the endpoint you give it.
 
 ## Defaults that protect you
@@ -66,7 +70,8 @@ Earful keeps reports until you delete them. Recommended:
 - Decide a retention period (for example 12 months) and delete older rows and files on a schedule.
 - On account deletion, call `anonymizeReporter(userId)` on the store, then `files.delete(fileKeys)`
   with the keys it returns. Reports are kept (they are about your product), stripped of the reporter
-  id, reply email, user agent and files.
+  id, reply email, user agent and files. Events still waiting in the outbox are stripped the same way;
+  events already delivered are in the target's hands, so delete them there too.
   With both stores in PostgreSQL, give `PostgresFeedbackStore` the `filesTable` option instead: the
   files are deleted in the same statement as the anonymisation, so a failure leaves nothing half
   done and a retry starts clean.

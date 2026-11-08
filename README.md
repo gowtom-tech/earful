@@ -197,7 +197,7 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
 | [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
 | [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
-| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV` |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV`, `.Webhook` |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 

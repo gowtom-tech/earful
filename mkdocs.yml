@@ -45,6 +45,7 @@ nav:
   - Home: index.md
   - Using Earful:
       - HTTP contract: contract.md
+      - Report events (experimental): events.md
       - Privacy: privacy.md
       - Attachment security: attachment-security.md
       - Versioning and support: versioning.md

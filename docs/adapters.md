@@ -108,11 +108,52 @@ Rules every notifier follows:
 The [Slack](../packages/slack/src/index.ts) and [email](../packages/email/src/index.ts) notifiers are
 complete examples in under 80 lines each.
 
+## An event publisher (experimental)
+
+Publishers carry [report events](events.md) to a queue or task system. Unlike a notifier, a
+publisher is part of a delivery guarantee:
+
+```ts
+import type { EventPublisher, OutboxEvent } from "@earful/core";
+
+export class NatsPublisher implements EventPublisher {
+  readonly name = "nats"; // stable: deliveries are recorded under it
+  constructor(private readonly js: JetStreamClient) {}
+
+  async publish(event: OutboxEvent, signal: AbortSignal): Promise<void> {
+    // Throw unless the broker confirmed it; the relay retries with backoff.
+    await this.js.publish(`earful.${event.type}`, event.json, { msgID: event.id, signal });
+  }
+}
+```
+
+Rules every publisher follows:
+
+1. **Throw when the event was not accepted** (no broker confirmation, a non-2xx answer, a
+   timeout). Returning means delivered; it is never retried.
+2. **Send `event.json` unchanged.** It is the exact CloudEvent both languages produce; sign or
+   wrap these bytes, never re-serialise them.
+3. **Use `event.id` as the idempotency key** the target understands (message id, deduplication id,
+   `webhook-id`). Delivery is at least once.
+4. **Honour the signal** (`AbortSignal`, or the `CancellationToken` in .NET): the relay's lease
+   depends on it.
+5. **Keep `name` stable.** Pending deliveries are recorded under it.
+6. Leave `includeContactEmail` off by default; the host opts in per publisher.
+
+Test the rules above, the retry after a failure, and the real target in a container (the
+[webhook publisher](../packages/webhook/test/webhook.test.ts) is the example). In .NET, implement
+`IEventPublisher` and register it with `AddEventPublisher`.
+
 ## A report store
 
 Implement `FeedbackStore` (`save`) at least; implement `TriageStore` (list, find by short ref,
 setStatus, anonymizeReporter) if you can. `save` must throw when the report was not stored, and
 must refuse a second report with the same id.
+
+To carry events, also implement `OutboxStore` (experimental): the deliveries must be written in the
+**same atomic write** as the report or status change (a transaction, or the same document), and a
+claim must never hand one delivery to two relays at once. Run `outboxStoreConformance` from
+`@earful/test-support`, and in .NET derive from `OutboxStoreTests`.
 
 ## A file store
 

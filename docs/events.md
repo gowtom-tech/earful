@@ -1,0 +1,168 @@
+# Report events (experimental)
+
+Notifiers ping people; they are best effort and lose what is queued when the process restarts.
+**Events** are for work: a report enqueued as a task for an AI agent, a support desk or a person.
+They are written in the same database write as the report, relayed to each publisher at least
+once, retried with backoff, and survive restarts.
+
+!!! warning "Experimental"
+    The whole events API (types, options, store methods, the event format) may change in any minor
+    release ([versioning.md](versioning.md#stability-levels-from-10)). In TypeScript it is marked
+    `@experimental`; in .NET it raises `EARFUL001` until you opt in with
+    `<NoWarn>$(NoWarn);EARFUL001</NoWarn>` or `#pragma warning disable EARFUL001`.
+
+## How it works
+
+1. **Outbox.** When a report is stored, the store also writes one *delivery* per publisher, in the
+   same atomic write (MongoDB: inside the report's own document; PostgreSQL: the same transaction).
+   An event exists exactly when its report does. A status change writes its event the same way.
+2. **Relay.** A background loop (or a cron job, on serverless hosts) leases due deliveries for each
+   publisher, publishes them and records the outcome. Each publisher has its own deliveries, so a
+   failing target never blocks or duplicates the others. Leases make several replicas safe.
+3. **Retries.** A failure is retried after `base * 2^(attempt-1)`, capped, times a random factor
+   between 0.5 and 1. With the defaults (3 minutes, capped at 12 hours) ten attempts span about a
+   day; then the delivery is **dead**, logged once as an error, and waits for a re-drive.
+
+Delivery is **at least once**: a crash after sending but before recording sends the event again.
+Consumers must deduplicate by the event `id`. Order is not guaranteed.
+
+## TypeScript
+
+```ts
+import { createFeedbackHandler, startEventRelay, withEvents } from "@earful/core";
+import { MongoFeedbackStore } from "@earful/mongodb";
+import { WebhookPublisher } from "@earful/webhook";
+
+const publishers = [
+  new WebhookPublisher({ url: process.env.TASKS_URL!, secret: process.env.TASKS_SECRET!, name: "tasks" }),
+];
+// Use this store everywhere: the handler and your triage tools (setStatus sends events too).
+const store = withEvents(new MongoFeedbackStore(db), { source: "https://shop.example", publishers });
+
+export const POST = createFeedbackHandler({ store, files, notifiers });
+const relay = startEventRelay({ store, publishers, onStats: (s) => metrics.set(s) });
+// on shutdown: await relay.stop();
+```
+
+On a serverless host, call `relayOnce({ store, publishers })` from a scheduled job instead.
+`withEvents` and the relay **throw at once** if publishers are configured and the store has no
+outbox: tasks never fall back to best effort.
+
+## .NET
+
+```csharp
+#pragma warning disable EARFUL001 // opting in to the experimental events API
+builder.Services.AddEarful(o => o.Events.Source = "https://shop.example")
+    .AddMongoFeedbackStore(sp => database)
+    .AddWebhookPublisher(o =>
+    {
+        o.Name = "tasks";
+        o.Url = new Uri(builder.Configuration["Tasks:Url"]!);
+        o.Secret = builder.Configuration["Tasks:Secret"];
+    });
+```
+
+With a publisher added, `IFeedbackStore` and `ITriageStore` resolve to a store that writes events,
+and one `EventRelayService` runs in the background. The host fails to start if the store has no
+outbox or `Events.Source` is missing. Settings are on `EarfulOptions.Events` (`BatchSize`,
+`MaxAttempts`, `Lease`, `PublishTimeout`, `BackoffBase`, `BackoffMax`, `Interval`).
+
+## The event
+
+CloudEvents 1.0, structured JSON mode, written byte for byte the same by both languages (checked
+against [`contract/events/golden`](../contract/events/golden)):
+
+```json
+{
+  "specversion": "1.0",
+  "id": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e:dev.earful.report.created.v1:1",
+  "source": "https://shop.example",
+  "type": "dev.earful.report.created.v1",
+  "subject": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e",
+  "time": "2026-11-07T10:00:00.123Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.created.v1.schema.json",
+  "data": {
+    "reportId": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e",
+    "shortRef": "3f2b8c1d",
+    "category": "bug",
+    "message": "The Pay button does nothing.",
+    "page": "/checkout",
+    "reporterId": "user-42",
+    "replyPossible": true,
+    "createdAt": "2026-11-07T10:00:00.123Z",
+    "files": [{ "key": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e/1.png", "contentType": "image/png", "size": 1234 }]
+  }
+}
+```
+
+| Type | When | `data` |
+|---|---|---|
+| `dev.earful.report.created.v1` | a report is stored | as above; `contactEmail` only for publishers that opt in |
+| `dev.earful.report.status_changed.v1` | `setStatus` changes the status (setting the same status again sends nothing) | `reportId`, `shortRef`, `previousStatus`, `status`, `resolution`, `changedAt` |
+
+- **`id`** is `{reportId}:{type}:{sequence}`: 1 for `created`, and 1, 2, 3... for each status change
+  of that report. It is stable across retries and is the idempotency key everywhere (the webhook-id,
+  a queue's message id).
+- **Schemas:** [`report.created.v1`](../contract/events/report.created.v1.schema.json),
+  [`report.status_changed.v1`](../contract/events/report.status_changed.v1.schema.json). Both refuse
+  fields they do not know; a new field means a `.v2` type.
+- `message` is visitor text: never act on mentions or markup in it.
+
+## Webhooks
+
+`@earful/webhook` and `Earful.Webhook` POST the event with `content-type:
+application/cloudevents+json; charset=utf-8`, signed per [Standard Webhooks](https://www.standardwebhooks.com/):
+
+| Header | Value |
+|---|---|
+| `webhook-id` | the event id |
+| `webhook-timestamp` | Unix seconds when sent |
+| `webhook-signature` | `v1,` + base64 HMAC-SHA256 of `{id}.{timestamp}.{body}`, keyed with the base64 secret after `whsec_` |
+
+Any 2xx is delivered; anything else, a redirect or a timeout (10 s by default) is retried. Verify on
+the receiving side against the raw body, then deduplicate by `webhook-id`:
+
+```ts
+import { verifyWebhook } from "@earful/webhook";
+const event = await verifyWebhook(secret, request.headers, await request.text());
+```
+
+```csharp
+StandardWebhooks.Verify(secret, name => request.Headers[name].FirstOrDefault(), body, DateTimeOffset.UtcNow);
+```
+
+Both reject timestamps more than five minutes away, which limits replays.
+
+## Operating it
+
+- **What is waiting:** `relay.stats()` (TypeScript) or `EventRelay.GetStatsAsync()` (.NET) give,
+  per publisher, the pending count, the dead count and when the oldest pending delivery was written.
+  TypeScript calls `onStats` after every pass. .NET publishes them on the `Earful` meter as
+  `earful.events.pending`, `earful.events.dead` and `earful.events.oldest_pending_age` (seconds),
+  with the counters `earful.events.delivered`, `earful.events.failed` and
+  `earful.events.dead_lettered`, all tagged `publisher`. Alert on the oldest pending age.
+- **Logs:** each failed attempt is a warning with the publisher, event id and next attempt; a dead
+  delivery is one error.
+- **Re-drive:** once the target is fixed, `store.redrive({ publisher: "tasks" }, new Date())`
+  (`RedriveAsync(new RedriveFilter("tasks"), now)`) makes its dead deliveries pending again, with
+  their attempts reset. Pass an `eventId` to re-drive one.
+- **Renaming a publisher** strands its pending deliveries under the old name; drain them first.
+
+## Stores
+
+| Store | Outbox |
+|---|---|
+| MongoDB / Cosmos DB (`@earful/mongodb`, `Earful.MongoDB`) | Deliveries embedded in the report document (`outbox`), so no multi-document transaction is needed, which Cosmos DB at wire version 8 cannot do. Claims are conditional `findOneAndUpdate` calls. Call `ensureIndexes()` for the `outbox.nextAttemptAt` and `outbox.state` indexes. Tested on MongoDB 8 and 4.2; TypeScript on 4.2 or Cosmos DB needs the `mongodb` driver 6, since driver 7 refuses wire version 8. |
+| PostgreSQL (`@earful/postgres`, `Earful.PostgreSql`) | Not yet: coming in a `feedback_outbox` table written in the report's transaction. |
+| Memory (`@earful/core/testing`, `Earful.Testing`) | For tests. `RecordingPublisher` records events and can be set `down`. |
+
+## Privacy
+
+- Events never carry file bytes, only the keys of files in your private storage.
+- The reply email is **off by default**. Turn it on only for a publisher that needs to answer
+  people (`includeContactEmail` / `IncludeContactEmail`), and list that target in your privacy
+  notice ([privacy.md](privacy.md)).
+- The user agent is never sent.
+- `anonymizeReporter` also strips the reporter id, reply email and file keys from events still in
+  the outbox. Events already delivered are the target's to delete.
