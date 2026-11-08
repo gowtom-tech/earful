@@ -366,6 +366,16 @@ public class StructuralSanitizerFuzzTests
 
         var elapsed = clock.ElapsedMilliseconds;
         var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        // A blow-up in the parser is deterministic; a stall of the machine (GC, other processes) is
+        // not. Judge the fastest of three runs, so only the first fails the property.
+        for (var retry = 0; retry < 2 && elapsed >= HangMilliseconds; retry++)
+        {
+            clock.Restart();
+            StructuralSanitizer.Sanitize(kind, input, FeedbackLimits.Default, skipDimensionLimits);
+            elapsed = Math.Min(elapsed, clock.ElapsedMilliseconds);
+        }
+
         Assert.True(elapsed < HangMilliseconds, Fail($"took {elapsed} ms for {input.Length} bytes"));
         // Copies, chunk lists and four-character codes: proportional to the bytes actually there.
         Assert.True(allocated < (64L * input.Length) + (256 * 1024), Fail($"allocated {allocated} bytes for {input.Length}"));

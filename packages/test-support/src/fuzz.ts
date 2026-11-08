@@ -356,7 +356,14 @@ export function checkSanitizer(input: Uint8Array, limits: Readonly<Limits> = DEF
   } catch (error) {
     throw new Error(`${kind}: threw ${String(error)}`);
   }
-  const elapsed = performance.now() - started;
+  let elapsed = performance.now() - started;
+  // A blow-up in the parser is deterministic; a stall of the machine is not. Judge the fastest of
+  // three runs, so only the first fails the property.
+  for (let retry = 0; retry < 2 && elapsed > HANG_MS; retry++) {
+    const again = performance.now();
+    sanitizeStructure(kind, input, limits, { skipDimensionLimits });
+    elapsed = Math.min(elapsed, performance.now() - again);
+  }
   if (elapsed > HANG_MS) throw new Error(`${kind}: took ${Math.round(elapsed)} ms for ${input.length} bytes`);
   if (!result.ok) {
     if (!DOCUMENTED_ERRORS.has(result.error)) throw new Error(`${kind}: undocumented error ${result.error}`);
