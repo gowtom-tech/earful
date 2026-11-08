@@ -1,0 +1,343 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Text.Json;
+using Earful.Testing;
+using SkiaSharp;
+
+namespace Earful.Tests;
+
+/// <summary>
+/// Mutation fuzzing of the structural sanitizer: the same mutations as the TypeScript fuzzer
+/// (packages/test-support/src/fuzz.ts), from a seeded System.Random, over the crafted corpus, its
+/// golden outputs, samples and real Skia-made pictures. Fixed seeds and a time box by default; set
+/// EARFUL_FUZZ_SEED, EARFUL_FUZZ_RUNS and EARFUL_FUZZ_SECONDS for a long run (CONTRIBUTING.md).
+/// </summary>
+public class StructuralSanitizerFuzzTests
+{
+    private const int GrowthBound = 64;
+    private const int HangMilliseconds = 2000;
+
+    private static readonly int Seed = int.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_SEED") ?? "20261108", System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly int Runs = int.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_RUNS") ?? "1500", System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly TimeSpan TimeBox = TimeSpan.FromSeconds(double.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_SECONDS") ?? "4", System.Globalization.CultureInfo.InvariantCulture));
+
+    private static readonly uint[] EdgeValues = [0, 1, 2, 3, 7, 8, 9, 16, 0xFF, 0x100, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFF0, 0xFFFFFFFF];
+
+    private static string ContractDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "contract", "sanitize", "cases.json")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        return Path.Combine(dir.FullName, "contract", "sanitize");
+    }
+
+    private static byte[] Skia(SKEncodedImageFormat format)
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(40, 24, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        for (var y = 0; y < 24; y++)
+        {
+            for (var x = 0; x < 40; x++)
+                bitmap.SetPixel(x, y, new SKColor((byte)(x * 6), (byte)(y * 9), 120));
+        }
+
+        using var data = bitmap.Encode(format, 90);
+        return data.ToArray();
+    }
+
+    private static List<byte[]> SeedsOf(FileKind kind)
+    {
+        var seeds = new List<byte[]> { SampleFiles.Create(kind, 64), SampleFiles.Create(kind, 600) };
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(ContractDir(), "cases.json")));
+        foreach (var c in json.RootElement.EnumerateArray())
+        {
+            if (!string.Equals(c.GetProperty("kind").GetString(), kind.ToString(), StringComparison.OrdinalIgnoreCase))
+                continue;
+            var name = c.GetProperty("name").GetString()!;
+            seeds.Add(File.ReadAllBytes(Path.Combine(ContractDir(), "cases", $"{name}.input")));
+            var output = Path.Combine(ContractDir(), "cases", $"{name}.output");
+            if (File.Exists(output))
+                seeds.Add(File.ReadAllBytes(output));
+        }
+
+        if (kind == FileKind.Png)
+            seeds.Add(Skia(SKEncodedImageFormat.Png));
+        if (kind == FileKind.Jpeg)
+            seeds.Add(Skia(SKEncodedImageFormat.Jpeg));
+        if (kind == FileKind.Webp)
+            seeds.Add(Skia(SKEncodedImageFormat.Webp));
+        return seeds;
+    }
+
+    /// <summary>Where the file's own pieces start, best effort (the same walk as the TypeScript fuzzer).</summary>
+    private static List<int> Boundaries(FileKind kind, byte[] b)
+    {
+        var starts = new SortedSet<int> { 0 };
+        void Add(long n)
+        {
+            if (n > 0 && n < b.Length)
+                starts.Add((int)n);
+        }
+
+        uint Be(long i) => i + 4 <= b.Length ? BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan((int)i)) : 0;
+        uint Le(long i) => i + 4 <= b.Length ? BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan((int)i)) : 0;
+        switch (kind)
+        {
+            case FileKind.Png:
+                for (long p = 8; p + 8 <= b.Length; p += 12 + (long)Be(p))
+                    Add(p);
+                break;
+            case FileKind.Jpeg:
+                for (var i = 2; i + 1 < b.Length; i++)
+                {
+                    var m = b[i + 1];
+                    if (b[i] == 0xFF && m != 0 && m != 0xFF && m is not (>= 0xD0 and <= 0xD7))
+                        Add(i);
+                }
+
+                break;
+            case FileKind.Webp:
+                for (long p = 12; p + 8 <= b.Length; p += 8 + (long)Le(p + 4) + (Le(p + 4) & 1))
+                    Add(p);
+                break;
+            case FileKind.Mp4:
+                for (long p = 0; p + 8 <= b.Length && Be(p) >= 8; p += Be(p))
+                    Add(p);
+                break;
+            default:
+                for (var i = 1; i + 4 <= b.Length; i++)
+                {
+                    if (Be(i) is 0x18538067 or 0x1549A966 or 0x1654AE6B or 0x1F43B675 or 0x1254C367 or 0x1941A469 || b[i] is 0xA3 or 0xE7 or 0x2C or 0x21)
+                        Add(i);
+                }
+
+                break;
+        }
+
+        return [.. starts];
+    }
+
+    private static int Protected(FileKind kind, byte[] b) => kind switch
+    {
+        FileKind.Png => 8,
+        FileKind.Jpeg => 3,
+        FileKind.Gif => 6,
+        FileKind.Webp or FileKind.Mp4 => 12,
+        _ => Math.Max(1, b.AsSpan(0, Math.Min(64, b.Length)).IndexOf("webm"u8) + 4),
+    };
+
+    /// <summary>One to five mutations, never touching the bytes the sniffer reads.</summary>
+    private static byte[] Mutate(FileKind kind, byte[] seed, Random random)
+    {
+        var b = seed.ToList();
+        var lo = Protected(kind, seed);
+        var count = random.Next(1, 6);
+        for (var n = 0; n < count && b.Count > lo + 1; n++)
+        {
+            int At() => lo + random.Next(b.Count - lo);
+            List<(int Start, int End)> Pieces()
+            {
+                var s = Boundaries(kind, [.. b]);
+                var all = s.Select((start, i) => (start, i + 1 < s.Count ? s[i + 1] : b.Count)).ToList();
+                return all.Count > 1 ? all.Skip(1).ToList() : all;
+            }
+
+            switch (random.Next(9))
+            {
+                case 0:
+                    {
+                        var i = At();
+                        b[i] ^= (byte)(1 << random.Next(8));
+                        break;
+                    }
+
+                case 1:
+                    b[At()] = new byte[] { 0, 0xFF, 0x80, 0x01, 0x7F }[random.Next(5)];
+                    break;
+                case 2:
+                    b = b.Take(Math.Max(lo + 1, At())).ToList();
+                    break;
+                case 3:
+                case 4:
+                    {
+                        var width = random.Next(2) == 0 ? 4 : 2;
+                        if (b.Count - lo < width)
+                            break;
+                        var p = lo + random.Next(b.Count - lo - width + 1);
+                        var value = random.Next(3) == 0 ? (uint)random.Next() : EdgeValues[random.Next(EdgeValues.Length)];
+                        var bytes = new byte[4];
+                        if (random.Next(2) == 0)
+                            BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+                        else
+                            BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
+                        for (var k = 0; k < width; k++)
+                            b[p + k] = bytes[width == 4 ? k : k + 2];
+                        break;
+                    }
+
+                case 5:
+                    {
+                        var list = Pieces();
+                        var (s, e) = list[random.Next(list.Count)];
+                        var to = Math.Max(lo, list[random.Next(list.Count)].Start);
+                        b.InsertRange(to, b.GetRange(s, e - s));
+                        break;
+                    }
+
+                case 6:
+                    {
+                        var list = Pieces();
+                        int i = random.Next(list.Count), j = random.Next(list.Count);
+                        if (i == j)
+                            break;
+                        if (i > j)
+                            (i, j) = (j, i);
+                        var (s1, e1) = list[i];
+                        var (s2, e2) = list[j];
+                        if (s1 < lo)
+                            break;
+                        b = [.. b.Take(s1), .. b.Skip(s2).Take(e2 - s2), .. b.Skip(e1).Take(s2 - e1), .. b.Skip(s1).Take(e1 - s1), .. b.Skip(e2)];
+                        break;
+                    }
+
+                case 7:
+                    {
+                        var list = Pieces();
+                        var (s, e) = list[random.Next(list.Count)];
+                        if (s >= lo && list.Count > 1)
+                            b.RemoveRange(s, e - s);
+                        break;
+                    }
+
+                default:
+                    {
+                        var bytes = new byte[random.Next(1, 13)];
+                        random.NextBytes(bytes);
+                        b.InsertRange(At(), bytes);
+                        break;
+                    }
+            }
+        }
+
+        return [.. b];
+    }
+
+    /// <summary>The properties; throws with the input in base64 on the first violation.</summary>
+    private static void Check(byte[] input, bool skipDimensionLimits)
+    {
+        if (FileSniffer.Sniff(input) is not { } kind)
+            return;
+        string Fail(string why) => $"{kind}: {why}\n  input (base64): {Convert.ToBase64String(input)}";
+        SanitizeOutcome outcome;
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            outcome = StructuralSanitizer.Sanitize(kind, input, FeedbackLimits.Default, skipDimensionLimits);
+        }
+        catch (Exception ex)
+        {
+            Assert.Fail(Fail($"threw {ex.GetType().Name}: {ex.Message}"));
+            return;
+        }
+
+        var elapsed = clock.ElapsedMilliseconds;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.True(elapsed < HangMilliseconds, Fail($"took {elapsed} ms for {input.Length} bytes"));
+        // Copies, chunk lists and four-character codes: proportional to the bytes actually there.
+        Assert.True(allocated < (64L * input.Length) + (256 * 1024), Fail($"allocated {allocated} bytes for {input.Length}"));
+        if (outcome.Bytes is not { } output)
+        {
+            Assert.Contains(outcome.Error, new[] { MessageKeys.FileMalformed, MessageKeys.FileDimensionsTooLarge, MessageKeys.FileTooManyFrames });
+            return;
+        }
+
+        Assert.True(FileSniffer.Sniff(output) == kind, Fail($"output sniffs as {FileSniffer.Sniff(output)}"));
+        Assert.True(output.Length <= input.Length + GrowthBound, Fail($"grew from {input.Length} to {output.Length} bytes"));
+        var again = StructuralSanitizer.Sanitize(kind, output, FeedbackLimits.Default, skipDimensionLimits);
+        Assert.True(again.Bytes is not null, Fail($"sanitized output refused as {again.Error}"));
+        Assert.True(again.Bytes.AsSpan().SequenceEqual(output), Fail("not idempotent"));
+    }
+
+    public static TheoryData<FileKind, bool> Kinds()
+    {
+        var data = new TheoryData<FileKind, bool>();
+        foreach (var kind in Enum.GetValues<FileKind>())
+        {
+            data.Add(kind, false);
+            data.Add(kind, true);
+        }
+
+        return data;
+    }
+
+    [Fact]
+    public void Every_seed_satisfies_the_properties_unmutated()
+    {
+        foreach (var kind in Enum.GetValues<FileKind>())
+        {
+            foreach (var seed in SeedsOf(kind))
+                Check(seed, false);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void Mutated_files_never_break_a_property(FileKind kind, bool skipDimensionLimits)
+    {
+        var seeds = SeedsOf(kind);
+        var random = new Random(Seed + (int)kind + (skipDimensionLimits ? 100 : 0));
+        var clock = Stopwatch.StartNew();
+        for (var run = 0; run < Runs && clock.Elapsed < TimeBox; run++)
+            Check(Mutate(kind, seeds[random.Next(seeds.Count)], random), skipDimensionLimits);
+    }
+
+    [Fact]
+    public void Huge_declared_sizes_allocate_nothing_large()
+    {
+        foreach (var kind in Enum.GetValues<FileKind>())
+        {
+            foreach (var seed in SeedsOf(kind).Take(6))
+            {
+                for (var at = Protected(kind, seed); at + 4 <= Math.Min(seed.Length, 400); at++)
+                {
+                    foreach (var value in new uint[] { 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000 })
+                    {
+                        var big = (byte[])seed.Clone();
+                        BinaryPrimitives.WriteUInt32BigEndian(big.AsSpan(at), value);
+                        Check(big, false);
+                        BinaryPrimitives.WriteUInt32LittleEndian(big.AsSpan(at), value);
+                        Check(big, false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// With EARFUL_FUZZ_DIFF set to a file the TypeScript fuzz test wrote, every mutated input must
+    /// give exactly the TypeScript result. Without it, the checked-in golden files are the parity check.
+    /// </summary>
+    [Fact]
+    public void Matches_the_TypeScript_results_recorded_in_EARFUL_FUZZ_DIFF()
+    {
+        var file = Environment.GetEnvironmentVariable("EARFUL_FUZZ_DIFF");
+        var lines = file is null ? [] : File.ReadAllLines(file);
+        var mismatches = new List<string>();
+        foreach (var line in lines.Where(l => l.Length > 0))
+        {
+            using var json = JsonDocument.Parse(line);
+            var root = json.RootElement;
+            var kind = Enum.Parse<FileKind>(root.GetProperty("kind").GetString()!, ignoreCase: true);
+            var input = Convert.FromBase64String(root.GetProperty("input").GetString()!);
+            var outcome = StructuralSanitizer.Sanitize(kind, input, FeedbackLimits.Default);
+            var expectedOutput = root.GetProperty("output").GetString();
+            var expectedError = root.GetProperty("error").GetString();
+            var actualOutput = outcome.Bytes is null ? null : Convert.ToBase64String(outcome.Bytes);
+            if (actualOutput != expectedOutput || outcome.Error != expectedError)
+                mismatches.Add($"{kind}: TS {expectedError ?? "ok"}, .NET {outcome.Error ?? "ok"}; input {root.GetProperty("input").GetString()}");
+        }
+
+        Assert.True(mismatches.Count == 0, $"{mismatches.Count} of {lines.Length} differ:\n{string.Join("\n", mismatches.Take(5))}");
+    }
+}

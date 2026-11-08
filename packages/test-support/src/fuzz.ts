@@ -1,0 +1,252 @@
+/**
+ * Mutation fuzzing for the structural sanitizer: takes a valid file (from the crafted corpus or a
+ * real picture) and damages it the ways an attacker or a broken uploader would. Bit flips,
+ * truncation, length fields overwritten with edge values, and whole chunks, boxes, segments or
+ * elements duplicated, swapped or dropped. The .NET tests (StructuralSanitizerFuzzTests) apply the
+ * same mutations with their own seeded generator.
+ *
+ * Runs are time-boxed with a fixed seed in CI. For a longer local run, see CONTRIBUTING.md
+ * ("Fuzzing"): EARFUL_FUZZ_RUNS, EARFUL_FUZZ_SECONDS and EARFUL_FUZZ_SEED.
+ */
+import { DEFAULT_LIMITS, type Limits, sanitizeStructure, sniffFile } from "@earful/core";
+import fc from "fast-check";
+import type { Kind } from "./corpus.js";
+
+const cat = (...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+
+/** Values that break naive length handling: zero, tiny, sign bit, all ones, "almost everything". */
+export const EDGE_VALUES = [0, 1, 2, 3, 7, 8, 9, 16, 0xff, 0x100, 0xffff, 0x10000, 0x7fffffff, 0x80000000, 0xfffffff0, 0xffffffff] as const;
+
+export type Mutation =
+  | { op: "flip"; at: number; bit: number }
+  | { op: "byte"; at: number; value: number }
+  | { op: "truncate"; at: number }
+  | { op: "write32"; at: number; value: number; little: boolean }
+  | { op: "write16"; at: number; value: number; little: boolean }
+  | { op: "duplicate"; segment: number; to: number }
+  | { op: "swap"; a: number; b: number }
+  | { op: "drop"; segment: number }
+  | { op: "insert"; at: number; bytes: number[] };
+
+/** One mutation. Positions are taken modulo the input's length, so they shrink towards the start. */
+export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
+  fc.record({ op: fc.constant("flip" as const), at: fc.nat(), bit: fc.integer({ min: 0, max: 7 }) }),
+  fc.record({ op: fc.constant("byte" as const), at: fc.nat(), value: fc.constantFrom(0, 0xff, 0x80, 0x01, 0x7f) }),
+  fc.record({ op: fc.constant("truncate" as const), at: fc.nat() }),
+  fc.record({
+    op: fc.constant("write32" as const),
+    at: fc.nat(),
+    value: fc.oneof(fc.constantFrom(...EDGE_VALUES), fc.nat()),
+    little: fc.boolean(),
+  }),
+  fc.record({ op: fc.constant("write16" as const), at: fc.nat(), value: fc.constantFrom(0, 1, 2, 0x7fff, 0xffff), little: fc.boolean() }),
+  fc.record({ op: fc.constant("duplicate" as const), segment: fc.nat(), to: fc.nat() }),
+  fc.record({ op: fc.constant("swap" as const), a: fc.nat(), b: fc.nat() }),
+  fc.record({ op: fc.constant("drop" as const), segment: fc.nat() }),
+  fc.record({
+    op: fc.constant("insert" as const),
+    at: fc.nat(),
+    bytes: fc.array(fc.integer({ min: 0, max: 255 }), { minLength: 1, maxLength: 12 }),
+  }),
+);
+
+const u32be = (b: Uint8Array, i: number) =>
+  (((b[i] ?? 0) << 24) | ((b[i + 1] ?? 0) << 16) | ((b[i + 2] ?? 0) << 8) | (b[i + 3] ?? 0)) >>> 0;
+const u32le = (b: Uint8Array, i: number) =>
+  ((b[i] ?? 0) | ((b[i + 1] ?? 0) << 8) | ((b[i + 2] ?? 0) << 16) | ((b[i + 3] ?? 0) << 24)) >>> 0;
+
+/**
+ * Where the file's own pieces start (chunks, segments, boxes, blocks, elements), best effort and
+ * never throwing, so that structure-aware mutations move whole pieces around.
+ */
+export function boundaries(kind: Kind, b: Uint8Array): number[] {
+  const starts = new Set<number>([0]);
+  const add = (n: number) => {
+    if (n > 0 && n < b.length) starts.add(n);
+  };
+  try {
+    if (kind === "png") {
+      for (let p = 8; p + 8 <= b.length; p += 12 + u32be(b, p)) add(p);
+    } else if (kind === "jpeg") {
+      for (let i = 2; i + 1 < b.length; i++) {
+        const m = b[i + 1] as number;
+        if (b[i] === 0xff && m !== 0 && m !== 0xff && !(m >= 0xd0 && m <= 0xd7)) add(i);
+      }
+    } else if (kind === "webp") {
+      for (let p = 12; p + 8 <= b.length; p += 8 + u32le(b, p + 4) + (u32le(b, p + 4) & 1)) add(p);
+    } else if (kind === "mp4") {
+      const walk = (from: number, to: number, depth: number) => {
+        for (let p = from; p + 8 <= to; ) {
+          add(p);
+          const size = u32be(b, p);
+          const type = String.fromCharCode(...b.subarray(p + 4, p + 8));
+          if (size < 8) return;
+          if (depth < 6 && ["moov", "trak", "mdia", "minf", "stbl", "udta", "edts", "dinf"].includes(type))
+            walk(p + 8, Math.min(p + size, to), depth + 1);
+          p += size;
+        }
+      };
+      walk(0, b.length, 0);
+    } else if (kind === "gif") {
+      const packed = b[10] ?? 0;
+      let p = 13 + (packed & 0x80 ? 3 * (1 << ((packed & 7) + 1)) : 0);
+      while (p < b.length) {
+        add(p);
+        const block = b[p];
+        if (block === 0x3b) break;
+        if (block === 0x2c) {
+          const local = b[p + 9] ?? 0;
+          p += 11 + (local & 0x80 ? 3 * (1 << ((local & 7) + 1)) : 0);
+        } else if (block === 0x21) p += 2;
+        else break;
+        while (p < b.length && b[p] !== 0) p += 1 + (b[p] as number);
+        p++;
+      }
+    } else if (kind === "webm") {
+      // Every byte that could start a level-1 element or a cluster child.
+      for (let i = 1; i + 4 <= b.length; i++) {
+        const id4 = u32be(b, i);
+        if ([0x18538067, 0x1549a966, 0x1654ae6b, 0x1f43b675, 0x1254c367, 0x1941a469, 0x114d9b74].includes(id4)) add(i);
+        if (b[i] === 0xa3 || b[i] === 0xe7 || b[i] === 0xae || b[i] === 0xe0) add(i);
+      }
+    }
+  } catch {
+    // Best effort: whatever was found so far.
+  }
+  return [...starts].sort((x, y) => x - y);
+}
+
+/**
+ * Bytes the sniffer reads: mutations leave them alone, so the sanitizer (not the sniffer, which has
+ * its own tests) gets the input. WebM's DocType sits inside its first element, which is kept whole.
+ */
+const PROTECTED: Record<Kind, number> = { png: 8, jpeg: 3, gif: 6, webp: 12, mp4: 12, webm: 1 };
+
+/** Applies the mutations in order, never touching the sniffed signature or the first piece. */
+export function mutate(kind: Kind, seed: Uint8Array, mutations: readonly Mutation[]): Uint8Array {
+  let b = Uint8Array.from(seed);
+  const docType = kind === "webm" ? Buffer.from(b.subarray(0, 64)).indexOf("webm") : -1;
+  const lo = docType >= 0 ? docType + 4 : PROTECTED[kind];
+  for (const m of mutations) {
+    if (b.length <= lo + 1) break;
+    const at = (n: number) => lo + (n % (b.length - lo));
+    const pieces = () => {
+      const s = boundaries(kind, b);
+      const all = s.map((start, i) => [start, s[i + 1] ?? b.length] as const);
+      return all.length > 1 ? all.slice(1) : all; // the first piece holds the signature
+    };
+    switch (m.op) {
+      case "flip":
+        b[at(m.at)] = (b[at(m.at)] as number) ^ (1 << m.bit);
+        break;
+      case "byte":
+        b[at(m.at)] = m.value;
+        break;
+      case "truncate":
+        b = b.slice(0, Math.max(lo + 1, at(m.at)));
+        break;
+      case "write32":
+      case "write16": {
+        const width = m.op === "write32" ? 4 : 2;
+        if (b.length - lo < width) break;
+        const p = lo + (m.at % (b.length - lo - width + 1));
+        const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        if (width === 4) view.setUint32(p, m.value >>> 0, m.little);
+        else view.setUint16(p, m.value & 0xffff, m.little);
+        break;
+      }
+      case "duplicate": {
+        const list = pieces();
+        const [s, e] = list[m.segment % list.length] as readonly [number, number];
+        const to = Math.max(lo, (list[m.to % list.length] as readonly [number, number])[0]);
+        b = cat(b.subarray(0, to), b.subarray(s, e), b.subarray(to));
+        break;
+      }
+      case "swap": {
+        const list = pieces();
+        let i = m.a % list.length;
+        let j = m.b % list.length;
+        if (i === j) break;
+        if (i > j) [i, j] = [j, i];
+        const [s1, e1] = list[i] as readonly [number, number];
+        const [s2, e2] = list[j] as readonly [number, number];
+        if (s1 < lo) break;
+        b = cat(b.subarray(0, s1), b.subarray(s2, e2), b.subarray(e1, s2), b.subarray(s1, e1), b.subarray(e2));
+        break;
+      }
+      case "drop": {
+        const list = pieces();
+        const [s, e] = list[m.segment % list.length] as readonly [number, number];
+        if (s < lo || list.length < 2) break;
+        b = cat(b.subarray(0, s), b.subarray(e));
+        break;
+      }
+      case "insert": {
+        const p = at(m.at);
+        b = cat(b.subarray(0, p), Uint8Array.from(m.bytes), b.subarray(p));
+        break;
+      }
+    }
+  }
+  return b;
+}
+
+/** Fuzzing budget: fixed and short in CI, configurable for a long local run. */
+export const fuzzBudget = {
+  seed: Number(process.env.EARFUL_FUZZ_SEED ?? 20261108),
+  runs: Number(process.env.EARFUL_FUZZ_RUNS ?? 1500),
+  /** Per property, in milliseconds. */
+  timeLimit: Number(process.env.EARFUL_FUZZ_SECONDS ?? 4) * 1000,
+};
+
+/** Errors the sanitizer may answer with; anything else (a throw included) is a bug. */
+export const DOCUMENTED_ERRORS = new Set(["file.malformed", "file.dimensionsTooLarge", "file.tooManyFrames"]);
+/** The most a sanitized file may grow: the 36-byte orientation EXIF, a WebP pad byte. */
+export const GROWTH_BOUND = 64;
+/** Far above any honest parse of these inputs (they are under 100 KB); a hang or a blow-up crosses it. */
+export const HANG_MS = 2000;
+
+/**
+ * The properties every input must satisfy, as the server would run it (kind from sniffing): no
+ * exception, no hang, a documented refusal or an output of the same kind that is at most
+ * GROWTH_BOUND larger (in a buffer no larger either, so nothing is allocated from declared sizes),
+ * and idempotence. Throws an Error describing the first violation.
+ */
+export function checkSanitizer(input: Uint8Array, limits: Readonly<Limits> = DEFAULT_LIMITS, skipDimensionLimits = false): void {
+  const kind = sniffFile(input);
+  if (!kind) return; // refused before the sanitizer runs
+  const started = performance.now();
+  let result: ReturnType<typeof sanitizeStructure>;
+  try {
+    result = sanitizeStructure(kind, input, limits, { skipDimensionLimits });
+  } catch (error) {
+    throw new Error(`${kind}: threw ${String(error)}`);
+  }
+  const elapsed = performance.now() - started;
+  if (elapsed > HANG_MS) throw new Error(`${kind}: took ${Math.round(elapsed)} ms for ${input.length} bytes`);
+  if (!result.ok) {
+    if (!DOCUMENTED_ERRORS.has(result.error)) throw new Error(`${kind}: undocumented error ${result.error}`);
+    return;
+  }
+  const out = result.bytes;
+  if (sniffFile(out) !== kind) throw new Error(`${kind}: output sniffs as ${sniffFile(out)}`);
+  if (out.length > input.length + GROWTH_BOUND) throw new Error(`${kind}: grew from ${input.length} to ${out.length} bytes`);
+  if (out.buffer.byteLength > input.length + GROWTH_BOUND) throw new Error(`${kind}: output buffer is ${out.buffer.byteLength} bytes`);
+  const again = sanitizeStructure(kind, out, limits, { skipDimensionLimits });
+  if (!again.ok) throw new Error(`${kind}: sanitized output refused as ${again.error}`);
+  if (again.bytes.length !== out.length || !again.bytes.every((v, i) => v === out[i])) throw new Error(`${kind}: not idempotent`);
+}
+
+/** Base64 for a minimised failing input, to paste into a regression case. */
+export const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+
+/** fast-check itself, so tests need no direct dependency on it. */
+export { fc };

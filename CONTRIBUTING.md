@@ -53,6 +53,35 @@ not know to the test app, which then runs nothing and fails ("Zero tests ran"); 
 Each test project sets `--minimum-expected-tests` in its `.csproj`, so a run with fewer tests fails:
 raise the number when you add tests, and lower it only with a reason in the commit message.
 
+### Fuzzing
+
+The structural sanitizer parses untrusted bytes, so both implementations are fuzzed with
+mutations of the crafted corpus, its golden outputs and real pictures (bit flips, truncation,
+length fields set to edge values, chunks, boxes and segments duplicated, swapped or dropped). The
+properties: no exception, no hang, nothing allocated from declared sizes, the output re-sniffs as
+the same kind and is at most 64 bytes larger, and sanitizing twice changes nothing. `pnpm test`
+and `dotnet test` run them with a fixed seed in a few seconds. Before changing a parser, run them
+long with a fresh seed:
+
+```sh
+EARFUL_FUZZ_SEED=$RANDOM EARFUL_FUZZ_RUNS=200000 EARFUL_FUZZ_SECONDS=60 \
+  pnpm vitest run packages/core/test/sanitize.fuzz.test.ts packages/sharp/test/sharp.fuzz.test.ts
+cd dotnet && EARFUL_FUZZ_SEED=$RANDOM EARFUL_FUZZ_RUNS=400000 EARFUL_FUZZ_SECONDS=60 \
+  dotnet test --project tests/Earful.Tests -- --filter-class "*StructuralSanitizerFuzzTests"
+```
+
+`EARFUL_FUZZ_SECONDS` is per property. A failure prints the input in base64: add it to
+`packages/test-support/src/corpus.ts` as a `fuzz-*` case, regenerate the golden files
+(`EARFUL_UPDATE_GOLDEN=1`), and fix both implementations.
+
+To check that both servers give identical results on mutated files, record the TypeScript results
+and replay them in .NET:
+
+```sh
+EARFUL_FUZZ_RUNS=20000 EARFUL_FUZZ_DIFF=$PWD/fuzz-diff.jsonl pnpm vitest run packages/core/test/sanitize.fuzz.test.ts
+cd dotnet && EARFUL_FUZZ_DIFF=$PWD/../fuzz-diff.jsonl dotnet test --project tests/Earful.Tests -- --filter-class "*StructuralSanitizerFuzzTests"
+```
+
 ## How the repository is organised
 
 - `docs/contract.md` is the HTTP contract both servers implement; `contract/` holds its defaults
