@@ -1,7 +1,7 @@
 import { TokenBucketRateLimiter } from "./rate-limit.js";
 import { DEFAULT_LIMITS, DEFAULT_MESSAGES, formatMessage, type Limits, type MessageKey, type Messages } from "./rules.js";
 import { createFeedbackService, type FeedbackService, type FeedbackServiceOptions, type SubmissionContext } from "./service.js";
-import type { Logger, RateLimiter } from "./types.js";
+import type { Logger, RateLimiter, StoredFile } from "./types.js";
 import type { RawSubmission, ValidationErrors } from "./validate.js";
 
 export interface FeedbackHandlerOptions extends FeedbackServiceOptions {
@@ -38,8 +38,31 @@ export function problem(status: number, title: string, errors?: ValidationErrors
   const body = { type: PROBLEM_TYPES[status], title, status, ...(errors ? { errors } : {}) };
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/problem+json; charset=utf-8", ...headers },
+    headers: { "content-type": "application/problem+json; charset=utf-8", "x-content-type-options": "nosniff", ...headers },
   });
+}
+
+/**
+ * Headers for serving a stored attachment from your own app (a triage page, an admin download):
+ * the type Earful decided from the bytes, never sniffed by the browser, always downloaded rather
+ * than rendered on your origin, and never cached by shared caches.
+ *
+ * @experimental
+ */
+export function attachmentHeaders(file: Pick<StoredFile, "key" | "contentType" | "size">): Record<string, string> {
+  const name =
+    file.key
+      .split("/")
+      .pop()
+      ?.replace(/[^\w.-]/g, "") || "attachment";
+  return {
+    "content-type": file.contentType,
+    "content-length": String(file.size),
+    "content-disposition": `attachment; filename="${name}"`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "cache-control": "private, no-store",
+  };
 }
 
 class TooLarge extends Error {}
@@ -169,7 +192,7 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions): Feedback
       if (!result.ok) return problem(400, "One or more validation errors occurred.", result.errors);
       return new Response(JSON.stringify({ id: result.id }), {
         status: 202,
-        headers: { "content-type": "application/json; charset=utf-8" },
+        headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" },
       });
     } catch (error) {
       logger.warn("feedback report could not be stored", { error: String(error) });

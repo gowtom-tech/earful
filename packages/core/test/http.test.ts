@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inlineDispatcher } from "../src/dispatch.js";
-import { createFeedbackHandler, type FeedbackHandlerOptions } from "../src/http.js";
+import { attachmentHeaders, createFeedbackHandler, type FeedbackHandlerOptions } from "../src/http.js";
 import { TokenBucketRateLimiter } from "../src/rate-limit.js";
 import { MemoryFeedbackStore, MemoryFileStore, RecordingNotifier, sampleFile, silentLogger } from "../src/testing.js";
 
@@ -151,5 +151,27 @@ describe("createFeedbackHandler", () => {
   it("exposes the service for non-HTTP callers", async () => {
     const { handler } = setup();
     expect(await handler.service.submit({ message: "from a server action" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("safe downloads", () => {
+  it("marks every response nosniff", async () => {
+    const handler = createFeedbackHandler({ store: new MemoryFeedbackStore(), logger: silentLogger, rateLimiter: false });
+    expect((await handler(json({ message: "ok" }))).headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await handler(json({ message: "" }))).headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("attachmentHeaders serves a stored file as a download of its own type", () => {
+    expect(attachmentHeaders({ key: "3f2b/1.png", contentType: "image/png", size: 42 })).toEqual({
+      "content-type": "image/png",
+      "content-length": "42",
+      "content-disposition": 'attachment; filename="1.png"',
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cache-control": "private, no-store",
+    });
+    expect(attachmentHeaders({ key: 'a/"evil\r\n.png', contentType: "image/png", size: 1 })["content-disposition"]).toBe(
+      'attachment; filename="evil.png"',
+    );
   });
 });
