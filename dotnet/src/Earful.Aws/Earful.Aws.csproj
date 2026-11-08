@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Amazon SQS (standard or FIFO) and SNS event publishers for Earful, on the official AWS SDK.</Description>
+    <RootNamespace>Earful.Aws</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.SQS" />
+    <PackageReference Include="AWSSDK.SimpleNotificationService" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Earful.Tests" />
+  </ItemGroup>
+</Project>

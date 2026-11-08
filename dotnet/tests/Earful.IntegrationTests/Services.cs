@@ -35,6 +35,9 @@ internal static class Services
         Environment.GetEnvironmentVariable("EARFUL_SERVICEBUS_CONNECTION_STRING")
         ?? "Endpoint=sb://127.0.0.1:56802;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
 
+    /// <summary>LocalStack, for SQS and SNS (any credentials; region us-east-1).</summary>
+    public static string LocalStack => Environment.GetEnvironmentVariable("EARFUL_LOCALSTACK_ENDPOINT") ?? "http://127.0.0.1:4866";
+
     /// <summary>A name no other run uses.</summary>
     public static string Unique(string prefix) => $"{prefix}{Guid.NewGuid():N}"[..Math.Min(prefix.Length + 12, 40)];
 
