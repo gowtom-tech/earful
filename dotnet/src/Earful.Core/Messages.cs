@@ -19,7 +19,9 @@ public static class MessageKeys
     public const string FileTooManyVideos = "file.tooManyVideos";
     public const string FileVideoNotAllowed = "file.videoNotAllowed";
     public const string FileMalformed = "file.malformed";
+    public const string FileNoVideo = "file.noVideo";
     public const string FileMetadataTrack = "file.metadataTrack";
+    public const string FileAnimationTooLarge = "file.animationTooLarge";
     public const string FileDimensionsTooLarge = "file.dimensionsTooLarge";
     public const string FileTooManyFrames = "file.tooManyFrames";
     public const string RequestTooLarge = "request.tooLarge";
@@ -47,9 +49,11 @@ public static partial class FeedbackMessages
         [MessageKeys.FileTooManyVideos] = "Only one video per report.",
         [MessageKeys.FileVideoNotAllowed] = "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
         [MessageKeys.FileMalformed] = "That file is damaged or incomplete.",
-        [MessageKeys.FileMetadataTrack] = "Videos with a location or sensor track (GoPro, some phones) can't be attached. Please send a screen recording instead.",
+        [MessageKeys.FileNoVideo] = "Only pictures and videos can be attached; this file has no video.",
+        [MessageKeys.FileMetadataTrack] = "This video has a location or sensor track that can't be removed. Please send a screen recording instead.",
         [MessageKeys.FileDimensionsTooLarge] = "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
         [MessageKeys.FileTooManyFrames] = "Animations can have up to {maxFrames} frames.",
+        [MessageKeys.FileAnimationTooLarge] = "Animations can be up to {maxAnimationMegapixels} megapixels across all their frames.",
         [MessageKeys.RequestTooLarge] = "That report is too large to send.",
         [MessageKeys.RequestUnsupportedMediaType] = "Send the report as multipart/form-data or application/json.",
         [MessageKeys.RequestMalformed] = "The report could not be read.",
@@ -73,6 +77,7 @@ public static partial class FeedbackMessages
             "maxDimension" => limits.MaxDimension.ToString(CultureInfo.InvariantCulture),
             "maxMegapixels" => FeedbackLimits.FormatMegapixels(limits.MaxPixels),
             "maxFrames" => limits.MaxFrames.ToString(CultureInfo.InvariantCulture),
+            "maxAnimationMegapixels" => FeedbackLimits.FormatMegapixels(limits.MaxAnimationPixels),
             _ => match.Value,
         });
     }

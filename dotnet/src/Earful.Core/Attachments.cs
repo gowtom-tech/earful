@@ -25,7 +25,7 @@ public sealed class AttachmentOptions
     /// <summary>Keep and forward a file when the scanner fails or times out, instead of withholding it.</summary>
     public bool DangerouslyFailOpenOnScanError { get; set; }
 
-    /// <summary>Accept videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx): their GPS stays in the samples.</summary>
+    /// <summary>Keep the samples of video timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) instead of zeroing them: their GPS stays.</summary>
     public bool DangerouslyAllowMetadataTracks { get; set; }
 }
 
@@ -42,7 +42,7 @@ public static class AttachmentWarnings
 
     /// <summary>Logged when <see cref="AttachmentOptions.DangerouslyAllowMetadataTracks"/> is on.</summary>
     public const string AllowMetadataTracks =
-        "earful: DANGER dangerouslyAllowMetadataTracks is on. Videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are accepted, and the GPS positions and sensor readings in their samples reach your storage and your chat. See docs/attachment-security.md.";
+        "earful: DANGER dangerouslyAllowMetadataTracks is on. The samples of video timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are kept instead of zeroed, so the GPS positions and sensor readings in them reach your storage and your chat. See docs/attachment-security.md.";
 
     /// <summary>Logged when <see cref="AttachmentOptions.DangerouslyFailOpenOnScanError"/> is on.</summary>
     public const string FailOpenOnScanError =

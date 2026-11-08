@@ -35,7 +35,7 @@ export interface FilePolicy {
   dangerouslyKeepOriginalFiles?: boolean;
   /** Do not enforce maxDimension, maxPixels and maxFrames. Dangerous. */
   dangerouslySkipDimensionLimits?: boolean;
-  /** Accept MP4s whose timed-metadata tracks carry GPS or sensor data. Dangerous. */
+  /** Keep the samples of MP4 timed-metadata tracks (GPS, sensors) instead of zeroing them. Dangerous. */
   dangerouslyAllowMetadataTracks?: boolean;
 }
 

@@ -40,6 +40,9 @@ public sealed record FeedbackLimits
     /// <summary>Most frames in an animated picture (GIF, APNG, animated WebP).</summary>
     public int MaxFrames { get; init; } = 1000;
 
+    /// <summary>Most pixels an animation decodes in all: frames x canvas width x canvas height.</summary>
+    public long MaxAnimationPixels { get; init; } = 200_000_000;
+
     /// <summary>Allowed categories. Anything else becomes the last one.</summary>
     public IReadOnlyList<string> Categories { get; init; } = ["bug", "idea", "other"];
 

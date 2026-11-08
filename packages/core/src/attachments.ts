@@ -30,7 +30,7 @@ export const DANGER_WARNINGS = {
   dangerouslyFailOpenOnScanError:
     "earful: DANGER dangerouslyFailOpenOnScanError is on. When the virus scanner fails or times out, files are stored and forwarded unscanned. See docs/attachment-security.md.",
   dangerouslyAllowMetadataTracks:
-    "earful: DANGER dangerouslyAllowMetadataTracks is on. Videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are accepted, and the GPS positions and sensor readings in their samples reach your storage and your chat. See docs/attachment-security.md.",
+    "earful: DANGER dangerouslyAllowMetadataTracks is on. The samples of video timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are kept instead of zeroed, so the GPS positions and sensor readings in them reach your storage and your chat. See docs/attachment-security.md.",
 } as const;
 
 /** Refuses settings that contradict each other, and logs an error for each dangerous one. */

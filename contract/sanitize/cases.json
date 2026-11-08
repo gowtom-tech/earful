@@ -530,7 +530,7 @@
   {
     "name": "webm-audio-only",
     "kind": "webm",
-    "expect": "file.malformed",
+    "expect": "file.noVideo",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "No video track at all."
@@ -538,10 +538,10 @@
   {
     "name": "mp4-gpmd",
     "kind": "mp4",
-    "expect": "file.metadataTrack",
+    "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "A GoPro GPMF (gpmd) track."
+    "note": "A GoPro GPMF (gpmd) track: its samples are zeroed, the video kept."
   },
   {
     "name": "mp4-gpmd-allowed",
@@ -549,31 +549,103 @@
     "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": true,
-    "note": "The same file with dangerouslyAllowMetadataTracks."
+    "note": "The same file with dangerouslyAllowMetadataTracks: kept intact."
   },
   {
     "name": "mp4-camm",
     "kind": "mp4",
-    "expect": "file.metadataTrack",
+    "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "An Android camera-motion (camm) track."
+    "note": "An Android camera-motion (camm) track, zeroed."
   },
   {
     "name": "mp4-mebx",
     "kind": "mp4",
-    "expect": "file.metadataTrack",
+    "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "A QuickTime metadata (mebx) sample entry."
+    "note": "A QuickTime metadata (mebx) sample entry, zeroed."
   },
   {
     "name": "mp4-meta-handler",
     "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Any track whose handler is meta, zeroed."
+  },
+  {
+    "name": "mp4-meta-stz2",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Compact sample sizes (stz2, 4-bit fields) and 64-bit chunk offsets."
+  },
+  {
+    "name": "mp4-meta-stz2-16",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Compact sample sizes with 16-bit fields, two chunks."
+  },
+  {
+    "name": "mp4-meta-overlap",
+    "kind": "mp4",
     "expect": "file.metadataTrack",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "Any track whose handler is meta."
+    "note": "Metadata samples that overlap the video's: zeroing them would damage the video, so refused."
+  },
+  {
+    "name": "mp4-meta-outside-mdat",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Metadata samples that point outside every mdat (here into ftyp)."
+  },
+  {
+    "name": "mp4-meta-bad-tables",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A metadata track declaring 4 billion samples: its ranges cannot be trusted."
+  },
+  {
+    "name": "mp4-meta-fragmented",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A fragmented file: metadata samples in fragments are not located, so refused."
+  },
+  {
+    "name": "mov-iphone",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An iPhone-shaped .mov: the minf hdlr does not hide the video, the GPS samples are zeroed, udta and Apple meta go."
+  },
+  {
+    "name": "mov-minf-hdlr",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "QuickTime's second hdlr (dhlr/alis under minf) is not the track's handler."
+  },
+  {
+    "name": "mp4-hidden-track-size",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A second, non-video track whose avc1 entry is 16000 x 16000: every visual sample entry is checked."
   },
   {
     "name": "mp4-tkhd-zero",
@@ -602,7 +674,7 @@
   {
     "name": "mp4-audio-only",
     "kind": "mp4",
-    "expect": "file.malformed",
+    "expect": "file.noVideo",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "No video track."
@@ -646,5 +718,37 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "17 levels: refused, the same in every implementation, before any stack runs out."
+  },
+  {
+    "name": "gif-animation-budget",
+    "kind": "gif",
+    "expect": "file.animationTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "300 frames on a 1000 x 1000 canvas: 300 MP to decode, over the 200 MP budget."
+  },
+  {
+    "name": "gif-animation-within-budget",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The same 300 frames on a 800 x 800 canvas: 192 MP."
+  },
+  {
+    "name": "png-animation-budget",
+    "kind": "png",
+    "expect": "file.animationTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An APNG with 6 frames on an 8000 x 5000 canvas: 240 MP."
+  },
+  {
+    "name": "webp-animation-budget",
+    "kind": "webp",
+    "expect": "file.animationTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An animated WebP with 6 frames on a 10000 x 4000 canvas: 240 MP."
   }
 ]

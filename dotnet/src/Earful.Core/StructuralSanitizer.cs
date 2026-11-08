@@ -27,6 +27,11 @@ public static class StructuralSanitizer
     {
     }
 
+    /// <summary>A video file without a video track; turned into file.noVideo.</summary>
+    private sealed class NoVideoException : Exception
+    {
+    }
+
     private sealed record Parsed(byte[] Bytes, List<(long W, long H)> Sizes, int Frames, bool MetadataTrack = false);
 
     private static MalformedException Fail() => new();
@@ -67,7 +72,7 @@ public static class StructuralSanitizer
                 FileKind.Jpeg => ParseJpeg(bytes),
                 FileKind.Gif => ParseGif(bytes),
                 FileKind.Webp => ParseWebp(bytes),
-                FileKind.Mp4 => ParseMp4(bytes),
+                FileKind.Mp4 => ParseMp4(bytes, allowMetadataTracks),
                 FileKind.Webm => ParseWebm(bytes),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
             };
@@ -76,6 +81,10 @@ public static class StructuralSanitizer
         {
             // Every read is bounds-checked first; the fuzz tests hold the parsers to that.
             return new SanitizeOutcome(null, MessageKeys.FileMalformed, 0, 0, 0);
+        }
+        catch (NoVideoException)
+        {
+            return new SanitizeOutcome(null, MessageKeys.FileNoVideo, 0, 0, 0);
         }
 
         if (parsed.MetadataTrack && !allowMetadataTracks)
@@ -90,6 +99,11 @@ public static class StructuralSanitizer
 
             if (parsed.Frames > limits.MaxFrames)
                 return new SanitizeOutcome(null, MessageKeys.FileTooManyFrames, 0, 0, 0);
+
+            // Every frame is decoded at the canvas size: bound the total before anything decodes.
+            var (canvasWidth, canvasHeight) = parsed.Sizes.Count > 0 ? parsed.Sizes[0] : (0, 0);
+            if (parsed.Frames > 1 && (double)parsed.Frames * canvasWidth * canvasHeight > limits.MaxAnimationPixels)
+                return new SanitizeOutcome(null, MessageKeys.FileAnimationTooLarge, 0, 0, 0);
         }
 
         var (width, height) = parsed.Sizes.Count > 0 ? parsed.Sizes[0] : (0, 0);
@@ -675,11 +689,21 @@ public static class StructuralSanitizer
 
     private sealed class Track
     {
+        /// <summary>From the hdlr directly under mdia (QuickTime puts a second, dhlr, hdlr under minf).</summary>
         public string Handler { get; set; } = "";
 
         public (long W, long H)? Tkhd { get; set; }
 
         public List<(string Type, long W, long H)> Entries { get; } = [];
+
+        /// <summary>Sample sizes: stsz (constant or listed, Field 32) or stz2 (packed fields of 4, 8 or 16 bits).</summary>
+        public (long Count, long Constant, int At, int Field)? SampleSizes { get; set; }
+
+        /// <summary>stsc: entry count and where its 12-byte entries start.</summary>
+        public (long Count, int At)? Stsc { get; set; }
+
+        /// <summary>This track's chunk offsets, from stco or co64.</summary>
+        public List<long> Chunks { get; } = [];
     }
 
     private sealed class Mp4State
@@ -689,6 +713,14 @@ public static class StructuralSanitizer
         /// <summary>Every chunk offset from stco and co64.</summary>
         public List<long> Offsets { get; } = [];
     }
+
+    /// <summary>Sample entries that are pictures: their width and height are checked on every track.</summary>
+    private static readonly HashSet<string> Mp4VisualEntries =
+    [
+        "avc1", "avc2", "avc3", "avc4", "hvc1", "hev1", "dvh1", "dvhe", "dva1", "dvav", "vvc1", "vvi1", "evc1", "av01", "vp08", "vp09",
+        "mp4v", "s263", "h263", "encv", "jpeg", "mjpa", "mjpb", "mjp2", "png ", "apch", "apcn", "apcs", "apco", "ap4h", "ap4x",
+        "raw ", "2vuy", "yuv2", "cvid", "SVQ3", "dvc ", "dvcp", "vc-1", "avs3",
+    ];
 
     private static Box? ReadBox(byte[] b, long pos, long limit)
     {
@@ -735,7 +767,7 @@ public static class StructuralSanitizer
         return (p + 8, count);
     }
 
-    private static void WalkMp4Container(byte[] output, int start, int end, int level, Mp4State state, Track? track)
+    private static void WalkMp4Container(byte[] output, int start, int end, int level, Mp4State state, Track? track, string parent)
     {
         if (level > MaxMp4Depth)
             throw Fail();
@@ -743,6 +775,7 @@ public static class StructuralSanitizer
         while (pos < end)
         {
             var box = ReadBox(output, pos, end) ?? throw Fail();
+            var p = box.Start + box.Header;
             if (Mp4Neutralise.Contains(box.Type))
             {
                 Neutralise(output, box, true);
@@ -755,15 +788,14 @@ public static class StructuralSanitizer
             {
                 var t = new Track();
                 state.Tracks.Add(t);
-                WalkMp4Container(output, box.Start + box.Header, box.End, level + 1, state, t);
+                WalkMp4Container(output, p, box.End, level + 1, state, t, box.Type);
             }
             else if (Mp4Containers.Contains(box.Type))
             {
-                WalkMp4Container(output, box.Start + box.Header, box.End, level + 1, state, track);
+                WalkMp4Container(output, p, box.End, level + 1, state, track, box.Type);
             }
             else if (box.Type == "tkhd" && track is not null)
             {
-                var p = box.Start + box.Header;
                 if (p + 1 > box.End)
                     throw Fail();
                 var at = output[p] == 1 ? p + 88 : p + 76;
@@ -771,9 +803,8 @@ public static class StructuralSanitizer
                     throw Fail();
                 track.Tkhd = (U32Be(output, at) >> 16, U32Be(output, at + 4) >> 16);
             }
-            else if (box.Type == "hdlr" && track is not null)
+            else if (box.Type == "hdlr" && track is not null && parent == "mdia")
             {
-                var p = box.Start + box.Header;
                 if (p + 12 > box.End)
                     throw Fail();
                 track.Handler = FourCc(output, p + 8);
@@ -794,11 +825,39 @@ public static class StructuralSanitizer
                     q = entry.End;
                 }
             }
+            else if (box.Type == "stsz" && track is not null)
+            {
+                if (p + 12 > box.End)
+                    throw Fail();
+                long constant = U32Be(output, p + 4), count = U32Be(output, p + 8);
+                if (constant == 0 && count * 4 > box.End - p - 12)
+                    throw Fail();
+                track.SampleSizes = (count, constant, p + 12, 32);
+            }
+            else if (box.Type == "stz2" && track is not null)
+            {
+                if (p + 12 > box.End)
+                    throw Fail();
+                int field = output[p + 7];
+                long count = U32Be(output, p + 8);
+                if (field is not (4 or 8 or 16) || ((count * field) + 7) / 8 > box.End - p - 12)
+                    throw Fail();
+                track.SampleSizes = (count, 0, p + 12, field);
+            }
+            else if (box.Type == "stsc" && track is not null)
+            {
+                var (first, count) = FullBoxEntries(output, box, 12);
+                track.Stsc = (count, first);
+            }
             else if (box.Type == "stco")
             {
                 var (first, count) = FullBoxEntries(output, box, 4);
                 for (long i = 0; i < count; i++)
-                    state.Offsets.Add(U32Be(output, first + (int)(i * 4)));
+                {
+                    long offset = U32Be(output, first + (int)(i * 4));
+                    state.Offsets.Add(offset);
+                    track?.Chunks.Add(offset);
+                }
             }
             else if (box.Type == "co64")
             {
@@ -806,7 +865,9 @@ public static class StructuralSanitizer
                 for (long i = 0; i < count; i++)
                 {
                     long high = U32Be(output, first + (int)(i * 8));
-                    state.Offsets.Add(high > 0x1FFFFF ? 9007199254740991L : (high * 0x100000000L) + U32Be(output, first + (int)(i * 8) + 4));
+                    var offset = high > 0x1FFFFF ? 9007199254740991L : (high * 0x100000000L) + U32Be(output, first + (int)(i * 8) + 4);
+                    state.Offsets.Add(offset);
+                    track?.Chunks.Add(offset);
                 }
             }
 
@@ -814,7 +875,120 @@ public static class StructuralSanitizer
         }
     }
 
-    private static Parsed ParseMp4(byte[] b)
+    /// <summary>
+    /// Where each sample of a track lies, from its sample sizes, stsc and chunk offsets; null when the
+    /// tables do not agree (more samples declared than the file has bytes, chunks that run out...).
+    /// </summary>
+    private static List<(long Start, long End)>? TrackRanges(byte[] output, Track t)
+    {
+        if (t.SampleSizes is not { } sizes || sizes.Count == 0)
+            return [];
+        if (sizes.Count > output.Length || t.Stsc is not { Count: > 0 } stsc || t.Chunks.Count == 0)
+            return null;
+        long SizeOf(long i) => sizes.Field switch
+        {
+            32 => sizes.Constant != 0 ? sizes.Constant : U32Be(output, sizes.At + (int)(i * 4)),
+            16 => U16Be(output, sizes.At + (int)(i * 2)),
+            8 => output[sizes.At + (int)i],
+            _ => i % 2 == 0 ? output[sizes.At + (int)(i >> 1)] >> 4 : output[sizes.At + (int)(i >> 1)] & 0x0F,
+        };
+        var ranges = new List<(long Start, long End)>();
+        long sample = 0;
+        for (var e = 0; e < stsc.Count; e++)
+        {
+            long firstChunk = U32Be(output, stsc.At + (e * 12));
+            long perChunk = U32Be(output, stsc.At + (e * 12) + 4);
+            long nextFirst = e + 1 < stsc.Count ? U32Be(output, stsc.At + ((e + 1) * 12)) : t.Chunks.Count + 1;
+            if (firstChunk < 1 || nextFirst <= firstChunk || firstChunk > t.Chunks.Count)
+                return null;
+            for (var c = firstChunk; c < nextFirst && c <= t.Chunks.Count; c++)
+            {
+                var at = t.Chunks[(int)(c - 1)];
+                for (long k = 0; k < perChunk; k++)
+                {
+                    if (sample >= sizes.Count)
+                        return null;
+                    var size = SizeOf(sample++);
+                    ranges.Add((at, at + size));
+                    at += size;
+                }
+            }
+        }
+
+        return sample == sizes.Count ? ranges : null;
+    }
+
+    /// <summary>
+    /// Zeroes the samples of timed-metadata tracks in place. Returns false, changing nothing, unless
+    /// every sample can be located, lies inside a kept mdat and overlaps no video or audio sample.
+    /// </summary>
+    private static bool ZeroMetadataSamples(byte[] output, List<Box> boxes, bool[] kept, List<Track> tracks, List<Track> metadata)
+    {
+        if (boxes.Any(x => x.Type == "moof"))
+            return false; // samples in fragments are not located
+        var regions = boxes.Where((x, i) => x.Type == "mdat" && kept[i]).Select(x => ((long)x.Start + x.Header, (long)x.End)).ToList();
+        var media = new List<(long Start, long End)>();
+        foreach (var t in tracks)
+        {
+            if (t.Handler is not ("vide" or "soun"))
+                continue;
+            if (TrackRanges(output, t) is not { } ranges)
+                return false;
+            media.AddRange(ranges.Where(r => r.End > r.Start));
+        }
+
+        media.Sort((x, y) => x.Start.CompareTo(y.Start));
+        var reach = new long[media.Count];
+        for (var i = 0; i < media.Count; i++)
+            reach[i] = Math.Max(media[i].End, i > 0 ? reach[i - 1] : 0);
+        var toZero = new List<(long Start, long End)>();
+        foreach (var t in metadata)
+        {
+            if (TrackRanges(output, t) is not { } ranges)
+                return false;
+            foreach (var (s, e) in ranges)
+            {
+                if (e <= s)
+                    continue;
+
+                // Inside one mdat's data...
+                int lo = 0, hi = regions.Count;
+                while (lo < hi)
+                {
+                    var mid = (lo + hi) >>> 1;
+                    if (regions[mid].Item1 <= s)
+                        lo = mid + 1;
+                    else
+                        hi = mid;
+                }
+
+                if (lo == 0 || e > regions[lo - 1].Item2)
+                    return false;
+
+                // ...and touching no video or audio sample: the media ranges that start before e reach past s?
+                lo = 0;
+                hi = media.Count;
+                while (lo < hi)
+                {
+                    var mid = (lo + hi) >>> 1;
+                    if (media[mid].Start < e)
+                        lo = mid + 1;
+                    else
+                        hi = mid;
+                }
+
+                if (lo > 0 && reach[lo - 1] > s)
+                    return false;
+                toZero.Add((s, e));
+            }
+        }
+
+        foreach (var (s, e) in toZero)
+            output.AsSpan((int)s, (int)(e - s)).Clear();
+        return true;
+    }
+
+    private static Parsed ParseMp4(byte[] b, bool allowMetadataTracks)
     {
         var boxes = new List<Box>();
         var pos = 0;
@@ -839,16 +1013,23 @@ public static class StructuralSanitizer
             else if (box.Type is "free" or "skip")
                 Neutralise(output, box, false);
             else if (Mp4Containers.Contains(box.Type))
-                WalkMp4Container(output, box.Start + box.Header, box.End, 1, state, null);
+                WalkMp4Container(output, box.Start + box.Header, box.End, 1, state, null, box.Type);
         }
 
         // An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof.
         state.Offsets.Sort();
+        var kept = new bool[boxes.Count];
         for (var i = 0; i < boxes.Count; i++)
         {
             var box = boxes[i];
-            if (box.Type != "mdat" || (i > 0 && boxes[i - 1].Type == "moof"))
+            if (box.Type != "mdat")
                 continue;
+            if (i > 0 && boxes[i - 1].Type == "moof")
+            {
+                kept[i] = true;
+                continue;
+            }
+
             var dataStart = box.Start + box.Header;
             int lo = 0, hi = state.Offsets.Count;
             while (lo < hi)
@@ -860,19 +1041,28 @@ public static class StructuralSanitizer
                     hi = mid;
             }
 
-            if (lo >= state.Offsets.Count || state.Offsets[lo] >= box.End)
+            kept[i] = lo < state.Offsets.Count && state.Offsets[lo] < box.End;
+            if (!kept[i])
                 Neutralise(output, box, true);
         }
 
         var sizes = new List<(long W, long H)>();
         var videoTracks = 0;
-        var metadataTrack = false;
+        var metadata = new List<Track>();
         foreach (var t in state.Tracks)
         {
             if (Mp4MetadataHandlers.Contains(t.Handler) || t.Entries.Any(e => Mp4MetadataEntries.Contains(e.Type)))
-                metadataTrack = true;
+                metadata.Add(t);
             if (t.Tkhd is { W: > 0, H: > 0 } tkhd)
                 sizes.Add(tkhd);
+
+            // Every picture sample entry is checked, whatever the track's handler says.
+            foreach (var e in t.Entries)
+            {
+                if (Mp4VisualEntries.Contains(e.Type) && e.W > 0 && e.H > 0)
+                    sizes.Add((e.W, e.H));
+            }
+
             if (t.Handler != "vide")
                 continue;
 
@@ -884,12 +1074,16 @@ public static class StructuralSanitizer
             {
                 if (e.W == 0 || e.H == 0)
                     throw Fail();
-                sizes.Add((e.W, e.H));
+                if (!Mp4VisualEntries.Contains(e.Type))
+                    sizes.Add((e.W, e.H));
             }
         }
 
         if (videoTracks == 0)
-            throw Fail();
+            throw new NoVideoException();
+
+        // GPS and sensor readings live in the metadata tracks' samples: zero them, or refuse the file.
+        var metadataTrack = metadata.Count > 0 && !allowMetadataTracks && !ZeroMetadataSamples(output, boxes, kept, state.Tracks, metadata);
         return new Parsed(output, sizes, 1, metadataTrack);
     }
 
@@ -1142,7 +1336,7 @@ public static class StructuralSanitizer
         if (pos >= limit)
             cut = limit;
         if (videoTracks == 0)
-            throw Fail();
+            throw new NoVideoException();
         var output = b.AsSpan(0, (int)cut).ToArray();
         foreach (var e in zero)
             output.AsSpan((int)e.Data, (int)(e.End!.Value - e.Data)).Clear();

@@ -23,6 +23,8 @@ export interface Limits {
   maxPixels: number;
   /** Most frames in an animated picture (GIF, APNG, animated WebP). */
   maxFrames: number;
+  /** Most pixels an animation decodes in all: frames x canvas width x canvas height. */
+  maxAnimationPixels: number;
   /** Allowed categories. Anything else becomes the last one. */
   categories: readonly string[];
 }
@@ -42,6 +44,7 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxDimension: 10_000,
   maxPixels: 40_000_000,
   maxFrames: 1000,
+  maxAnimationPixels: 200_000_000,
   categories: Object.freeze(["bug", "idea", "other"]),
 });
 
@@ -59,9 +62,11 @@ export type MessageKey =
   | "file.tooManyVideos"
   | "file.videoNotAllowed"
   | "file.malformed"
+  | "file.noVideo"
   | "file.metadataTrack"
   | "file.dimensionsTooLarge"
   | "file.tooManyFrames"
+  | "file.animationTooLarge"
   | "request.tooLarge"
   | "request.unsupportedMediaType"
   | "request.malformed"
@@ -83,10 +88,11 @@ export const DEFAULT_MESSAGES: Readonly<Messages> = Object.freeze({
   "file.tooManyVideos": "Only one video per report.",
   "file.videoNotAllowed": "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
   "file.malformed": "That file is damaged or incomplete.",
-  "file.metadataTrack":
-    "Videos with a location or sensor track (GoPro, some phones) can't be attached. Please send a screen recording instead.",
+  "file.noVideo": "Only pictures and videos can be attached; this file has no video.",
+  "file.metadataTrack": "This video has a location or sensor track that can't be removed. Please send a screen recording instead.",
   "file.dimensionsTooLarge": "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
   "file.tooManyFrames": "Animations can have up to {maxFrames} frames.",
+  "file.animationTooLarge": "Animations can be up to {maxAnimationMegapixels} megapixels across all their frames.",
   "request.tooLarge": "That report is too large to send.",
   "request.unsupportedMediaType": "Send the report as multipart/form-data or application/json.",
   "request.malformed": "The report could not be read.",
@@ -118,6 +124,7 @@ export function formatMessage(template: string, limits: Limits): string {
     maxDimension: String(limits.maxDimension),
     maxMegapixels: formatMegapixels(limits.maxPixels),
     maxFrames: String(limits.maxFrames),
+    maxAnimationMegapixels: formatMegapixels(limits.maxAnimationPixels),
   };
   return template.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
 }

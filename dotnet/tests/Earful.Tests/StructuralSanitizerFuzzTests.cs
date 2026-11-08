@@ -142,7 +142,7 @@ public class StructuralSanitizerFuzzTests
                 return all.Count > 1 ? all.Skip(1).ToList() : all;
             }
 
-            switch (random.Next(10))
+            switch (random.Next(11))
             {
                 case 0:
                     {
@@ -206,6 +206,14 @@ public class StructuralSanitizerFuzzTests
                         var (s, e) = list[random.Next(list.Count)];
                         if (s >= lo && list.Count > 1)
                             b.RemoveRange(s, e - s);
+                        break;
+                    }
+
+                case 9:
+                    {
+                        var sizes = Enumerable.Range(0, random.Next(1, 5)).Select(_ => random.Next(0, 40)).ToArray();
+                        var chunk = random.Next(3) switch { 0 => (uint)random.Next(0, b.Count + 16), 1 => EdgeValues[random.Next(EdgeValues.Length)], _ => (uint)Math.Max(0, b.Count - random.Next(1, 64)) };
+                        b = [.. WithMetadataTrack([.. b], sizes, chunk, random.Next(2) == 0 ? "meta" : "camm")];
                         break;
                     }
 
@@ -293,6 +301,50 @@ public class StructuralSanitizerFuzzTests
         return [.. result];
     }
 
+    /// <summary>
+    /// Appends inside moov a timed-metadata track whose one chunk sits at <paramref name="chunk"/>
+    /// with the given sample sizes: anywhere, so zeroing must check mdat bounds and media overlap.
+    /// </summary>
+    private static byte[] WithMetadataTrack(byte[] b, int[] sizes, uint chunk, string handler)
+    {
+        static byte[] Box(string type, params byte[][] parts)
+        {
+            var body = parts.SelectMany(x => x).ToArray();
+            var output = new byte[8 + body.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(output, (uint)output.Length);
+            System.Text.Encoding.ASCII.GetBytes(type).CopyTo(output, 4);
+            body.CopyTo(output, 8);
+            return output;
+        }
+
+        static byte[] U32(uint v)
+        {
+            var o = new byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(o, v);
+            return o;
+        }
+
+        var stsz = Box("stsz", new byte[4], U32(0), U32((uint)sizes.Length), [.. sizes.SelectMany(x => U32((uint)x))]);
+        var trak = Box("trak", Box("mdia", Box("hdlr", new byte[8], System.Text.Encoding.ASCII.GetBytes(handler), new byte[13]),
+            Box("minf", Box("stbl", Box("stsd", new byte[4], U32(1), Box("gpmd", new byte[6], [0, 1])), Box("stsc", new byte[4], U32(1), U32(1), U32((uint)sizes.Length), U32(1)), stsz, Box("stco", new byte[4], U32(1), U32(chunk))))));
+        for (long p = 0; p + 8 <= b.Length;)
+        {
+            long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan((int)p));
+            if (size < 8)
+                break;
+            if (b.AsSpan((int)p + 4, 4).SequenceEqual("moov"u8) && p + size <= b.Length)
+            {
+                byte[] output = [.. b.AsSpan(0, (int)(p + size)), .. trak, .. b.AsSpan((int)(p + size))];
+                BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan((int)p), (uint)(size + trak.Length));
+                return output;
+            }
+
+            p += size;
+        }
+
+        return b;
+    }
+
     /// <summary>The properties; throws with the input in base64 on the first violation.</summary>
     private static void Check(byte[] input, bool skipDimensionLimits)
     {
@@ -319,7 +371,7 @@ public class StructuralSanitizerFuzzTests
         Assert.True(allocated < (64L * input.Length) + (256 * 1024), Fail($"allocated {allocated} bytes for {input.Length}"));
         if (outcome.Bytes is not { } output)
         {
-            Assert.Contains(outcome.Error, new[] { MessageKeys.FileMalformed, MessageKeys.FileMetadataTrack, MessageKeys.FileDimensionsTooLarge, MessageKeys.FileTooManyFrames });
+            Assert.Contains(outcome.Error, new[] { MessageKeys.FileMalformed, MessageKeys.FileNoVideo, MessageKeys.FileMetadataTrack, MessageKeys.FileDimensionsTooLarge, MessageKeys.FileTooManyFrames, MessageKeys.FileAnimationTooLarge });
             return;
         }
 

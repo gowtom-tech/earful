@@ -263,9 +263,60 @@ describe("security review findings", () => {
     expect(Buffer.from(sanitized("mp4-fragmented").bytes).equals(Buffer.from(input("mp4-fragmented").input))).toBe(true);
   });
 
-  it("allows metadata tracks only when asked", () => {
+  it("zeroes metadata samples by default, keeps them only when allowed", () => {
     const gpmd = input("mp4-gpmd").input;
-    expect(sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.metadataTrack" });
-    expect(sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS, { allowMetadataTracks: true }).ok).toBe(true);
+    const zeroed = sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS);
+    expect(zeroed.ok && text(zeroed.bytes)).not.toContain("+53.3498");
+    const kept = sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS, { allowMetadataTracks: true });
+    expect(kept.ok && text(kept.bytes)).toContain("+53.3498");
+  });
+});
+
+describe("re-review findings", () => {
+  const mdatData = (bytes: Uint8Array) => {
+    const at = text(bytes).indexOf("mdat");
+    return { start: at + 4, size: new DataView(bytes.buffer, bytes.byteOffset).getUint32(at - 4) - 8 };
+  };
+
+  it("keeps an iPhone-shaped .mov: video and audio samples untouched, GPS samples and location boxes gone", () => {
+    const original = input("mov-iphone").input;
+    const { bytes, width, height } = sanitized("mov-iphone");
+    expect([width, height]).toEqual([1920, 1080]);
+    expect(bytes.length).toBe(original.length);
+    const { start } = mdatData(original);
+    // 70 bytes of video, 40 of audio, then 32 of GPS samples.
+    expect(Buffer.from(bytes.subarray(start, start + 110)).equals(Buffer.from(original.subarray(start, start + 110)))).toBe(true);
+    expect([...bytes.subarray(start + 110, start + 142)].every((v) => v === 0)).toBe(true);
+    for (const gone of ["+53.3498", "\xa9xyz", "com.apple.quicktime.location.ISO6709+"]) expect(text(bytes)).not.toContain(gone);
+    // The mebx sample entry (key names, not values) and every track stay.
+    expect(text(bytes).split("trak").length - 1).toBe(3);
+  });
+
+  it("zeroes only the metadata samples, through stz2 and co64 too", () => {
+    for (const name of ["mp4-gpmd", "mp4-camm", "mp4-mebx", "mp4-meta-handler", "mp4-meta-stz2", "mp4-meta-stz2-16"]) {
+      const original = input(name).input;
+      const { bytes } = sanitized(name);
+      const { start } = mdatData(original);
+      expect(Buffer.from(bytes.subarray(start, start + 32)).equals(Buffer.from(original.subarray(start, start + 32))), name).toBe(true);
+      expect(text(bytes), name).not.toContain("+53.3498");
+    }
+  });
+
+  it("refuses metadata it cannot zero safely, and keeps it intact when allowed", () => {
+    for (const name of ["mp4-meta-overlap", "mp4-meta-outside-mdat", "mp4-meta-bad-tables", "mp4-meta-fragmented"]) {
+      expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS), name).toEqual({ ok: false, error: "file.metadataTrack" });
+      expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS, { allowMetadataTracks: true }).ok, name).toBe(true);
+    }
+  });
+
+  it("bounds the pixels an animation decodes in all, configurably", () => {
+    const gif = input("gif-animation-within-budget").input; // 300 frames x 800 x 800 = 192 MP
+    expect(sanitizeStructure("gif", gif, DEFAULT_LIMITS).ok).toBe(true);
+    expect(sanitizeStructure("gif", gif, { ...DEFAULT_LIMITS, maxAnimationPixels: 100_000_000 })).toEqual({
+      ok: false,
+      error: "file.animationTooLarge",
+    });
+    // A still picture is never an animation, whatever the budget.
+    expect(sanitizeStructure("png", input("png-clean").input, { ...DEFAULT_LIMITS, maxAnimationPixels: 1 }).ok).toBe(true);
   });
 });

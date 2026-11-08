@@ -8,7 +8,14 @@
 import { deflateSync } from "node:zlib";
 
 export type Kind = "png" | "jpeg" | "gif" | "webp" | "webm" | "mp4";
-export type Expect = "ok" | "file.malformed" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.metadataTrack";
+export type Expect =
+  | "ok"
+  | "file.malformed"
+  | "file.noVideo"
+  | "file.metadataTrack"
+  | "file.dimensionsTooLarge"
+  | "file.tooManyFrames"
+  | "file.animationTooLarge";
 
 export interface CorpusCase {
   name: string;
@@ -195,35 +202,90 @@ const visualEntry = (type: string, w: number, h: number) =>
     be16(0x18),
     be16(0xffff),
   );
-/** A track; the stco entry is pointed at the file's mdat by `mp4()`. */
-const trak = (w: number, h: number, handler = "vide", entry = visualEntry("avc1", w, h), header = tkhd(w, h)) =>
+/** A chunk offset resolved by `mp4()`: `offset` bytes into the data of the `mdat`-th mdat. */
+const ref = (mdat: number, offset: number) => (0xc0de0000 | (mdat << 12) | offset) >>> 0;
+const isRef = (v: number) => (v & 0xffff0000) >>> 0 === 0xc0de0000;
+
+/** Sample tables: sizes in order, chunk offsets (`ref()` or raw), compact sizes, 64-bit offsets. */
+interface Tables {
+  sizes: number[];
+  chunks: number[];
+  perChunk?: number;
+  stz2?: 4 | 8 | 16;
+  co64?: boolean;
+  /** Overrides stsz's sample count (to declare more samples than are listed). */
+  count?: number;
+  constantSize?: number;
+}
+
+const sampleTables = (t?: Tables): Uint8Array[] => {
+  if (!t) return [fullBox("stco", 0, be32(1), be32(0))];
+  const perChunk = t.perChunk ?? Math.ceil(t.sizes.length / t.chunks.length);
+  const stsc = fullBox("stsc", 0, be32(1), be32(1), be32(perChunk), be32(1));
+  let sizes: Uint8Array;
+  if (t.stz2 === 16) sizes = fullBox("stz2", 0, [0, 0, 0, 16], be32(t.sizes.length), ...t.sizes.map(be16));
+  else if (t.stz2 === 8) sizes = fullBox("stz2", 0, [0, 0, 0, 8], be32(t.sizes.length), t.sizes);
+  else if (t.stz2 === 4) {
+    const packed: number[] = [];
+    for (let i = 0; i < t.sizes.length; i += 2) packed.push(((t.sizes[i] as number) << 4) | (t.sizes[i + 1] ?? 0));
+    sizes = fullBox("stz2", 0, [0, 0, 0, 4], be32(t.sizes.length), packed);
+  } else if (t.constantSize !== undefined) sizes = fullBox("stsz", 0, be32(t.constantSize), be32(t.count ?? t.sizes.length));
+  else sizes = fullBox("stsz", 0, be32(0), be32(t.count ?? t.sizes.length), ...t.sizes.map(be32));
+  const offsets = t.co64
+    ? fullBox("co64", 0, be32(t.chunks.length), ...t.chunks.map((c) => [...be32(0), ...be32(c)]))
+    : fullBox("stco", 0, be32(t.chunks.length), ...t.chunks.map(be32));
+  return [stsc, sizes, offsets];
+};
+
+/** A track. `qt` writes QuickTime's shape: hdlr component type mhlr, and a second hdlr (dhlr alis) in minf. */
+const trak = (
+  w: number,
+  h: number,
+  handler = "vide",
+  entry = visualEntry("avc1", w, h),
+  header = tkhd(w, h),
+  tables?: Tables,
+  qt = false,
+) =>
   box(
     "trak",
     header,
     box(
       "mdia",
       fullBox("mdhd", 0, filler(20, 4)),
-      fullBox("hdlr", 0, be32(0), enc(handler), filler(12, 0).fill(0), enc("Handler\0")),
-      box("minf", box("stbl", fullBox("stsd", 0, be32(1), entry), fullBox("stco", 0, be32(1), be32(0)))),
+      fullBox("hdlr", 0, qt ? enc("mhlr") : be32(0), enc(handler), filler(12, 0).fill(0), enc(qt ? "\0" : "Handler\0")),
+      box(
+        "minf",
+        ...(qt ? [fullBox("vmhd", 0, new Uint8Array(8)), fullBox("hdlr", 0, enc("dhlr"), enc("alis"), new Uint8Array(12), [0])] : []),
+        box("stbl", fullBox("stsd", 0, be32(1), entry), ...sampleTables(tables)),
+      ),
     ),
   );
-/** Concatenates an MP4 and points every stco entry at the first mdat's data, as a muxer would. */
+/**
+ * Concatenates an MP4 and resolves chunk offsets: `ref(i, n)` and the legacy 0 become positions in
+ * the i-th mdat's data, as a muxer would have written them.
+ */
 const mp4 = (...parts: (Uint8Array | number[])[]) => {
   const file = cat(...parts);
   const view = new DataView(file.buffer);
-  let data = -1;
+  const data: number[] = [];
   for (let p = 0; p + 8 <= file.length; ) {
     const size = view.getUint32(p);
     const type = String.fromCharCode(...file.subarray(p + 4, p + 8));
-    if (type === "mdat") {
-      data = p + (size === 1 ? 16 : 8);
-      break;
-    }
+    if (type === "mdat") data.push(p + (size === 1 ? 16 : 8));
     if (size < 8) break;
-    p += size;
+    p += size === 1 ? Number(view.getBigUint64(p + 8)) : size;
   }
-  for (let i = 0; data >= 0 && i + 16 <= file.length; i++) {
-    if (file[i] === 0x73 && String.fromCharCode(...file.subarray(i, i + 4)) === "stco") view.setUint32(i + 12, data);
+  const resolve = (v: number) => (isRef(v) ? (data[(v >>> 12) & 0xf] ?? 0) + (v & 0xfff) : v === 0 ? (data[0] ?? 0) : v);
+  for (let i = 0; i + 16 <= file.length; i++) {
+    const type = String.fromCharCode(...file.subarray(i, i + 4));
+    if (type !== "stco" && type !== "co64") continue;
+    const count = view.getUint32(i + 8);
+    for (let k = 0; k < count; k++) {
+      const at = type === "stco" ? i + 12 + k * 4 : i + 16 + k * 8;
+      if (at + 4 > file.length) break;
+      view.setUint32(at, resolve(view.getUint32(at)));
+    }
   }
   return file;
 };
@@ -926,7 +988,7 @@ export function corpus(): CorpusCase[] {
   add({
     name: "webm-audio-only",
     kind: "webm",
-    expect: "file.malformed",
+    expect: "file.noVideo",
     note: "No video track at all.",
     input: cat(
       EBML,
@@ -936,43 +998,150 @@ export function corpus(): CorpusCase[] {
       ),
     ),
   });
-  // MP4 timed metadata: GPS and sensor data live in mdat samples, so these are refused.
-  const gpsTrack = (handler: string, entry: string) => trak(0, 0, handler, box(entry, new Uint8Array(6), be16(1)), tkhd(0, 0));
+  // MP4 timed metadata: GPS and sensor data live in mdat samples. Their bytes are zeroed in place,
+  // located through the sample tables, as long as that is provably safe; otherwise refused.
+  /** 32 bytes of video samples, then two 16-byte GPS samples. */
+  const gpsMdat = () => box("mdat", filler(32, 8), enc("+53.3498-006.2603/GPS-SAMPLE-01+"));
+  const gpsTrack = (handler: string, entry: string, tables: Tables = { sizes: [16, 16], chunks: [ref(0, 32)] }) =>
+    trak(0, 0, handler, box(entry, new Uint8Array(6), be16(1)), tkhd(0, 0), tables);
+  const videoWithSamples = trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), { sizes: [20, 12], chunks: [ref(0, 0)] });
+  const withGps = (track: Uint8Array, brand = "isom", ...extra: Uint8Array[]) =>
+    mp4(ftyp(brand), box("moov", mvhd(), videoWithSamples, track), gpsMdat(), ...extra);
   add({
     name: "mp4-gpmd",
     kind: "mp4",
-    expect: "file.metadataTrack",
-    note: "A GoPro GPMF (gpmd) track.",
-    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "gpmd")), mdat(64)),
+    expect: "ok",
+    note: "A GoPro GPMF (gpmd) track: its samples are zeroed, the video kept.",
+    input: withGps(gpsTrack("meta", "gpmd")),
   });
   add({
     name: "mp4-gpmd-allowed",
     kind: "mp4",
     expect: "ok",
     allowMetadataTracks: true,
-    note: "The same file with dangerouslyAllowMetadataTracks.",
-    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "gpmd")), mdat(64)),
+    note: "The same file with dangerouslyAllowMetadataTracks: kept intact.",
+    input: withGps(gpsTrack("meta", "gpmd")),
   });
   add({
     name: "mp4-camm",
     kind: "mp4",
-    expect: "file.metadataTrack",
-    note: "An Android camera-motion (camm) track.",
-    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("camm", "camm")), mdat(64)),
+    expect: "ok",
+    note: "An Android camera-motion (camm) track, zeroed.",
+    input: withGps(gpsTrack("camm", "camm")),
   });
   add({
     name: "mp4-mebx",
     kind: "mp4",
-    expect: "file.metadataTrack",
-    note: "A QuickTime metadata (mebx) sample entry.",
-    input: mp4(ftyp("qt  "), box("moov", mvhd(), trak(640, 360), gpsTrack("mdta", "mebx")), mdat(64)),
+    expect: "ok",
+    note: "A QuickTime metadata (mebx) sample entry, zeroed.",
+    input: withGps(gpsTrack("mdta", "mebx"), "qt  "),
   });
   add({
     name: "mp4-meta-handler",
     kind: "mp4",
+    expect: "ok",
+    note: "Any track whose handler is meta, zeroed.",
+    input: withGps(gpsTrack("meta", "mett")),
+  });
+  add({
+    name: "mp4-meta-stz2",
+    kind: "mp4",
+    expect: "ok",
+    note: "Compact sample sizes (stz2, 4-bit fields) and 64-bit chunk offsets.",
+    input: withGps(gpsTrack("meta", "gpmd", { sizes: [8, 8, 8, 8], chunks: [ref(0, 32)], stz2: 4, co64: true })),
+  });
+  add({
+    name: "mp4-meta-stz2-16",
+    kind: "mp4",
+    expect: "ok",
+    note: "Compact sample sizes with 16-bit fields, two chunks.",
+    input: withGps(gpsTrack("meta", "gpmd", { sizes: [16, 16], chunks: [ref(0, 32), ref(0, 48)], perChunk: 1, stz2: 16 })),
+  });
+  add({
+    name: "mp4-meta-overlap",
+    kind: "mp4",
     expect: "file.metadataTrack",
-    note: "Any track whose handler is meta.",
-    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "mett")), mdat(64)),
+    note: "Metadata samples that overlap the video's: zeroing them would damage the video, so refused.",
+    input: withGps(gpsTrack("meta", "gpmd", { sizes: [16], chunks: [ref(0, 24)] })),
+  });
+  add({
+    name: "mp4-meta-outside-mdat",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "Metadata samples that point outside every mdat (here into ftyp).",
+    input: withGps(gpsTrack("meta", "gpmd", { sizes: [8], chunks: [4] })),
+  });
+  add({
+    name: "mp4-meta-bad-tables",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "A metadata track declaring 4 billion samples: its ranges cannot be trusted.",
+    input: withGps(gpsTrack("meta", "gpmd", { sizes: [], chunks: [ref(0, 32)], constantSize: 1, count: 0xffffffff })),
+  });
+  add({
+    name: "mp4-meta-fragmented",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "A fragmented file: metadata samples in fragments are not located, so refused.",
+    input: withGps(gpsTrack("meta", "gpmd"), "iso5", box("moof", fullBox("mfhd", 0, be32(1))), mdat(16)),
+  });
+  {
+    // Shaped like an iPhone .mov: QuickTime handlers (a second hdlr, dhlr/alis, in minf), video,
+    // audio and a mebx metadata track with GPS samples, interleaved in one mdat; udta with ©xyz.
+    const keys = box("keys", fullBox("mdta", 0, be32(1), box("keyd", enc("mdtacom.apple.quicktime.location.ISO6709"))));
+    const video = trak(
+      1920,
+      1080,
+      "vide",
+      visualEntry("hvc1", 1920, 1080),
+      tkhd(1920, 1080),
+      { sizes: [40, 30], chunks: [ref(0, 0)] },
+      true,
+    );
+    const audio = trak(
+      0,
+      0,
+      "soun",
+      box("mp4a", new Uint8Array(6), be16(1), new Uint8Array(20)),
+      tkhd(0, 0),
+      { sizes: [20, 20], chunks: [ref(0, 70)] },
+      true,
+    );
+    const meta = trak(
+      0,
+      0,
+      "meta",
+      box("mebx", new Uint8Array(6), be16(1), keys),
+      tkhd(0, 0),
+      { sizes: [32], chunks: [ref(0, 110)] },
+      true,
+    );
+    const samples = cat(filler(70, 1), filler(40, 2), enc("+53.3498-006.2603+010.000/GPS-01"));
+    add({
+      name: "mov-iphone",
+      kind: "mp4",
+      expect: "ok",
+      note: "An iPhone-shaped .mov: the minf hdlr does not hide the video, the GPS samples are zeroed, udta and Apple meta go.",
+      input: mp4(ftyp("qt  "), box("wide"), box("mdat", samples), box("moov", mvhd(), video, audio, meta, box("udta", XYZ), appleMeta)),
+    });
+  }
+  add({
+    name: "mov-minf-hdlr",
+    kind: "mp4",
+    expect: "ok",
+    note: "QuickTime's second hdlr (dhlr/alis under minf) is not the track's handler.",
+    input: mp4(
+      ftyp("qt  "),
+      box("moov", mvhd(), trak(640, 480, "vide", visualEntry("avc1", 640, 480), tkhd(640, 480), undefined, true)),
+      mdat(32),
+    ),
+  });
+  add({
+    name: "mp4-hidden-track-size",
+    kind: "mp4",
+    expect: "file.dimensionsTooLarge",
+    note: "A second, non-video track whose avc1 entry is 16000 x 16000: every visual sample entry is checked.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), trak(1, 1, "xxxx", visualEntry("avc1", 16000, 16000), tkhd(1, 1))), mdat(32)),
   });
   add({
     name: "mp4-tkhd-zero",
@@ -998,7 +1167,7 @@ export function corpus(): CorpusCase[] {
   add({
     name: "mp4-audio-only",
     kind: "mp4",
-    expect: "file.malformed",
+    expect: "file.noVideo",
     note: "No video track.",
     input: mp4(
       ftyp(),
@@ -1066,6 +1235,48 @@ export function corpus(): CorpusCase[] {
       expect: "file.malformed",
       note: "17 levels: refused, the same in every implementation, before any stack runs out.",
       input: mp4(ftyp(), box("moov", mvhd(), deepTrak(15)), mdat(64)),
+    });
+  }
+
+  // Total decoded pixels of an animation (frames x canvas) are bounded before anything decodes.
+  {
+    const frames: Uint8Array[] = [];
+    for (let i = 0; i < 300; i++) frames.push(cat(GCE, gifImage(1, 1)));
+    add({
+      name: "gif-animation-budget",
+      kind: "gif",
+      expect: "file.animationTooLarge",
+      note: "300 frames on a 1000 x 1000 canvas: 300 MP to decode, over the 200 MP budget.",
+      input: cat(gifHeader(1000, 1000), NETSCAPE, ...frames, [0x3b]),
+    });
+    add({
+      name: "gif-animation-within-budget",
+      kind: "gif",
+      expect: "ok",
+      note: "The same 300 frames on a 800 x 800 canvas: 192 MP.",
+      input: cat(gifHeader(800, 800), NETSCAPE, ...frames, [0x3b]),
+    });
+    const fctl = (i: number) => chunk("fcTL", [...be32(i), ...be32(1), ...be32(1), ...be32(0), ...be32(0), 0, 1, 0, 10, 0, 0]);
+    add({
+      name: "png-animation-budget",
+      kind: "png",
+      expect: "file.animationTooLarge",
+      note: "An APNG with 6 frames on an 8000 x 5000 canvas: 240 MP.",
+      input: png(
+        ihdr(8000, 5000),
+        chunk("acTL", [...be32(6), ...be32(0)]),
+        fctl(0),
+        idat(4, 3),
+        ...[1, 2, 3, 4, 5].map(fctl),
+        chunk("IEND"),
+      ),
+    });
+    add({
+      name: "webp-animation-budget",
+      kind: "webp",
+      expect: "file.animationTooLarge",
+      note: "An animated WebP with 6 frames on a 10000 x 4000 canvas: 240 MP.",
+      input: riff(vp8x(0x02, 10000, 4000), riffChunk("ANIM", [0, 0, 0, 0, 0, 0]), ...[0, 1, 2, 3, 4, 5].map(() => anmf(8, 8))),
     });
   }
 

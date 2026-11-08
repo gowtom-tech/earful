@@ -41,8 +41,10 @@ Only what your notifiers send, and only after the report is stored:
 - **No location in pictures or videos.** Phone photos carry EXIF with the GPS position, the camera
   and sometimes the owner's name; phone videos carry their location. Earful strips all of it before a
   file is stored or reaches a notifier (only a JPEG's orientation is kept), and cuts off anything
-  hidden after a file's end. Videos whose GPS sits in a timed-metadata track (GoPro, some phones)
-  are refused, since that track cannot be removed without rewriting the video. The time a video was recorded stays in its headers. Details, and the one
+  hidden after a file's end. Videos whose GPS sits in a timed-metadata track (GoPro, iPhone,
+  some Android phones) have those samples zeroed, and are refused when that cannot be done safely.
+  Without a re-encoder, data hidden inside what a picture or video legitimately carries (colour
+  profiles, extra image data, video samples) is not removed; see attachment security. The time a video was recorded stays in its headers. Details, and the one
   setting that turns this off (`dangerouslyKeepOriginalFiles`), are in
   [attachment security](attachment-security.md).
 - **No mention injection.** Visitor text goes only into the Discord embed and Slack text is escaped.

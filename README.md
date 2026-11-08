@@ -48,7 +48,8 @@ Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
 
 Attachments are made safe before anyone sees them: every file is cut to its format's end
 (polyglots), stripped of EXIF, GPS and other metadata, and refused if damaged or if it declares more
-pixels than the limits (decompression bombs). Re-encoding (`@earful/sharp`, `Earful.SkiaSharp`) and
+pixels than the limits (decompression bombs); GPS tracks in videos are zeroed. Payloads hidden inside data a
+picture or video legitimately carries survive structural sanitizing; a re-encoder removes them from pictures. Re-encoding (`@earful/sharp`, `Earful.SkiaSharp`) and
 virus scanning (`@earful/clamav`, `Earful.ClamAV`) plug in on top. See
 [docs/attachment-security.md](docs/attachment-security.md).
 

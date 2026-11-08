@@ -35,7 +35,8 @@ export type Mutation =
   | { op: "swap"; a: number; b: number }
   | { op: "drop"; segment: number }
   | { op: "insert"; at: number; bytes: number[] }
-  | { op: "nest"; segment: number; depth: number };
+  | { op: "nest"; segment: number; depth: number }
+  | { op: "metadataTrack"; sizes: number[]; chunk: number; handler: string };
 
 /** One mutation. Positions are taken modulo the input's length, so they shrink towards the start. */
 export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
@@ -58,6 +59,12 @@ export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
     bytes: fc.array(fc.integer({ min: 0, max: 255 }), { minLength: 1, maxLength: 12 }),
   }),
   fc.record({
+    op: fc.constant("metadataTrack" as const),
+    sizes: fc.array(fc.integer({ min: 0, max: 40 }), { minLength: 1, maxLength: 4 }),
+    chunk: fc.oneof(fc.nat({ max: 4096 }), fc.constantFrom(...EDGE_VALUES)),
+    handler: fc.constantFrom("meta", "camm"),
+  }),
+  fc.record({
     op: fc.constant("nest" as const),
     segment: fc.nat(),
     depth: fc.oneof(fc.integer({ min: 1, max: 24 }), fc.constantFrom(100, 1000, 20_000, 100_000)),
@@ -65,6 +72,54 @@ export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
 );
 
 // Containers every walker descends into (udta and meta are neutralised, not walked).
+/**
+ * Appends inside moov a timed-metadata track whose one chunk sits at `chunk` (taken modulo the file
+ * length plus 16 when not an edge value) with the given sample sizes: anywhere, so zeroing must check
+ * mdat bounds and media overlap.
+ */
+function withMetadataTrack(b: Uint8Array, sizes: number[], chunk: number, handler: string): Uint8Array {
+  const u32 = (v: number) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+  const box = (type: string, ...parts: number[][]) => {
+    const body = parts.flat();
+    return [...u32(body.length + 8), ...[...type].map((c) => c.charCodeAt(0)), ...body];
+  };
+  const at = (EDGE_VALUES as readonly number[]).includes(chunk) ? chunk : chunk % (b.length + 16);
+  const trak = box(
+    "trak",
+    box(
+      "mdia",
+      box(
+        "hdlr",
+        new Array(8).fill(0),
+        [...handler].map((c) => c.charCodeAt(0)),
+        new Array(13).fill(0),
+      ),
+      box(
+        "minf",
+        box(
+          "stbl",
+          box("stsd", [0, 0, 0, 0], u32(1), box("gpmd", new Array(6).fill(0), [0, 1])),
+          box("stsc", [0, 0, 0, 0], u32(1), u32(1), u32(sizes.length), u32(1)),
+          box("stsz", [0, 0, 0, 0], u32(0), u32(sizes.length), sizes.flatMap(u32)),
+          box("stco", [0, 0, 0, 0], u32(1), u32(at)),
+        ),
+      ),
+    ),
+  );
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let p = 0; p + 8 <= b.length; ) {
+    const size = view.getUint32(p);
+    if (size < 8) break;
+    if (String.fromCharCode(...b.subarray(p + 4, p + 8)) === "moov" && p + size <= b.length) {
+      const out = cat(b.subarray(0, p + size), Uint8Array.from(trak), b.subarray(p + size));
+      new DataView(out.buffer).setUint32(p, size + trak.length);
+      return out;
+    }
+    p += size;
+  }
+  return b;
+}
+
 const MP4_CHAIN = ["trak", "mdia", "minf", "stbl", "edts", "dinf", "mvex", "traf"];
 
 /**
@@ -250,6 +305,9 @@ export function mutate(kind: Kind, seed: Uint8Array, mutations: readonly Mutatio
         b = cat(b.subarray(0, p), Uint8Array.from(m.bytes), b.subarray(p));
         break;
       }
+      case "metadataTrack":
+        if (kind === "mp4") b = withMetadataTrack(b, m.sizes, m.chunk, m.handler);
+        break;
       case "nest": {
         const list = pieces();
         b = nest(kind, b, list[m.segment % list.length] as readonly [number, number], m.depth);
@@ -269,7 +327,14 @@ export const fuzzBudget = {
 };
 
 /** Errors the sanitizer may answer with; anything else (a throw included) is a bug. */
-export const DOCUMENTED_ERRORS = new Set(["file.malformed", "file.metadataTrack", "file.dimensionsTooLarge", "file.tooManyFrames"]);
+export const DOCUMENTED_ERRORS = new Set([
+  "file.malformed",
+  "file.noVideo",
+  "file.metadataTrack",
+  "file.dimensionsTooLarge",
+  "file.tooManyFrames",
+  "file.animationTooLarge",
+]);
 /** The most a sanitized file may grow: the 36-byte orientation EXIF, a WebP pad byte. */
 export const GROWTH_BOUND = 64;
 /** Far above any honest parse of these inputs (they are under 100 KB); a hang or a blow-up crosses it. */
