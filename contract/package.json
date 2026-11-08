@@ -9,6 +9,8 @@
     "@earful/core": "workspace:*"
   },
   "devDependencies": {
-    "@earful/test-support": "workspace:*"
+    "@earful/test-support": "workspace:*",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
   }
 }

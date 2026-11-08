@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.status_changed.v1.schema.json",
+  "title": "dev.earful.report.status_changed.v1",
+  "description": "A CloudEvents 1.0 event (structured JSON mode) sent once per publisher when a report's triage status changes. Experimental.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["specversion", "id", "source", "type", "subject", "time", "datacontenttype", "dataschema", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:dev\\.earful\\.report\\.status_changed\\.v1:[1-9][0-9]*$" },
+    "source": { "type": "string", "format": "uri-reference", "minLength": 1 },
+    "type": { "const": "dev.earful.report.status_changed.v1" },
+    "subject": { "type": "string", "description": "The report id." },
+    "time": { "type": "string", "format": "date-time" },
+    "datacontenttype": { "const": "application/json" },
+    "dataschema": { "const": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.status_changed.v1.schema.json" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reportId", "shortRef", "previousStatus", "status", "resolution", "changedAt"],
+      "properties": {
+        "reportId": { "type": "string", "format": "uuid" },
+        "shortRef": { "type": "string", "pattern": "^[0-9a-f]{8}$" },
+        "previousStatus": { "enum": ["new", "addressed", "dismissed"] },
+        "status": { "enum": ["new", "addressed", "dismissed"] },
+        "resolution": { "type": ["string", "null"] },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

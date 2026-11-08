@@ -5,3 +5,4 @@
 *.gif binary
 *.webm binary
 *.mp4 binary
+contract/events/golden/*.json -text

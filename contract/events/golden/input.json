@@ -1,0 +1,27 @@
+{
+  "source": "https://shop.example",
+  "report": {
+    "id": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e",
+    "category": "bug",
+    "message": "The \"Pay\" button does nothing.\nTried twice — café ☕ 😀 <b>&amp;</b> 'quoted' back\\slash\ttab \u0007bell  sep \u007f",
+    "contactEmail": "person@example.com",
+    "page": "/checkout",
+    "reporterId": "user-42",
+    "userAgent": "Mozilla/5.0",
+    "files": [
+      { "key": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e/1.png", "contentType": "image/png", "size": 1234 },
+      { "key": "3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e/2.webm", "contentType": "video/webm", "size": 98765 }
+    ],
+    "status": "new",
+    "createdAt": "2026-11-07T10:00:00.123Z",
+    "resolvedAt": null,
+    "resolution": null
+  },
+  "statusChange": {
+    "previousStatus": "new",
+    "status": "addressed",
+    "resolution": "Fixed in 1.2.0",
+    "changedAt": "2026-11-08T09:30:00.000Z",
+    "sequence": 2
+  }
+}

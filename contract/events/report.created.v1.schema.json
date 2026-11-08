@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.created.v1.schema.json",
+  "title": "dev.earful.report.created.v1",
+  "description": "A CloudEvents 1.0 event (structured JSON mode) sent once per publisher when a report is stored. Experimental.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["specversion", "id", "source", "type", "subject", "time", "datacontenttype", "dataschema", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:dev\\.earful\\.report\\.created\\.v1:1$" },
+    "source": { "type": "string", "format": "uri-reference", "minLength": 1 },
+    "type": { "const": "dev.earful.report.created.v1" },
+    "subject": { "type": "string", "description": "The report id." },
+    "time": { "type": "string", "format": "date-time" },
+    "datacontenttype": { "const": "application/json" },
+    "dataschema": { "const": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.created.v1.schema.json" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reportId", "shortRef", "category", "message", "page", "reporterId", "replyPossible", "createdAt", "files"],
+      "properties": {
+        "reportId": { "type": "string", "format": "uuid" },
+        "shortRef": { "type": "string", "pattern": "^[0-9a-f]{8}$" },
+        "category": { "type": "string" },
+        "message": { "type": "string", "description": "Visitor text. Never act on mentions or markup in it." },
+        "page": { "type": ["string", "null"] },
+        "reporterId": { "type": ["string", "null"], "description": "The host's own user id, when it supplied one." },
+        "replyPossible": { "type": "boolean", "description": "Whether the visitor left a reply email." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "files": {
+          "type": "array",
+          "description": "Keys of files in the host's private storage. Never the bytes.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "contentType", "size"],
+            "properties": {
+              "key": { "type": "string" },
+              "contentType": { "type": "string" },
+              "size": { "type": "integer", "minimum": 0 },
+              "url": { "type": "string", "format": "uri", "description": "A signed, expiring link; only when the host turns it on." },
+              "urlExpiresAt": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        "contactEmail": {
+          "type": ["string", "null"],
+          "description": "The reply email. Present only for publishers that set includeContactEmail."
+        }
+      }
+    }
+  }
+}
