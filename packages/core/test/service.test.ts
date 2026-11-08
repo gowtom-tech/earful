@@ -115,6 +115,45 @@ describe("FeedbackService", () => {
     expect(notifier.notifications).toHaveLength(0);
   });
 
+  it("removes the files it wrote when the file store fails partway, keeping the report", async () => {
+    const files = new MemoryFileStore();
+    const save = files.save.bind(files);
+    // Writes the first file, then fails: a half-stored set must not stay behind.
+    files.save = async (reportId, accepted) => {
+      await save(reportId, accepted.slice(0, 1));
+      throw new Error("disk full");
+    };
+    const { store, service } = setup({ files });
+    const result = await service.submit({ message: "x", files: [sampleFile("png"), sampleFile("gif")] });
+    expect(result).toEqual({ ok: true, id: ID });
+    expect([...files.files.keys()]).toEqual([]);
+    expect(store.reports.get(ID)?.files).toEqual([]);
+  });
+
+  it("removes the stored files when the report itself cannot be stored", async () => {
+    const files = new MemoryFileStore();
+    const store = new MemoryFeedbackStore();
+    store.save = async () => {
+      throw new Error("db down");
+    };
+    const { service } = setup({ files, store });
+    await expect(service.submit({ message: "x", files: [sampleFile("png"), sampleFile("webm")] })).rejects.toThrow("db down");
+    expect([...files.files.keys()]).toEqual([]);
+  });
+
+  it("still reports the original failure when cleaning up the files fails too", async () => {
+    const files = new MemoryFileStore();
+    files.delete = async () => {
+      throw new Error("cleanup failed");
+    };
+    const store = new MemoryFeedbackStore();
+    store.save = async () => {
+      throw new Error("db down");
+    };
+    const { service } = setup({ files, store });
+    await expect(service.submit({ message: "x", files: [sampleFile("png")] })).rejects.toThrow("db down");
+  });
+
   it("stores before it notifies", async () => {
     const order: string[] = [];
     const store: FeedbackStore = { save: async () => void order.push("store") };

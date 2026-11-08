@@ -140,5 +140,12 @@ export function fileStoreConformance(name: string, make: () => Promise<FileStore
       await store.delete([`${id}/1.png`]);
       expect(await store.read(`${id}/1.png`)).toBeNull();
     });
+
+    it("deletes keys that were never stored without an error", async () => {
+      // The service cleans up after a failed save by the keys the contract fixes, stored or not.
+      const store = await make();
+      if (!store.delete) return;
+      await expect(store.delete([`${uuid()}/1.png`, `${uuid()}/2.webm`])).resolves.toBeUndefined();
+    });
   });
 }

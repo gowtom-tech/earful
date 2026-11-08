@@ -89,6 +89,20 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
     }
   };
 
+  /**
+   * Deletes whatever a report's files may have left in the store. The keys are fixed by the contract
+   * (`{reportId}/{n}.{extension}`), so they are known even when `save` failed partway. Best effort:
+   * a failure here is logged and never replaces the error that caused it.
+   */
+  const removeFiles = async (reportId: string, files: readonly AcceptedFile[]) => {
+    if (!options.files?.delete || files.length === 0) return;
+    try {
+      await options.files.delete(files.map((f, i) => `${reportId}/${i + 1}.${f.extension}`));
+    } catch (error) {
+      logger.warn("feedback files could not be cleaned up", { reportId, error: String(error) });
+    }
+  };
+
   return {
     async submit(raw, context = {}) {
       const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages });
@@ -106,6 +120,8 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
           // The report matters more than its pictures: keep it, and say in the ping what was lost.
           filesLost = true;
           logger.warn("feedback files could not be stored; keeping the report without them", { reportId: id, error: String(error) });
+          // A store that failed partway may have kept some: none may outlive the report's record of them.
+          await removeFiles(id, valid.files);
         }
       }
 
@@ -124,8 +140,13 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
         resolution: null,
       };
 
-      // Stored first: if this throws, nobody is told about a report that was not kept.
-      await options.store.save(report);
+      // Stored first: if this throws, nobody is told about a report that was not kept, and its files go.
+      try {
+        await options.store.save(report);
+      } catch (error) {
+        if (stored.length > 0) await removeFiles(id, valid.files);
+        throw error;
+      }
 
       if (notifiers.length > 0) {
         const notification: FeedbackNotification = {

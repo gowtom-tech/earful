@@ -103,9 +103,10 @@ The order is part of the contract, because it is what makes the system trustwort
 
 1. Every field and file is validated. Nothing is kept unless all of it is valid.
 2. The files are stored. **If storing them fails, the report is still accepted**: it is stored
-   without them, and the notification carries the files and says they could not be stored.
-3. The report is stored. If this fails the server answers `500` and no notification is sent:
-   nobody is told about a report that was not kept.
+   without them, and the notification carries the files and says they could not be stored. Any of
+   its files the store did keep are deleted (by their fixed keys), so none outlive the record.
+3. The report is stored. If this fails the server answers `500`, its stored files are deleted, and
+   no notification is sent: nobody is told about a report that was not kept.
 4. Notifications are dispatched **after** the report is stored, off the request where the platform
    allows it. A failing, slow or missing notifier never changes the response.
 
