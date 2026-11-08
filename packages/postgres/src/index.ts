@@ -57,6 +57,13 @@ const STATUSES: readonly FeedbackStatus[] = ["new", "addressed", "dismissed"];
 export interface PostgresFeedbackStoreOptions {
   /** Default "feedback_reports". Same schema as the .NET Earful.PostgreSql store. */
   table?: string;
+  /**
+   * The `PostgresFileStore` table in the same database, if files live there. `anonymizeReporter`
+   * then deletes the reporter's files in the same statement that anonymises the reports, so a
+   * failure changes nothing and a retry starts clean. Without it, the caller deletes the returned
+   * keys itself (other file stores).
+   */
+  filesTable?: string;
 }
 
 /**
@@ -66,10 +73,12 @@ export interface PostgresFeedbackStoreOptions {
 export class PostgresFeedbackStore implements TriageStore {
   readonly #db: Queryable;
   readonly #table: string;
+  readonly #filesTable: string | null;
 
   constructor(db: Queryable, options: PostgresFeedbackStoreOptions = {}) {
     this.#db = db;
     this.#table = identifier(options.table ?? "feedback_reports");
+    this.#filesTable = options.filesTable ? identifier(options.filesTable) : null;
   }
 
   /** The DDL, for migration tools. Idempotent. */
@@ -144,9 +153,11 @@ CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
-    // The CTE reads the file lists before the update clears them.
+    // The CTE reads the file lists before the update clears them. One statement is one transaction:
+    // with filesTable, the files go in it too, or nothing changes.
+    const deleteFiles = this.#filesTable ? `, gone AS (DELETE FROM ${this.#filesTable} WHERE report_id IN (SELECT id FROM old))` : "";
     const { rows } = await this.#db.query(
-      `WITH old AS (SELECT id, files FROM ${this.#table} WHERE reporter_id = $1 FOR UPDATE)
+      `WITH old AS (SELECT id, files FROM ${this.#table} WHERE reporter_id = $1 FOR UPDATE)${deleteFiles}
        UPDATE ${this.#table} AS t SET reporter_id = NULL, contact_email = NULL, user_agent = NULL, files = '[]'::jsonb
        FROM old WHERE t.id = old.id
        RETURNING old.files AS files`,

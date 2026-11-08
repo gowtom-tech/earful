@@ -49,6 +49,9 @@ Earful keeps reports until you delete them. Recommended:
 - On account deletion, call `anonymizeReporter(userId)` on the store, then `files.delete(fileKeys)`
   with the keys it returns. Reports are kept (they are about your product), stripped of the reporter
   id, reply email, user agent and files.
+  With both stores in PostgreSQL, give `PostgresFeedbackStore` the `filesTable` option instead: the
+  files are deleted in the same statement as the anonymisation, so a failure leaves nothing half
+  done and a retry starts clean.
 - Reports from visitors who were not signed in carry no reporter id; if one asks for deletion, find
   their report by its short ref or by the reply email in your database.
 
