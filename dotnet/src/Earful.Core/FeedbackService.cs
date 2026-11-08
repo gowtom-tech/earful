@@ -143,6 +143,9 @@ public sealed class FeedbackService
                 // The report matters more than its pictures: keep it, and say in the ping what was lost.
                 filesLost = true;
                 _logger.LogWarning(ex, "Feedback files could not be stored; keeping report {ReportId} without them", id);
+
+                // A store that failed partway may have kept some: none may outlive the report's record of them.
+                await RemoveFilesAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -160,8 +163,17 @@ public sealed class FeedbackService
             CreatedAt = _time.GetUtcNow(),
         };
 
-        // Stored first: if this throws, nobody is told about a report that was not kept.
-        await _store.SaveAsync(report, cancellationToken).ConfigureAwait(false);
+        // Stored first: if this throws, nobody is told about a report that was not kept, and its files go.
+        try
+        {
+            await _store.SaveAsync(report, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (stored.Count > 0)
+                await RemoveFilesAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
 
         if (_notifiers.Count > 0)
         {
@@ -193,6 +205,29 @@ public sealed class FeedbackService
         }
 
         return new SubmitResult.Accepted(id);
+    }
+
+    /// <summary>
+    /// Deletes whatever a report's files may have left in the store. The keys are fixed by the contract
+    /// (<c>{reportId}/{n}.{extension}</c>), so they are known even when saving failed partway. Best
+    /// effort: a failure here is logged and never replaces the error that caused it.
+    /// </summary>
+    private async Task RemoveFilesAsync(Guid reportId, IReadOnlyList<AcceptedFile> files, CancellationToken cancellationToken)
+    {
+        if (_files is null || files.Count == 0)
+            return;
+        try
+        {
+            await _files.DeleteAsync([.. files.Select((f, i) => $"{reportId:D}/{i + 1}.{f.Extension}")], cancellationToken).ConfigureAwait(false);
+        }
+        catch (NotSupportedException)
+        {
+            // This store cannot delete (IFileStore's default): nothing to clean up with.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Feedback files could not be cleaned up ({ReportId})", reportId);
+        }
     }
 
     private async Task DeliverAsync(FeedbackNotification notification, CancellationToken cancellationToken)
