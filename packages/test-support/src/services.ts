@@ -16,6 +16,8 @@ export const services = {
   rabbitmqManagementUrl: process.env.EARFUL_RABBITMQ_MANAGEMENT_URL ?? "http://earful:earful@127.0.0.1:15782",
   /** ActiveMQ Artemis over AMQP 1.0. */
   artemisUrl: process.env.EARFUL_ARTEMIS_URL ?? "amqp://earful:earful@127.0.0.1:56792",
+  /** LocalStack, for SQS and SNS (any key works; region us-east-1). */
+  localstackEndpoint: process.env.EARFUL_LOCALSTACK_ENDPOINT ?? "http://127.0.0.1:4866",
   /** The Azure Service Bus emulator (docker-compose.test.yml has its queues). */
   serviceBusConnectionString:
     process.env.EARFUL_SERVICEBUS_CONNECTION_STRING ??

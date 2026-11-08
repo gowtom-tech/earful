@@ -1,0 +1,50 @@
+{
+  "name": "@earful/aws",
+  "version": "0.1.0",
+  "description": "AWS event publishers for earful: report events to SQS (standard or FIFO) or SNS, on the official AWS SDK. Experimental.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./sqs": {
+      "source": "./src/sqs.ts",
+      "types": "./dist/sqs.d.ts",
+      "default": "./dist/sqs.js"
+    },
+    "./sns": {
+      "source": "./src/sns.ts",
+      "types": "./dist/sns.d.ts",
+      "default": "./dist/sns.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-sns": ">=3",
+    "@aws-sdk/client-sqs": ">=3",
+    "@earful/core": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-sns": {
+      "optional": true
+    },
+    "@aws-sdk/client-sqs": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-sns": "3.1164.0",
+    "@aws-sdk/client-sqs": "3.1164.0",
+    "@earful/core": "workspace:*",
+    "@earful/test-support": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

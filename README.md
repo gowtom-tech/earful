@@ -26,7 +26,7 @@ No third-party service sees your users' reports unless you choose to notify one.
 | Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
 | File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
 | Notifiers | Discord, Slack, email (bring your own sender) |
-| Events (experimental) | Durable report events for task queues and agents: a transactional outbox, at-least-once relay, signed webhooks, AMQP 1.0 ([docs/events.md](docs/events.md)) |
+| Events (experimental) | Durable report events for task queues and agents: a transactional outbox, at-least-once relay, signed webhooks, AMQP 1.0, SQS and SNS ([docs/events.md](docs/events.md)) |
 
 ## What it guarantees
 
@@ -197,6 +197,7 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
 | [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
 | [`@earful/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
+| [`@earful/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
 | [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
 | [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV`, `.Webhook` |
 

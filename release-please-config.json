@@ -33,6 +33,7 @@
     "packages/clamav": { "release-type": "node", "component": "clamav" },
     "packages/webhook": { "release-type": "node", "component": "webhook" },
     "packages/amqp": { "release-type": "node", "component": "amqp" },
+    "packages/aws": { "release-type": "node", "component": "aws" },
     "dotnet": { "release-type": "simple", "component": "dotnet", "extra-files": [{ "type": "xml", "path": "Directory.Build.props", "xpath": "//Project/PropertyGroup/Version" }] }
   }
 }

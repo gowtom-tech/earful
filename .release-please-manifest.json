@@ -13,5 +13,6 @@
   "packages/clamav": "0.1.0",
   "packages/webhook": "0.1.0",
   "packages/amqp": "0.1.0",
+  "packages/aws": "0.1.0",
   "dotnet": "0.1.0"
 }

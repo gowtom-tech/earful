@@ -45,3 +45,8 @@ services:
     volumes: ["./docker/servicebus/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro"]
     ports: ["56802:5672"]
     depends_on: [sqledge]
+  # SQS and SNS for the AWS event publishers. 4.9 runs without a LocalStack account.
+  localstack:
+    image: localstack/localstack:4.9.2
+    environment: { SERVICES: "sqs,sns" }
+    ports: ["4866:4566"]
