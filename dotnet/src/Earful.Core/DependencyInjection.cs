@@ -19,6 +19,10 @@ public sealed class EarfulOptions : FeedbackServiceOptions
 
     /// <summary>Whether the built-in rate limiter runs. Default true.</summary>
     public bool RateLimitEnabled { get; set; } = true;
+
+    /// <summary>Report events and their relay (used once a publisher is added with <c>AddEventPublisher</c>).</summary>
+    [Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
+    public EventOptions Events { get; } = new();
 }
 
 /// <summary>Chains adapter registrations: <c>services.AddEarful().AddMongoFeedbackStore(...)</c>.</summary>
@@ -26,15 +30,51 @@ public sealed class EarfulOptions : FeedbackServiceOptions
 public sealed record EarfulBuilder(IServiceCollection Services)
 {
     /// <summary>Uses this report store.</summary>
+    /// <remarks>
+    /// When event publishers are added, <see cref="IFeedbackStore"/> and <see cref="ITriageStore"/>
+    /// resolve to a wrapper that writes each report's events in the same write, so triage tools that
+    /// take <see cref="ITriageStore"/> from the container send status-change events too.
+    /// </remarks>
     public EarfulBuilder AddStore<TStore>(Func<IServiceProvider, TStore> factory)
         where TStore : class, IFeedbackStore
     {
         Services.AddSingleton(factory);
-        Services.AddSingleton<IFeedbackStore>(sp => sp.GetRequiredService<TStore>());
+        Services.RemoveAll<EarfulStore>();
+        Services.AddSingleton(sp => new EarfulStore(Wrap(sp, sp.GetRequiredService<TStore>())));
+        Services.AddSingleton<IFeedbackStore>(sp => sp.GetRequiredService<EarfulStore>().Store);
         if (typeof(ITriageStore).IsAssignableFrom(typeof(TStore)))
-            Services.AddSingleton(sp => (ITriageStore)sp.GetRequiredService<TStore>());
+            Services.AddSingleton(sp => (ITriageStore)sp.GetRequiredService<EarfulStore>().Store);
         return this;
     }
+
+#pragma warning disable EARFUL001 // because: with no publishers this returns the store unchanged, so hosts that never opt in are unaffected
+    private static IFeedbackStore Wrap(IServiceProvider sp, IFeedbackStore store) =>
+        EventingStore.Wrap(store, [.. sp.GetServices<IEventPublisher>()], sp.GetRequiredService<EarfulOptions>().Events, sp.GetRequiredService<TimeProvider>());
+#pragma warning restore EARFUL001
+
+    /// <summary>
+    /// Adds an event publisher (a webhook, a queue), and the background relay that sends events to
+    /// it. Needs a store with an outbox and <c>EarfulOptions.Events.Source</c>; the host fails to
+    /// start without them. Each publisher is independent and gets every event at least once.
+    /// </summary>
+    [Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
+    public EarfulBuilder AddEventPublisher<TPublisher>(Func<IServiceProvider, TPublisher> factory)
+        where TPublisher : class, IEventPublisher
+    {
+        // Registered as IEventPublisher only, so two publishers of the same class stay two.
+        Services.AddSingleton<IEventPublisher>(factory);
+        Services.TryAddSingleton(sp => new EventRelay(
+            sp.GetService<IFeedbackStore>() ?? throw new InvalidOperationException(
+                "Earful event publishers need a report store with an outbox: call AddMongoFeedbackStore, AddPostgresFeedbackStore or AddStore."),
+            sp.GetServices<IEventPublisher>(),
+            sp.GetRequiredService<EarfulOptions>().Events,
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<ILogger<EventRelay>>()));
+        // Registered once however many publishers there are (AddHostedService de-duplicates by type).
+        Services.AddHostedService(sp => new EventRelayService(sp.GetRequiredService<EventRelay>(), sp.GetRequiredService<EarfulOptions>().Events, sp.GetRequiredService<TimeProvider>()));
+        return this;
+    }
+
 
     /// <summary>Uses this file store.</summary>
     public EarfulBuilder AddFileStore<TFiles>(Func<IServiceProvider, TFiles> factory)
@@ -91,6 +131,9 @@ public sealed record EarfulBuilder(IServiceCollection Services)
         return this;
     }
 }
+
+/// <summary>The report store the container hands out (wrapped for events when there are publishers).</summary>
+internal sealed record EarfulStore(IFeedbackStore Store);
 
 /// <summary>Registers Earful.</summary>
 public static class EarfulServiceCollectionExtensions

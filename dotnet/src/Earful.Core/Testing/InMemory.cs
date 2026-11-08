@@ -1,12 +1,179 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Earful.Testing;
 
-/// <summary>Reports in memory. For tests and local development: everything is lost on restart.</summary>
-public sealed class MemoryFeedbackStore : ITriageStore
+/// <summary>A delivery in the memory outbox.</summary>
+[Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
+public sealed record MemoryDelivery
 {
+    /// <summary>What was written.</summary>
+    public required OutboxEntry Entry { get; init; }
+
+    /// <summary>"pending", "delivered" or "dead".</summary>
+    public string State { get; set; } = "pending";
+
+    /// <summary>Attempts so far.</summary>
+    public int Attempts { get; set; }
+
+    /// <summary>When it is next due.</summary>
+    public DateTimeOffset NextAttemptAt { get; set; }
+
+    /// <summary>Leased until.</summary>
+    public DateTimeOffset LockedUntil { get; set; } = DateTimeOffset.UnixEpoch;
+
+    /// <summary>The last failure.</summary>
+    public string? LastError { get; set; }
+
+    /// <summary>The serialised event (anonymisation rewrites it).</summary>
+    public required string Payload { get; set; }
+
+    /// <summary>Write order, to break ties between deliveries written at the same instant.</summary>
+    public long Sequence { get; init; }
+}
+
+#pragma warning disable EARFUL001 // because: the memory store implements the experimental outbox so hosts can test events; its stable members are unchanged
+/// <summary>Reports, and their event outbox, in memory. For tests and local development: everything is lost on restart.</summary>
+public sealed class MemoryFeedbackStore : IOutboxStore
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<Guid, int> _statusChanges = [];
+    private long _written;
+
     /// <summary>Every report, by id.</summary>
     public ConcurrentDictionary<Guid, FeedbackReport> Reports { get; } = new();
+
+    /// <summary>Every delivery, by (event id, publisher).</summary>
+    [Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
+    public ConcurrentDictionary<(string EventId, string Publisher), MemoryDelivery> Outbox { get; } = new();
+
+    /// <inheritdoc />
+    public Task SaveWithEventsAsync(FeedbackReport report, IReadOnlyList<OutboxEntry> entries, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(entries);
+        lock (_gate)
+        {
+            if (!Reports.TryAdd(report.Id, report))
+                throw new InvalidOperationException($"A report with id {report.Id} already exists.");
+            foreach (var entry in entries)
+                Add(entry);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> SetStatusWithEventsAsync(
+        Guid id, string status, string? resolution, Func<StatusChange, IReadOnlyList<OutboxEntry>> entries, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        lock (_gate)
+        {
+            if (!Reports.TryGetValue(id, out var report))
+                return Task.FromResult(false);
+            var sequence = _statusChanges.GetValueOrDefault(id) + 1;
+            var changedAt = DateTimeOffset.UtcNow;
+            var written = entries(new StatusChange(id, report.Status, status, resolution, changedAt, sequence));
+            Reports[id] = report with { Status = status, Resolution = resolution, ResolvedAt = status == FeedbackStatus.New ? null : changedAt };
+            if (written.Count > 0)
+            {
+                _statusChanges[id] = sequence;
+                foreach (var entry in written)
+                    Add(entry);
+            }
+        }
+
+        return Task.FromResult(true);
+    }
+
+    private void Add(OutboxEntry entry)
+    {
+        if (!Outbox.TryAdd((entry.EventId, entry.Publisher), new MemoryDelivery { Entry = entry, Payload = entry.Payload, NextAttemptAt = entry.CreatedAt, Sequence = ++_written }))
+            throw new InvalidOperationException($"Delivery {entry.EventId} for {entry.Publisher} already exists.");
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var due = Outbox.Values
+                .Where(d => d.Entry.Publisher == publisher && d.State == "pending" && d.NextAttemptAt <= now && d.LockedUntil <= now)
+                .OrderBy(d => d.Entry.CreatedAt)
+                .ThenBy(d => d.Sequence)
+                .Take(limit)
+                .ToList();
+            foreach (var d in due)
+            {
+                d.Attempts++;
+                d.LockedUntil = now + lease;
+            }
+
+            return Task.FromResult<IReadOnlyList<ClaimedDelivery>>([.. due.Select(d => new ClaimedDelivery(d.Entry with { Payload = d.Payload }, d.Attempts))]);
+        }
+    }
+
+    private void Update(string eventId, string publisher, Action<MemoryDelivery> change, bool onlyPending)
+    {
+        lock (_gate)
+        {
+            if (Outbox.TryGetValue((eventId, publisher), out var d) && (!onlyPending || d.State == "pending"))
+                change(d);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        Update(eventId, publisher, d => (d.State, d.LockedUntil, d.LastError) = ("delivered", DateTimeOffset.UnixEpoch, null), onlyPending: false);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default)
+    {
+        Update(eventId, publisher, d => (d.NextAttemptAt, d.LockedUntil, d.LastError) = (nextAttemptAt, DateTimeOffset.UnixEpoch, lastError), onlyPending: true);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        Update(eventId, publisher, d => (d.State, d.LockedUntil, d.LastError) = ("dead", DateTimeOffset.UnixEpoch, lastError), onlyPending: true);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        lock (_gate)
+        {
+            var count = 0;
+            foreach (var d in Outbox.Values.Where(d => d.State == "dead"
+                && (filter.Publisher is null || d.Entry.Publisher == filter.Publisher)
+                && (filter.EventId is null || d.Entry.EventId == filter.EventId)))
+            {
+                (d.State, d.Attempts, d.NextAttemptAt, d.LockedUntil) = ("pending", 0, now, DateTimeOffset.UnixEpoch);
+                count++;
+            }
+
+            return Task.FromResult(count);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var mine = Outbox.Values.Where(d => d.Entry.Publisher == publisher).ToList();
+            var pending = mine.Where(d => d.State == "pending").ToList();
+            return Task.FromResult(new OutboxStats(
+                pending.Count, mine.Count(d => d.State == "dead"), pending.Count == 0 ? null : pending.Min(d => d.Entry.CreatedAt)));
+        }
+    }
 
     /// <inheritdoc />
     public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
@@ -31,18 +198,8 @@ public sealed class MemoryFeedbackStore : ITriageStore
     }
 
     /// <inheritdoc />
-    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default)
-    {
-        if (!Reports.TryGetValue(id, out var report))
-            return Task.FromResult(false);
-        Reports[id] = report with
-        {
-            Status = status,
-            Resolution = resolution,
-            ResolvedAt = status == FeedbackStatus.New ? null : DateTimeOffset.UtcNow,
-        };
-        return Task.FromResult(true);
-    }
+    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
+        SetStatusWithEventsAsync(id, status, resolution, _ => [], cancellationToken);
 
     /// <inheritdoc />
     public Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default)
@@ -54,11 +211,17 @@ public sealed class MemoryFeedbackStore : ITriageStore
             count++;
             keys.AddRange(report.Files.Select(f => f.Key));
             Reports[report.Id] = report with { ReporterId = null, ContactEmail = null, UserAgent = null, Files = [] };
+            lock (_gate)
+            {
+                foreach (var d in Outbox.Values.Where(d => d.Entry.ReportId == report.Id))
+                    d.Payload = ReportEvents.Anonymize(d.Payload);
+            }
         }
 
         return Task.FromResult(new AnonymizeResult(count, keys));
     }
 }
+#pragma warning restore EARFUL001
 
 /// <summary>Files in memory, under the same names as the real stores.</summary>
 public sealed class MemoryFileStore : IFileStore
@@ -108,6 +271,34 @@ public sealed class RecordingNotifier : INotifier
     public Task NotifyAsync(FeedbackNotification notification, CancellationToken cancellationToken = default)
     {
         Notifications.Enqueue(notification);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Remembers every event it is given; set <see cref="Down"/> to make it fail like an unreachable target.</summary>
+/// <param name="name">The publisher's name.</param>
+/// <param name="includeContactEmail">Whether its events carry the reply email.</param>
+[Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
+public sealed class RecordingPublisher(string name = "recording", bool includeContactEmail = false) : IEventPublisher
+{
+    /// <summary>What it accepted, in order.</summary>
+    public ConcurrentQueue<OutboxEvent> Events { get; } = new();
+
+    /// <summary>When true, every publish throws.</summary>
+    public bool Down { get; set; }
+
+    /// <inheritdoc />
+    public string Name => name;
+
+    /// <inheritdoc />
+    public bool IncludeContactEmail => includeContactEmail;
+
+    /// <inheritdoc />
+    public Task PublishAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken)
+    {
+        if (Down)
+            throw new InvalidOperationException($"{name} is down");
+        Events.Enqueue(outboxEvent);
         return Task.CompletedTask;
     }
 }

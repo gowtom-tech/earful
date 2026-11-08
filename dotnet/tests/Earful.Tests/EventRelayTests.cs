@@ -1,0 +1,313 @@
+using System.Diagnostics.Metrics;
+using Earful.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Earful.Tests;
+
+public class EventRelayTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static EventOptions Options(int maxAttempts = 10, TimeSpan? backoffBase = null) => new()
+    {
+        Source = "https://shop.example",
+        MaxAttempts = maxAttempts,
+        BackoffBase = backoffBase ?? TimeSpan.FromSeconds(10),
+    };
+
+    private static FeedbackReport NewReport() => new()
+    {
+        Id = Guid.NewGuid(),
+        Category = "bug",
+        Message = "It broke",
+        ContactEmail = "me@example.com",
+        CreatedAt = DateTimeOffset.UtcNow,
+    };
+
+    private static async Task<(MemoryFeedbackStore Raw, IOutboxStore Store, List<FeedbackReport> Reports)> Setup(
+        IReadOnlyList<IEventPublisher> publishers, TimeProvider time, int reports = 1)
+    {
+        var raw = new MemoryFeedbackStore();
+        var store = (IOutboxStore)EventingStore.Wrap(raw, publishers, Options(), time);
+        var saved = new List<FeedbackReport>();
+        for (var i = 0; i < reports; i++)
+        {
+            var r = NewReport();
+            await store.SaveAsync(r, Ct);
+            saved.Add(r);
+        }
+
+        return (raw, store, saved);
+    }
+
+    [Fact]
+    public void Backoff_doubles_caps_and_jitters_between_half_and_all()
+    {
+        var b = TimeSpan.FromSeconds(1);
+        var max = TimeSpan.FromMinutes(1);
+        Assert.Equal(TimeSpan.FromSeconds(1), EventRelay.BackoffDelay(1, b, max, 0.999999));
+        Assert.Equal(TimeSpan.FromMilliseconds(500), EventRelay.BackoffDelay(1, b, max, 0));
+        Assert.Equal(TimeSpan.FromSeconds(8), EventRelay.BackoffDelay(4, b, max, 0.999999));
+        Assert.Equal(max, EventRelay.BackoffDelay(30, b, max, 0.999999));
+        var defaults = new EventOptions();
+        var total = Enumerable.Range(1, 9).Sum(a => EventRelay.BackoffDelay(a, defaults.BackoffBase, defaults.BackoffMax, 0.999999).TotalHours);
+        Assert.InRange(total, 20, 30);
+    }
+
+    [Fact]
+    public void Fails_loudly_when_publishers_are_configured_and_the_store_has_no_outbox()
+    {
+        var plain = new PlainStore();
+        var error = Assert.Throws<InvalidOperationException>(() => EventingStore.Wrap(plain, [new RecordingPublisher()], Options()));
+        Assert.Contains("no outbox", error.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => new EventRelay(plain, [new RecordingPublisher()], Options()));
+        Assert.Same(plain, EventingStore.Wrap(plain, [], Options()));
+    }
+
+    [Fact]
+    public void Refuses_duplicate_names_a_missing_source_and_a_lease_shorter_than_the_timeout()
+    {
+        var store = new MemoryFeedbackStore();
+        Assert.Throws<InvalidOperationException>(() => EventingStore.Wrap(store, [new RecordingPublisher("x"), new RecordingPublisher("x")], Options()));
+        Assert.Throws<InvalidOperationException>(() => EventingStore.Wrap(store, [new RecordingPublisher()], new EventOptions()));
+        Assert.Throws<InvalidOperationException>(() => new EventRelay(store, [new RecordingPublisher()], new EventOptions { Source = "s", Lease = TimeSpan.FromSeconds(30) }));
+    }
+
+    [Fact]
+    public async Task Writes_one_created_event_per_publisher_with_the_email_only_on_opt_in()
+    {
+        var raw = new MemoryFeedbackStore();
+        var store = EventingStore.Wrap(raw, [new RecordingPublisher("hook"), new RecordingPublisher("desk", includeContactEmail: true)], Options());
+        var r = NewReport();
+        await store.SaveAsync(r, Ct);
+        var hook = raw.Outbox[(ReportEvents.EventId(r.Id, ReportEventTypes.Created, 1), "hook")];
+        var desk = raw.Outbox[(ReportEvents.EventId(r.Id, ReportEventTypes.Created, 1), "desk")];
+        Assert.Equal(ReportEvents.Created(r, "https://shop.example"), hook.Payload);
+        Assert.DoesNotContain("me@example.com", hook.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"contactEmail\":\"me@example.com\"", desk.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Writes_a_status_changed_event_when_the_status_changes_and_none_when_it_does_not()
+    {
+        var raw = new MemoryFeedbackStore();
+        var store = (ITriageStore)EventingStore.Wrap(raw, [new RecordingPublisher("hook")], Options());
+        var r = NewReport();
+        await store.SaveAsync(r, Ct);
+        Assert.True(await store.SetStatusAsync(r.Id, FeedbackStatus.Addressed, "fixed", Ct));
+        Assert.True(await store.SetStatusAsync(r.Id, FeedbackStatus.Addressed, "fixed again", Ct));
+        Assert.True(await store.SetStatusAsync(r.Id, FeedbackStatus.New, null, Ct));
+        var changes = raw.Outbox.Values.Where(d => d.Entry.Type == ReportEventTypes.StatusChanged).Select(d => d.Entry.EventId).Order(StringComparer.Ordinal);
+        Assert.Equal([ReportEvents.EventId(r.Id, ReportEventTypes.StatusChanged, 1), ReportEvents.EventId(r.Id, ReportEventTypes.StatusChanged, 2)], changes);
+        Assert.False(await store.SetStatusAsync(Guid.NewGuid(), FeedbackStatus.Addressed, null, Ct));
+    }
+
+    [Fact]
+    public async Task Publishes_the_stored_bytes_once_and_records_the_delivery()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hook = new RecordingPublisher("hook");
+        var (raw, store, reports) = await Setup([hook], time);
+        using var relay = new EventRelay(store, [hook], Options(), time);
+        Assert.Equal(new PublisherPass(1, 1, 0, 0), (await relay.RelayOnceAsync(Ct))["hook"]);
+        var sent = Assert.Single(hook.Events);
+        Assert.Equal(ReportEvents.EventId(reports[0].Id, ReportEventTypes.Created, 1), sent.Id);
+        Assert.Equal(raw.Outbox.Values.Single().Payload, sent.Json);
+        await relay.RelayOnceAsync(Ct);
+        Assert.Single(hook.Events);
+    }
+
+    [Fact]
+    public async Task Retries_after_the_backoff_not_before()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hook = new RecordingPublisher("hook") { Down = true };
+        var (_, store, _) = await Setup([hook], time);
+        using var relay = new EventRelay(store, [hook], Options(), time, random: () => 0.999999);
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Failed);
+        hook.Down = false;
+        time.Advance(TimeSpan.FromSeconds(9));
+        Assert.Equal(0, (await relay.RelayOnceAsync(Ct))["hook"].Claimed);
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Delivered);
+    }
+
+    [Fact]
+    public async Task Dead_letters_after_max_attempts_and_delivers_after_a_redrive()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hook = new RecordingPublisher("hook") { Down = true };
+        var (raw, store, _) = await Setup([hook], time);
+        using var relay = new EventRelay(store, [hook], Options(maxAttempts: 3, backoffBase: TimeSpan.FromSeconds(1)), time);
+        for (var i = 0; i < 5; i++)
+        {
+            await relay.RelayOnceAsync(Ct);
+            time.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        var delivery = raw.Outbox.Values.Single();
+        Assert.Equal(("dead", 3, "hook is down"), (delivery.State, delivery.Attempts, delivery.LastError));
+        Assert.Equal(new OutboxStats(0, 1, null), (await relay.GetStatsAsync(Ct))["hook"]);
+        hook.Down = false;
+        Assert.Equal(1, await store.RedriveAsync(new RedriveFilter("hook"), time.GetUtcNow(), Ct));
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Delivered);
+    }
+
+    [Fact]
+    public async Task Keeps_publishers_apart()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var good = new RecordingPublisher("good");
+        var bad = new RecordingPublisher("bad") { Down = true };
+        var (_, store, _) = await Setup([good, bad], time, reports: 3);
+        using var relay = new EventRelay(store, [good, bad], Options(), time);
+        var pass = await relay.RelayOnceAsync(Ct);
+        Assert.Equal(new PublisherPass(3, 3, 0, 0), pass["good"]);
+        Assert.Equal(new PublisherPass(3, 0, 3, 0), pass["bad"]);
+        bad.Down = false;
+        time.Advance(TimeSpan.FromDays(1));
+        await relay.RelayOnceAsync(Ct);
+        Assert.Equal(3, good.Events.Count);
+        Assert.Equal(3, bad.Events.Count);
+    }
+
+    [Fact]
+    public async Task Times_out_a_hanging_publish_and_retries_it()
+    {
+        var hanging = new HangingPublisher();
+        var (_, store, _) = await Setup([hanging], TimeProvider.System);
+        using var relay = new EventRelay(store, [hanging], new EventOptions { Source = "s", PublishTimeout = TimeSpan.FromMilliseconds(50) });
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hanging"].Failed);
+    }
+
+    [Fact]
+    public async Task Publishes_pending_and_oldest_age_gauges_per_publisher()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hook = new RecordingPublisher("gauged") { Down = true };
+        var (_, store, _) = await Setup([hook], time, reports: 2);
+        using var relay = new EventRelay(store, [hook], Options(), time);
+        var seen = new Dictionary<string, double>(StringComparer.Ordinal);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter.Name == EventRelay.MeterName)
+                l.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((i, v, tags, _) => Record(i, v, tags));
+        listener.SetMeasurementEventCallback<double>((i, v, tags, _) => Record(i, v, tags));
+        listener.Start();
+        await relay.RelayOnceAsync(Ct);
+        await relay.GetStatsAsync(Ct);
+        time.Advance(TimeSpan.FromMinutes(1));
+        listener.RecordObservableInstruments();
+        Assert.Equal(2, seen["earful.events.pending"]);
+        Assert.Equal(2, seen["earful.events.failed"]);
+        Assert.InRange(seen["earful.events.oldest_pending_age"], 59, 61);
+
+        void Record(Instrument i, double v, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            foreach (var t in tags)
+            {
+                if (t.Key == "publisher" && (string?)t.Value == "gauged")
+                    seen[i.Name] = i is Counter<long> ? seen.GetValueOrDefault(i.Name) + v : v;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Delivers_every_event_exactly_once_per_publisher_across_a_restart_while_the_target_was_down()
+    {
+        var hook = new RecordingPublisher("hook") { Down = true };
+        var desk = new RecordingPublisher("desk", includeContactEmail: true) { Down = true };
+        var raw = new MemoryFeedbackStore();
+        var options = new EventOptions
+        {
+            Source = "https://shop.example",
+            Interval = TimeSpan.FromMilliseconds(5),
+            BackoffBase = TimeSpan.FromMilliseconds(5),
+            BackoffMax = TimeSpan.FromMilliseconds(20),
+        };
+        var store = (ITriageStore)EventingStore.Wrap(raw, [hook, desk], options);
+
+        // 1. The publishers are down. 2. Reports arrive (and a status change).
+        using (var relay = new EventRelay(store, [hook, desk], options))
+        {
+            using var first = new EventRelayService(relay, options);
+            await first.StartAsync(Ct);
+            for (var i = 0; i < 5; i++)
+                await store.SaveAsync(NewReport(), Ct);
+            await store.SetStatusAsync(raw.Reports.Keys.First(), FeedbackStatus.Addressed, "done", Ct);
+            await Task.Delay(50, Ct);
+            Assert.Empty(hook.Events);
+
+            // 3. The relay stops (a deploy) ...
+            await first.StopAsync(Ct);
+        }
+
+        // ... and a new one starts. 4. The publishers come back.
+        using var relay2 = new EventRelay(store, [hook, desk], options);
+        using var second = new EventRelayService(relay2, options);
+        await second.StartAsync(Ct);
+        hook.Down = false;
+        desk.Down = false;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while ((hook.Events.Count < 6 || desk.Events.Count < 6) && DateTime.UtcNow < deadline)
+            await Task.Delay(10, Ct);
+        await Task.Delay(50, Ct);
+        await second.StopAsync(Ct);
+
+        // 5. Every event, exactly once per publisher, by id.
+        var expected = raw.Reports.Keys.Select(id => ReportEvents.EventId(id, ReportEventTypes.Created, 1))
+            .Append(ReportEvents.EventId(raw.Reports.Keys.First(), ReportEventTypes.StatusChanged, 1))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(expected, hook.Events.Select(e => e.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(expected, desk.Events.Select(e => e.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(new OutboxStats(0, 0, null), (await relay2.GetStatsAsync(Ct))["hook"]);
+    }
+
+    [Fact]
+    public async Task Registration_wraps_the_store_registers_one_relay_and_fails_startup_without_an_outbox()
+    {
+        var services = new ServiceCollection();
+        var raw = new MemoryFeedbackStore();
+        services.AddEarful(o => o.Events.Source = "https://shop.example")
+            .AddStore(_ => raw)
+            .AddEventPublisher(_ => new RecordingPublisher("a"))
+            .AddEventPublisher(_ => new RecordingPublisher("b"));
+        using var sp = services.BuildServiceProvider();
+        Assert.Single(sp.GetServices<IHostedService>().OfType<EventRelayService>());
+        var triage = sp.GetRequiredService<ITriageStore>();
+        Assert.NotSame(raw, triage);
+        Assert.Same(triage, sp.GetRequiredService<IFeedbackStore>());
+        var r = NewReport();
+        await triage.SaveAsync(r, Ct);
+        await triage.SetStatusAsync(r.Id, FeedbackStatus.Dismissed, null, Ct);
+        Assert.Equal(4, raw.Outbox.Count);
+
+        var bad = new ServiceCollection();
+        bad.AddEarful(o => o.Events.Source = "https://shop.example").AddStore(_ => new PlainStore()).AddEventPublisher(_ => new RecordingPublisher());
+        using var badSp = bad.BuildServiceProvider();
+        Assert.Throws<InvalidOperationException>(() => badSp.GetServices<IHostedService>().ToList());
+
+        var none = new ServiceCollection();
+        none.AddEarful().AddStore(_ => raw);
+        using var noneSp = none.BuildServiceProvider();
+        Assert.Same(raw, noneSp.GetRequiredService<ITriageStore>());
+        Assert.Empty(noneSp.GetServices<IHostedService>().OfType<EventRelayService>());
+    }
+
+    private sealed class PlainStore : IFeedbackStore
+    {
+        public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class HangingPublisher : IEventPublisher
+    {
+        public string Name => "hanging";
+
+        public Task PublishAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+}

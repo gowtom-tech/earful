@@ -1,0 +1,402 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Earful;
+
+/// <summary>Settings for report events and their relay.</summary>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed class EventOptions
+{
+    /// <summary>The CloudEvents <c>source</c>: who emits the events, e.g. "https://shop.example". Required with publishers.</summary>
+    public string? Source { get; set; }
+
+    /// <summary>Deliveries leased per publisher per pass. Default 20.</summary>
+    public int BatchSize { get; set; } = 20;
+
+    /// <summary>Attempts before a delivery is dead. Default 10 (about a day of backoff).</summary>
+    public int MaxAttempts { get; set; } = 10;
+
+    /// <summary>How long a lease lasts. Must be longer than <see cref="PublishTimeout"/>. Default 2 minutes.</summary>
+    public TimeSpan Lease { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Per-publish time limit. Default 30 s.</summary>
+    public TimeSpan PublishTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>First retry delay; doubles each attempt, with jitter. Default 3 minutes.</summary>
+    public TimeSpan BackoffBase { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>Longest retry delay. Default 12 hours.</summary>
+    public TimeSpan BackoffMax { get; set; } = TimeSpan.FromHours(12);
+
+    /// <summary>Pause between passes when there was nothing more to do. Default 5 s.</summary>
+    public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(5);
+
+    internal void Validate()
+    {
+        if (string.IsNullOrEmpty(Source))
+            throw new InvalidOperationException("Earful events need a source: set EarfulOptions.Events.Source, e.g. to the site's https URL.");
+        if (PublishTimeout >= Lease)
+            throw new InvalidOperationException("Earful events: Lease must be longer than PublishTimeout, or a slow publish is sent twice.");
+        if (MaxAttempts < 1 || BatchSize < 1)
+            throw new InvalidOperationException("Earful events: MaxAttempts and BatchSize must be at least 1.");
+    }
+}
+
+/// <summary>What one pass did for one publisher.</summary>
+/// <param name="Claimed">Deliveries leased.</param>
+/// <param name="Delivered">Accepted by the target.</param>
+/// <param name="Failed">Failed, to be retried.</param>
+/// <param name="Dead">Given up on.</param>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed record PublisherPass(int Claimed, int Delivered, int Failed, int Dead);
+
+/// <summary>Wraps a store so that saves and status changes write their events in the same write.</summary>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public static class EventingStore
+{
+    /// <summary>
+    /// The store to use everywhere (the feedback service and triage tools). With no publishers it is
+    /// <paramref name="store"/> itself; with publishers it throws unless the store has an outbox.
+    /// </summary>
+    public static IFeedbackStore Wrap(IFeedbackStore store, IReadOnlyList<IEventPublisher> publishers, EventOptions options, TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(publishers);
+        ArgumentNullException.ThrowIfNull(options);
+        if (publishers.Count == 0)
+            return store;
+        options.Validate();
+        return new EventingOutboxStore(RequireOutbox(store, publishers), publishers, options.Source!, timeProvider ?? TimeProvider.System);
+    }
+
+    /// <summary>Fails loudly: tasks never fall back to best effort.</summary>
+    internal static IOutboxStore RequireOutbox(IFeedbackStore store, IReadOnlyList<IEventPublisher> publishers)
+    {
+        if (store is not IOutboxStore outbox)
+            throw new InvalidOperationException(
+                $"Earful event publishers ({string.Join(", ", publishers.Select(p => p.Name))}) are configured, but the store {store.GetType().Name} has no outbox. "
+                + "Use a store that implements IOutboxStore (MongoDB, PostgreSQL or the memory store), or remove the publishers.");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in publishers)
+        {
+            if (string.IsNullOrEmpty(p.Name))
+                throw new InvalidOperationException("Every Earful event publisher needs a name.");
+            if (!names.Add(p.Name))
+                throw new InvalidOperationException($"Two Earful event publishers are both named \"{p.Name}\".");
+        }
+
+        return outbox;
+    }
+}
+
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEventPublisher> publishers, string source, TimeProvider time) : IOutboxStore
+{
+    public IOutboxStore Inner => inner;
+
+    public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var createdAt = time.GetUtcNow();
+        var id = ReportEvents.EventId(report.Id, ReportEventTypes.Created, 1);
+        var entries = publishers
+            .Select(p => new OutboxEntry(id, p.Name, ReportEventTypes.Created, report.Id, ReportEvents.Created(report, source, p.IncludeContactEmail), createdAt))
+            .ToList();
+        return inner.SaveWithEventsAsync(report, entries, cancellationToken);
+    }
+
+    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
+        inner.SetStatusWithEventsAsync(id, status, resolution, change =>
+        {
+            if (change.PreviousStatus == change.Status)
+                return [];
+            var payload = ReportEvents.StatusChanged(change, source);
+            var eventId = ReportEvents.EventId(id, ReportEventTypes.StatusChanged, change.Sequence);
+            var createdAt = time.GetUtcNow();
+            return [.. publishers.Select(p => new OutboxEntry(eventId, p.Name, ReportEventTypes.StatusChanged, id, payload, createdAt))];
+        }, cancellationToken);
+
+    public Task<IReadOnlyList<FeedbackReport>> ListAsync(string? status = null, int limit = 50, CancellationToken cancellationToken = default) =>
+        inner.ListAsync(status, limit, cancellationToken);
+
+    public Task<FeedbackReport?> FindAsync(string idOrPrefix, CancellationToken cancellationToken = default) => inner.FindAsync(idOrPrefix, cancellationToken);
+
+    public Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default) =>
+        inner.AnonymizeReporterAsync(reporterId, cancellationToken);
+
+    public Task SaveWithEventsAsync(FeedbackReport report, IReadOnlyList<OutboxEntry> entries, CancellationToken cancellationToken = default) =>
+        inner.SaveWithEventsAsync(report, entries, cancellationToken);
+
+    public Task<bool> SetStatusWithEventsAsync(
+        Guid id, string status, string? resolution, Func<StatusChange, IReadOnlyList<OutboxEntry>> entries, CancellationToken cancellationToken = default) =>
+        inner.SetStatusWithEventsAsync(id, status, resolution, entries, cancellationToken);
+
+    public Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default) =>
+        inner.ClaimPendingAsync(publisher, limit, now, lease, cancellationToken);
+
+    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        inner.MarkDeliveredAsync(eventId, publisher, at, cancellationToken);
+
+    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+        inner.MarkFailedAsync(eventId, publisher, lastError, nextAttemptAt, cancellationToken);
+
+    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        inner.MarkDeadAsync(eventId, publisher, lastError, at, cancellationToken);
+
+    public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        inner.RedriveAsync(filter, now, cancellationToken);
+
+    public Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default) =>
+        inner.GetOutboxStatsAsync(publisher, cancellationToken);
+}
+
+/// <summary>
+/// Moves events from the outbox to each publisher, at least once: leases, exponential backoff with
+/// jitter, dead-lettering after <see cref="EventOptions.MaxAttempts"/>. Each publisher is relayed on
+/// its own, so a slow or failing one never holds up the others. Publishes metrics on the
+/// <c>Earful</c> meter: <c>earful.events.pending</c>, <c>earful.events.dead</c>,
+/// <c>earful.events.oldest_pending_age</c> (seconds), and the counters
+/// <c>earful.events.delivered</c>, <c>earful.events.failed</c>, <c>earful.events.dead_lettered</c>,
+/// all tagged with <c>publisher</c>.
+/// </summary>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed partial class EventRelay : IDisposable
+{
+    /// <summary>The meter name.</summary>
+    public const string MeterName = "Earful";
+
+    private readonly IOutboxStore _store;
+    private readonly IReadOnlyList<IEventPublisher> _publishers;
+    private readonly EventOptions _options;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Func<double> _random;
+    private readonly Meter _meter = new(MeterName);
+    private readonly Counter<long> _delivered;
+    private readonly Counter<long> _failed;
+    private readonly Counter<long> _deadLettered;
+    private readonly ConcurrentDictionary<string, OutboxStats> _lastStats = new(StringComparer.Ordinal);
+
+    /// <summary>Creates a relay. Throws when the store has no outbox.</summary>
+    public EventRelay(
+        IFeedbackStore store,
+        IEnumerable<IEventPublisher> publishers,
+        EventOptions options,
+        TimeProvider? timeProvider = null,
+        ILogger<EventRelay>? logger = null,
+        Func<double>? random = null)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(options);
+        _publishers = [.. publishers ?? []];
+        _store = EventingStore.RequireOutbox(store, _publishers);
+        options.Validate();
+        _options = options;
+        _time = timeProvider ?? TimeProvider.System;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _random = random ?? Random.Shared.NextDouble;
+        _delivered = _meter.CreateCounter<long>("earful.events.delivered", description: "Events accepted by a publisher.");
+        _failed = _meter.CreateCounter<long>("earful.events.failed", description: "Failed deliveries that will be retried.");
+        _deadLettered = _meter.CreateCounter<long>("earful.events.dead_lettered", description: "Deliveries given up on.");
+        _meter.CreateObservableGauge("earful.events.pending", () => Measure(s => s.Pending), description: "Deliveries not made yet.");
+        _meter.CreateObservableGauge("earful.events.dead", () => Measure(s => s.Dead), description: "Dead deliveries waiting for a re-drive.");
+        _meter.CreateObservableGauge("earful.events.oldest_pending_age", () => Measure(s => s.OldestPendingAt is { } at ? (_time.GetUtcNow() - at).TotalSeconds : 0.0),
+            unit: "s", description: "Age of the oldest delivery not made yet.");
+    }
+
+    /// <summary>The publishers relayed to.</summary>
+    public IReadOnlyList<IEventPublisher> Publishers => _publishers;
+
+    private IEnumerable<Measurement<T>> Measure<T>(Func<OutboxStats, T> pick)
+        where T : struct =>
+        _lastStats.Select(kv => new Measurement<T>(pick(kv.Value), new KeyValuePair<string, object?>("publisher", kv.Key)));
+
+    /// <summary>The delay before the next attempt: base * 2^(attempts-1), capped, scaled by a random factor in [0.5, 1).</summary>
+    public static TimeSpan BackoffDelay(int attempts, TimeSpan backoffBase, TimeSpan backoffMax, double random)
+    {
+        var exponential = Math.Min(backoffMax.TotalMilliseconds, backoffBase.TotalMilliseconds * Math.Pow(2, Math.Max(0, attempts - 1)));
+        return TimeSpan.FromMilliseconds(Math.Round(exponential * (0.5 + (random / 2))));
+    }
+
+    /// <summary>
+    /// One pass: leases due deliveries for each publisher, publishes and records them. When
+    /// <paramref name="stopping"/> fires, what is leased but not yet sent is handed back.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, PublisherPass>> RelayOnceAsync(CancellationToken stopping = default)
+    {
+        var passes = await Task.WhenAll(_publishers.Select(p => PassAsync(p, stopping))).ConfigureAwait(false);
+        return _publishers.Select((p, i) => (p.Name, passes[i])).ToDictionary(x => x.Name, x => x.Item2, StringComparer.Ordinal);
+    }
+
+    /// <summary>What is waiting, per publisher; also refreshes the gauges.</summary>
+    public async Task<IReadOnlyDictionary<string, OutboxStats>> GetStatsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, OutboxStats>(StringComparer.Ordinal);
+        foreach (var p in _publishers)
+        {
+            var stats = await _store.GetOutboxStatsAsync(p.Name, cancellationToken).ConfigureAwait(false);
+            _lastStats[p.Name] = stats;
+            result[p.Name] = stats;
+        }
+
+        return result;
+    }
+
+    private async Task<PublisherPass> PassAsync(IEventPublisher publisher, CancellationToken stopping)
+    {
+        // Each publisher in its own task, off the caller's synchronization context.
+        await Task.Yield();
+        IReadOnlyList<ClaimedDelivery> claimed;
+        try
+        {
+            claimed = await _store.ClaimPendingAsync(publisher.Name, _options.BatchSize, _time.GetUtcNow(), _options.Lease, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogClaimFailed(_logger, ex, publisher.Name);
+            return new PublisherPass(0, 0, 0, 0);
+        }
+
+        int delivered = 0, failed = 0, dead = 0;
+        var tag = new KeyValuePair<string, object?>("publisher", publisher.Name);
+        foreach (var delivery in claimed)
+        {
+            var entry = delivery.Entry;
+            if (stopping.IsCancellationRequested)
+            {
+                // Stopping: hand the rest back now rather than leave them leased until the lease runs out.
+                await IgnoreFailure(_store.MarkFailedAsync(entry.EventId, publisher.Name, "the relay stopped before sending it", _time.GetUtcNow(), CancellationToken.None)).ConfigureAwait(false);
+                continue;
+            }
+
+            Exception? failure = null;
+            using (var timeout = new CancellationTokenSource(_options.PublishTimeout, _time))
+            {
+                try
+                {
+                    await publisher.PublishAsync(new OutboxEvent(entry.EventId, entry.Type, entry.ReportId, entry.Payload), timeout.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            }
+
+            if (failure is null)
+            {
+                try
+                {
+                    await _store.MarkDeliveredAsync(entry.EventId, publisher.Name, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+                    delivered++;
+                    _delivered.Add(1, tag);
+                }
+                catch (Exception ex)
+                {
+                    // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
+                    LogRecordFailed(_logger, ex, publisher.Name, entry.EventId);
+                }
+
+                continue;
+            }
+
+            var message = failure is OperationCanceledException ? $"timed out after {_options.PublishTimeout.TotalSeconds:0.#} s" : failure.Message;
+            try
+            {
+                if (delivery.Attempts >= _options.MaxAttempts)
+                {
+                    await _store.MarkDeadAsync(entry.EventId, publisher.Name, message, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+                    dead++;
+                    _deadLettered.Add(1, tag);
+                    LogDead(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts);
+                }
+                else
+                {
+                    var next = _time.GetUtcNow() + BackoffDelay(delivery.Attempts, _options.BackoffBase, _options.BackoffMax, _random());
+                    await _store.MarkFailedAsync(entry.EventId, publisher.Name, message, next, CancellationToken.None).ConfigureAwait(false);
+                    failed++;
+                    _failed.Add(1, tag);
+                    LogRetry(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts, next);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogRecordFailed(_logger, ex, publisher.Name, entry.EventId);
+            }
+        }
+
+        return new PublisherPass(claimed.Count, delivered, failed, dead);
+    }
+
+    private static async Task IgnoreFailure(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The lease runs out on its own.
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _meter.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Earful could not read the event outbox for {Publisher}")]
+    private static partial void LogClaimFailed(ILogger logger, Exception ex, string publisher);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Earful could not record the outcome of event {EventId} for {Publisher}; it will be sent again")]
+    private static partial void LogRecordFailed(ILogger logger, Exception ex, string publisher, string eventId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Earful event {EventId} failed for {Publisher} (attempt {Attempts}); retrying at {NextAttemptAt}")]
+    private static partial void LogRetry(ILogger logger, Exception ex, string publisher, string eventId, int attempts, DateTimeOffset nextAttemptAt);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Earful gave up on event {EventId} for {Publisher} after {Attempts} attempts; re-drive it once the target is fixed")]
+    private static partial void LogDead(ILogger logger, Exception ex, string publisher, string eventId, int attempts);
+}
+
+/// <summary>Runs the <see cref="EventRelay"/> in the background (registered by <c>AddEventPublisher</c>).</summary>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed class EventRelayService(EventRelay relay, EventOptions options, TimeProvider? timeProvider = null) : BackgroundService
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var busy = false;
+            try
+            {
+                var pass = await relay.RelayOnceAsync(stoppingToken).ConfigureAwait(false);
+                busy = pass.Values.Any(p => p.Claimed == options.BatchSize);
+                await relay.GetStatsAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                // RelayOnceAsync logs its own failures; a stats read failing just skips this refresh.
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (busy)
+                continue;
+            try
+            {
+                await Task.Delay(options.Interval, _time, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+}

@@ -1,0 +1,221 @@
+using System.Text.Json;
+
+namespace Earful.Tests;
+
+/// <summary>
+/// The same outbox behaviour, checked against every store (memory here, MongoDB and PostgreSQL in
+/// Earful.IntegrationTests, which links this file). Mirrors packages/test-support/src/outbox.ts.
+/// </summary>
+public abstract class OutboxStoreTests
+{
+    protected abstract Task<IOutboxStore> CreateStoreAsync();
+
+    private static readonly DateTimeOffset T0 = new(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static DateTimeOffset At(double ms) => T0.AddMilliseconds(ms);
+
+    protected static FeedbackReport NewReport(string? reporterId = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        Category = "bug",
+        Message = "It broke",
+        ContactEmail = "me@example.com",
+        Page = "/checkout",
+        ReporterId = reporterId,
+        Files = [],
+        CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+    };
+
+    protected static OutboxEntry Entry(FeedbackReport r, string publisher, DateTimeOffset? createdAt = null, int? statusSequence = null, string? payload = null)
+    {
+        var type = statusSequence is null ? ReportEventTypes.Created : ReportEventTypes.StatusChanged;
+        var id = ReportEvents.EventId(r.Id, type, statusSequence ?? 1);
+        return new OutboxEntry(id, publisher, type, r.Id, payload ?? $"{{\"id\":\"{id}\"}}", createdAt ?? T0);
+    }
+
+    [Fact]
+    public async Task Saves_the_report_and_one_delivery_per_publisher()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "a"), Entry(r, "b")], Ct);
+        Assert.Equal(r.Id, (await store.FindAsync(r.Id.ToString(), Ct))?.Id);
+        var a = await store.ClaimPendingAsync("a", 10, At(0), Minute, Ct);
+        Assert.Equal([new ClaimedDelivery(Entry(r, "a"), 1)], a);
+        Assert.Single(await store.ClaimPendingAsync("b", 10, At(0), Minute, Ct));
+        Assert.Empty(await store.ClaimPendingAsync("c", 10, At(0), Minute, Ct));
+    }
+
+    [Fact]
+    public async Task Writes_neither_when_the_report_is_refused()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [], Ct);
+        await Assert.ThrowsAnyAsync<Exception>(() => store.SaveWithEventsAsync(r with { Message = "again" }, [Entry(r, "dup")], Ct));
+        Assert.Empty(await store.ClaimPendingAsync("dup", 10, At(0), Minute, Ct));
+        Assert.Equal("It broke", (await store.FindAsync(r.Id.ToString(), Ct))?.Message);
+    }
+
+    [Fact]
+    public async Task Does_not_hand_out_a_leased_delivery_until_the_lease_runs_out()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "lease")], Ct);
+        Assert.Single(await store.ClaimPendingAsync("lease", 10, At(0), Minute, Ct));
+        Assert.Empty(await store.ClaimPendingAsync("lease", 10, At(59_000), Minute, Ct));
+        Assert.Equal([2], (await store.ClaimPendingAsync("lease", 10, At(60_000), Minute, Ct)).Select(d => d.Attempts));
+    }
+
+    [Fact]
+    public async Task Hands_each_delivery_to_only_one_of_two_concurrent_claims()
+    {
+        var store = await CreateStoreAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            var r = NewReport();
+            await store.SaveWithEventsAsync(r, [Entry(r, "race")], Ct);
+        }
+
+        var claims = await Task.WhenAll(
+            store.ClaimPendingAsync("race", 6, At(0), Minute, Ct),
+            store.ClaimPendingAsync("race", 6, At(0), Minute, Ct));
+        var ids = claims.SelectMany(c => c).Select(d => d.Entry.EventId).ToList();
+        Assert.Equal(6, ids.Count);
+        Assert.Equal(6, ids.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Respects_the_limit_oldest_first()
+    {
+        var store = await CreateStoreAsync();
+        var older = NewReport();
+        var newer = NewReport();
+        await store.SaveWithEventsAsync(newer, [Entry(newer, "limit", At(5))], Ct);
+        await store.SaveWithEventsAsync(older, [Entry(older, "limit", At(1))], Ct);
+        Assert.Equal([older.Id], (await store.ClaimPendingAsync("limit", 1, At(10), Minute, Ct)).Select(d => d.Entry.ReportId));
+    }
+
+    [Fact]
+    public async Task Does_not_hand_out_a_delivered_event_again()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "done")], Ct);
+        var d = Assert.Single(await store.ClaimPendingAsync("done", 10, At(0), TimeSpan.FromSeconds(1), Ct));
+        await store.MarkDeliveredAsync(d.Entry.EventId, "done", At(10), Ct);
+        Assert.Empty(await store.ClaimPendingAsync("done", 10, At(5_000), TimeSpan.FromSeconds(1), Ct));
+        Assert.Equal(new OutboxStats(0, 0, null), await store.GetOutboxStatsAsync("done", Ct));
+    }
+
+    [Fact]
+    public async Task Releases_a_failed_delivery_and_retries_it_when_due()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "retry")], Ct);
+        var d = Assert.Single(await store.ClaimPendingAsync("retry", 10, At(0), Minute, Ct));
+        await store.MarkFailedAsync(d.Entry.EventId, "retry", "HTTP 500", At(30_000), Ct);
+        Assert.Empty(await store.ClaimPendingAsync("retry", 10, At(29_000), Minute, Ct));
+        Assert.Equal([2], (await store.ClaimPendingAsync("retry", 10, At(30_000), Minute, Ct)).Select(x => x.Attempts));
+    }
+
+    [Fact]
+    public async Task Keeps_dead_deliveries_until_re_driven_then_retries_them_afresh()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        var s = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "dead")], Ct);
+        await store.SaveWithEventsAsync(s, [Entry(s, "dead")], Ct);
+        foreach (var d in await store.ClaimPendingAsync("dead", 10, At(0), Minute, Ct))
+            await store.MarkDeadAsync(d.Entry.EventId, "dead", "gave up", At(1), Ct);
+        Assert.Empty(await store.ClaimPendingAsync("dead", 10, At(120_000), Minute, Ct));
+        Assert.Equal(new OutboxStats(0, 2, null), await store.GetOutboxStatsAsync("dead", Ct));
+
+        Assert.Equal(1, await store.RedriveAsync(new RedriveFilter("dead", Entry(r, "dead").EventId), At(200_000), Ct));
+        Assert.Equal((1L, 1L), ((await store.GetOutboxStatsAsync("dead", Ct)).Pending, (await store.GetOutboxStatsAsync("dead", Ct)).Dead));
+        Assert.Equal(0, await store.RedriveAsync(new RedriveFilter("elsewhere"), At(200_000), Ct));
+        Assert.Equal(1, await store.RedriveAsync(new RedriveFilter("dead"), At(200_000), Ct));
+        Assert.Equal([1, 1], (await store.ClaimPendingAsync("dead", 10, At(200_000), Minute, Ct)).Select(d => d.Attempts));
+    }
+
+    [Fact]
+    public async Task Counts_pending_deliveries_and_the_oldest_per_publisher()
+    {
+        var store = await CreateStoreAsync();
+        var a = NewReport();
+        var b = NewReport();
+        await store.SaveWithEventsAsync(a, [Entry(a, "stats", At(1_000)), Entry(a, "other")], Ct);
+        await store.SaveWithEventsAsync(b, [Entry(b, "stats", At(2_000))], Ct);
+        await store.ClaimPendingAsync("stats", 1, At(5_000), Minute, Ct); // leased is still pending
+        Assert.Equal(new OutboxStats(2, 0, At(1_000)), await store.GetOutboxStatsAsync("stats", Ct));
+    }
+
+    [Fact]
+    public async Task Sets_the_status_with_its_deliveries_numbering_changes_from_one()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [], Ct);
+        var seen = new List<(int, string, string)>();
+        Func<StatusChange, IReadOnlyList<OutboxEntry>> write = change =>
+        {
+            seen.Add((change.Sequence, change.PreviousStatus, change.Status));
+            Assert.Equal(r.Id, change.ReportId);
+            return [Entry(r, "status", statusSequence: change.Sequence)];
+        };
+        Assert.True(await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.Addressed, "fixed", write, Ct));
+        Assert.True(await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.Addressed, "fixed", _ => [], Ct));
+        Assert.True(await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.New, null, write, Ct));
+        Assert.Equal([(1, "new", "addressed"), (2, "addressed", "new")], seen);
+        Assert.Equal(["1", "2"], (await store.ClaimPendingAsync("status", 10, At(0), Minute, Ct)).Select(d => d.Entry.EventId.Split(':')[^1]));
+        var found = await store.FindAsync(r.Id.ToString(), Ct);
+        Assert.Equal((FeedbackStatus.New, null, null), (found!.Status, found.Resolution, found.ResolvedAt));
+        Assert.False(await store.SetStatusWithEventsAsync(Guid.NewGuid(), FeedbackStatus.Dismissed, null, write, Ct));
+    }
+
+    [Fact]
+    public async Task Stores_the_change_time_as_the_resolution_time()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [], Ct);
+        DateTimeOffset? changedAt = null;
+        await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.Dismissed, "spam", change =>
+        {
+            changedAt = change.ChangedAt;
+            return [];
+        }, Ct);
+        Assert.NotNull(changedAt);
+        Assert.Equal(changedAt!.Value.ToUnixTimeMilliseconds(), (await store.FindAsync(r.Id.ToString(), Ct))!.ResolvedAt!.Value.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task Removes_what_identifies_the_reporter_from_their_waiting_events()
+    {
+        var store = await CreateStoreAsync();
+        var reporterId = $"user-{Guid.NewGuid()}";
+        var mine = NewReport(reporterId) with { Files = [new StoredFile("k/1.png", "image/png", 1)] };
+        var other = NewReport("someone-else");
+        await store.SaveWithEventsAsync(mine, [Entry(mine, "anon", payload: ReportEvents.Created(mine, "https://shop.example", includeContactEmail: true))], Ct);
+        await store.SaveWithEventsAsync(other, [Entry(other, "anon", payload: ReportEvents.Created(other, "https://shop.example", includeContactEmail: true))], Ct);
+        await store.AnonymizeReporterAsync(reporterId, Ct);
+        var claimed = await store.ClaimPendingAsync("anon", 10, At(0), Minute, Ct);
+        var data = claimed.ToDictionary(d => d.Entry.ReportId, d => JsonDocument.Parse(d.Entry.Payload).RootElement.GetProperty("data"));
+        Assert.Equal(JsonValueKind.Null, data[mine.Id].GetProperty("reporterId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, data[mine.Id].GetProperty("contactEmail").ValueKind);
+        Assert.Equal(0, data[mine.Id].GetProperty("files").GetArrayLength());
+        Assert.Equal("someone-else", data[other.Id].GetProperty("reporterId").GetString());
+        Assert.Equal("me@example.com", data[other.Id].GetProperty("contactEmail").GetString());
+    }
+}
+
+public sealed class MemoryOutboxStoreTests : OutboxStoreTests
+{
+    protected override Task<IOutboxStore> CreateStoreAsync() => Task.FromResult<IOutboxStore>(new Earful.Testing.MemoryFeedbackStore());
+}

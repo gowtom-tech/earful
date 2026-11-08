@@ -1,0 +1,109 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Earful.Tests;
+
+/// <summary>
+/// The .NET events must be the golden files byte for byte, the same files the TypeScript tests
+/// check (contract/test/events.test.ts), so both languages emit identical JSON.
+/// </summary>
+public class EventContractTests
+{
+    internal static string GoldenDir
+    {
+        get
+        {
+            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, "contract", "events", "golden");
+                if (Directory.Exists(candidate))
+                    return candidate;
+            }
+
+            throw new DirectoryNotFoundException("contract/events/golden not found above " + AppContext.BaseDirectory);
+        }
+    }
+
+    private static readonly JsonElement Input = JsonDocument.Parse(File.ReadAllText(Path.Combine(GoldenDir, "input.json"))).RootElement;
+
+    private static string Source => Input.GetProperty("source").GetString()!;
+
+    internal static FeedbackReport Report()
+    {
+        var r = Input.GetProperty("report");
+        return new FeedbackReport
+        {
+            Id = Guid.Parse(r.GetProperty("id").GetString()!),
+            Category = r.GetProperty("category").GetString()!,
+            Message = r.GetProperty("message").GetString()!,
+            ContactEmail = r.GetProperty("contactEmail").GetString(),
+            Page = r.GetProperty("page").GetString(),
+            ReporterId = r.GetProperty("reporterId").GetString(),
+            UserAgent = r.GetProperty("userAgent").GetString(),
+            Files = [.. r.GetProperty("files").EnumerateArray().Select(f =>
+                new StoredFile(f.GetProperty("key").GetString()!, f.GetProperty("contentType").GetString()!, f.GetProperty("size").GetInt64()))],
+            Status = r.GetProperty("status").GetString()!,
+            CreatedAt = DateTimeOffset.Parse(r.GetProperty("createdAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture),
+        };
+    }
+
+    private static StatusChange Change()
+    {
+        var c = Input.GetProperty("statusChange");
+        return new StatusChange(
+            Report().Id,
+            c.GetProperty("previousStatus").GetString()!,
+            c.GetProperty("status").GetString()!,
+            c.GetProperty("resolution").GetString(),
+            DateTimeOffset.Parse(c.GetProperty("changedAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture),
+            c.GetProperty("sequence").GetInt32());
+    }
+
+    private static void AssertGolden(string name, string json) =>
+        Assert.Equal(File.ReadAllBytes(Path.Combine(GoldenDir, name)), Encoding.UTF8.GetBytes(json));
+
+    [Fact]
+    public void Created_matches_the_golden_file_byte_for_byte() =>
+        AssertGolden("report.created.json", ReportEvents.Created(Report(), Source));
+
+    [Fact]
+    public void Created_with_the_reply_email_matches_the_golden_file_byte_for_byte() =>
+        AssertGolden("report.created.contact-email.json", ReportEvents.Created(Report(), Source, includeContactEmail: true));
+
+    [Fact]
+    public void Status_changed_matches_the_golden_file_byte_for_byte() =>
+        AssertGolden("report.status_changed.json", ReportEvents.StatusChanged(Change(), Source));
+
+    [Fact]
+    public void The_id_is_report_type_sequence()
+    {
+        var id = Guid.Parse("3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e");
+        Assert.Equal("3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e:dev.earful.report.status_changed.v1:7", ReportEvents.EventId(id, ReportEventTypes.StatusChanged, 7));
+    }
+
+    [Fact]
+    public void Never_carries_the_user_agent_and_needs_a_source()
+    {
+        Assert.DoesNotContain("Mozilla", ReportEvents.Created(Report(), Source), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => ReportEvents.Created(Report(), ""));
+    }
+
+    [Fact]
+    public void Escapes_lone_surrogates_and_control_characters_like_JSON_stringify()
+    {
+        var json = ReportEvents.Created(Report() with { Message = "a\ud800b\u001fc\u2028d" }, Source);
+        Assert.Contains("\"message\":\"a\\ud800b\\u001fc\u2028d\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Anonymizes_a_created_event_and_leaves_status_changes_alone()
+    {
+        var anonymized = JsonDocument.Parse(ReportEvents.Anonymize(ReportEvents.Created(Report(), Source, includeContactEmail: true))).RootElement.GetProperty("data");
+        Assert.Equal(JsonValueKind.Null, anonymized.GetProperty("reporterId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, anonymized.GetProperty("contactEmail").ValueKind);
+        Assert.Equal(0, anonymized.GetProperty("files").GetArrayLength());
+        Assert.False(JsonDocument.Parse(ReportEvents.Anonymize(ReportEvents.Created(Report(), Source))).RootElement.GetProperty("data").TryGetProperty("contactEmail", out _));
+        var status = ReportEvents.StatusChanged(Change(), Source);
+        Assert.Equal(status, ReportEvents.Anonymize(status));
+    }
+}
