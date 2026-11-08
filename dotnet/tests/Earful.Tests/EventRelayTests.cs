@@ -174,6 +174,44 @@ public class EventRelayTests
     }
 
     [Fact]
+    public async Task Puts_who_changed_the_status_and_why_on_the_event_only_when_given()
+    {
+        var services = new ServiceCollection();
+        var raw = new MemoryFeedbackStore();
+        services.AddEarful(o => o.Events.Source = "https://shop.example").AddStore(_ => raw).AddEventPublisher(_ => new RecordingPublisher("hook"));
+        using var sp = services.BuildServiceProvider();
+        var triage = sp.GetRequiredService<ITriageStore>();
+        var r = NewReport();
+        await triage.SaveAsync(r, Ct);
+        Assert.True(await triage.SetStatusAsync(r.Id, FeedbackStatus.Dismissed, "spam", new StatusChangeDetails("agent:triage-bot", "Looks automated"), Ct));
+        Assert.True(await triage.SetStatusAsync(r.Id, FeedbackStatus.New, null, Ct));
+        var first = raw.Outbox[(ReportEvents.EventId(r.Id, ReportEventTypes.StatusChanged, 1), "hook")].Payload;
+        var second = raw.Outbox[(ReportEvents.EventId(r.Id, ReportEventTypes.StatusChanged, 2), "hook")].Payload;
+        Assert.Contains("\"actor\":\"agent:triage-bot\",\"reason\":\"Looks automated\"}", first, StringComparison.Ordinal);
+        Assert.DoesNotContain("actor", second, StringComparison.Ordinal);
+
+        // A store without events just sets the status.
+        var plain = new MemoryFeedbackStore();
+        await plain.SaveAsync(r, Ct);
+        Assert.True(await plain.SetStatusAsync(r.Id, FeedbackStatus.Addressed, null, new StatusChangeDetails("x"), Ct));
+        Assert.Empty(plain.Outbox);
+    }
+
+    [Fact]
+    public async Task Relays_an_event_type_it_has_never_heard_of_untouched()
+    {
+        var hook = new RecordingPublisher("hook");
+        var raw = new MemoryFeedbackStore();
+        var r = NewReport();
+        const string type = "dev.earful.report.decision_recorded.v1";
+        var json = "{\"type\":\"" + type + "\",\"data\":{\"decision\":\"pursue\"}}";
+        await raw.SaveWithEventsAsync(r, [new OutboxEntry($"{r.Id}:{type}:1", "hook", type, r.Id, json, DateTimeOffset.UtcNow)], Ct);
+        using var relay = new EventRelay(raw, [hook], Options());
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Delivered);
+        Assert.Equal(new OutboxEvent($"{r.Id}:{type}:1", type, r.Id, json), Assert.Single(hook.Events));
+    }
+
+    [Fact]
     public async Task Times_out_a_hanging_publish_and_retries_it()
     {
         var hanging = new HangingPublisher();

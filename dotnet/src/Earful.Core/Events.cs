@@ -36,19 +36,49 @@ public static class ReportEventTypes
     };
 }
 
-/// <summary>A status change, as the store saw it when it made it.</summary>
+/// <summary>A related resource, e.g. ("pull-request", "https://github.com/acme/shop/pull/42").</summary>
+/// <param name="Rel">What the link is.</param>
+/// <param name="Href">Where.</param>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed record EventLink(string Rel, string Href);
+
+/// <summary>Who changed a status and why, carried by its event (not stored on the report).</summary>
+/// <param name="Actor">As the host names them, e.g. "user:42" or "agent:triage-bot".</param>
+/// <param name="Reason">Why, in the actor's words.</param>
+/// <param name="Links">Related resources, e.g. the pull request.</param>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed record StatusChangeDetails(string? Actor = null, string? Reason = null, IReadOnlyList<EventLink>? Links = null);
+
+/// <summary>
+/// A status change, as the store saw it when it made it. Statuses are an open set: today new,
+/// addressed or dismissed, with more to come, so consumers must accept values they do not know.
+/// </summary>
 /// <param name="ReportId">The report.</param>
 /// <param name="PreviousStatus">Before the change.</param>
 /// <param name="Status">After the change.</param>
 /// <param name="Resolution">The triage note after the change.</param>
 /// <param name="ChangedAt">When.</param>
 /// <param name="Sequence">1 for the report's first status change, 2 for the next, ...</param>
+/// <param name="Actor">Who made it, when given.</param>
+/// <param name="Reason">Why, when given.</param>
+/// <param name="Links">Related resources, when given.</param>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
-public sealed record StatusChange(Guid ReportId, string PreviousStatus, string Status, string? Resolution, DateTimeOffset ChangedAt, int Sequence);
+public sealed record StatusChange(
+    Guid ReportId,
+    string PreviousStatus,
+    string Status,
+    string? Resolution,
+    DateTimeOffset ChangedAt,
+    int Sequence,
+    string? Actor = null,
+    string? Reason = null,
+    IReadOnlyList<EventLink>? Links = null);
 
 /// <summary>
-/// Builds the CloudEvents 1.0 (structured JSON) that Earful sends, byte for byte the same as the
-/// TypeScript implementation (contract/events/golden).
+/// Builds the CloudEvents 1.0 (structured JSON) that Earful sends. The outbox and the relay know
+/// nothing of these types (a delivery is an id, a type string and opaque JSON), so a new event type
+/// needs a builder here and nothing in the stores or the relay. The JSON is byte for byte the same
+/// as the TypeScript implementation's (contract/events/golden).
 /// </summary>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
 public static class ReportEvents
@@ -59,7 +89,8 @@ public static class ReportEvents
 
     /// <summary>
     /// <c>dev.earful.report.created.v1</c> as JSON. The reply email is carried only when
-    /// <paramref name="includeContactEmail"/> is set; files are named by key, never with their bytes.
+    /// <paramref name="includeContactEmail"/> is set. Files are the report's stored files, the keys
+    /// the file store returned (after any sanitising), never the uploads as received or their bytes.
     /// </summary>
     public static string Created(FeedbackReport report, string source, bool includeContactEmail = false)
     {
@@ -86,15 +117,28 @@ public static class ReportEvents
     {
         ArgumentNullException.ThrowIfNull(change);
         var id = change.ReportId;
-        return Envelope(ReportEventTypes.StatusChanged, id, change.Sequence, source, change.ChangedAt,
-        [
+        var data = new List<KeyValuePair<string, object?>>
+        {
             new("reportId", id.ToString("D")),
             new("shortRef", id.ToString("N")[..8]),
             new("previousStatus", change.PreviousStatus),
             new("status", change.Status),
             new("resolution", change.Resolution),
             new("changedAt", Iso(change.ChangedAt)),
-        ]);
+        };
+        // Optional, and left out (not null) when absent, so adding them changed no existing event.
+        if (change.Actor is not null)
+            data.Add(new("actor", change.Actor));
+        if (change.Reason is not null)
+            data.Add(new("reason", change.Reason));
+        if (change.Links is not null)
+        {
+            data.Add(new("links", change.Links
+                .Select(l => (object?)new List<KeyValuePair<string, object?>> { new("rel", l.Rel), new("href", l.Href) })
+                .ToList()));
+        }
+
+        return Envelope(ReportEventTypes.StatusChanged, id, change.Sequence, source, change.ChangedAt, data);
     }
 
     /// <summary>

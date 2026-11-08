@@ -75,6 +75,15 @@ public class EventContractTests
         AssertGolden("report.status_changed.json", ReportEvents.StatusChanged(Change(), Source));
 
     [Fact]
+    public void Status_changed_with_actor_reason_and_links_matches_the_golden_file_byte_for_byte()
+    {
+        var d = Input.GetProperty("statusChangeDetails");
+        var links = d.GetProperty("links").EnumerateArray().Select(l => new EventLink(l.GetProperty("rel").GetString()!, l.GetProperty("href").GetString()!)).ToList();
+        var change = Change() with { Actor = d.GetProperty("actor").GetString(), Reason = d.GetProperty("reason").GetString(), Links = links };
+        AssertGolden("report.status_changed.details.json", ReportEvents.StatusChanged(change, Source));
+    }
+
+    [Fact]
     public void The_id_is_report_type_sequence()
     {
         var id = Guid.Parse("3f2b8c1d-5e6a-4b7c-9d0e-1f2a3b4c5d6e");

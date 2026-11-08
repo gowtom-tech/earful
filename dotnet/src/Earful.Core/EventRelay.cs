@@ -93,6 +93,25 @@ public static class EventingStore
     }
 }
 
+/// <summary>Status changes that say who made them and why.</summary>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public static class TriageStoreEventExtensions
+{
+    /// <summary>
+    /// Sets the status, putting <paramref name="details"/> (actor, reason, links) on the
+    /// status_changed event when <paramref name="store"/> writes events. Other stores just set the
+    /// status.
+    /// </summary>
+    public static Task<bool> SetStatusAsync(
+        this ITriageStore store, Guid id, string status, string? resolution, StatusChangeDetails details, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return store is EventingOutboxStore eventing
+            ? eventing.SetStatusAsync(id, status, resolution, details, cancellationToken)
+            : store.SetStatusAsync(id, status, resolution, cancellationToken);
+    }
+}
+
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
 internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEventPublisher> publishers, string source, TimeProvider time) : IOutboxStore
 {
@@ -110,11 +129,15 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
     }
 
     public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
+        SetStatusAsync(id, status, resolution, details: null, cancellationToken);
+
+    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution, StatusChangeDetails? details, CancellationToken cancellationToken) =>
         inner.SetStatusWithEventsAsync(id, status, resolution, change =>
         {
             if (change.PreviousStatus == change.Status)
                 return [];
-            var payload = ReportEvents.StatusChanged(change, source);
+            var payload = ReportEvents.StatusChanged(
+                change with { Actor = details?.Actor, Reason = details?.Reason, Links = details?.Links }, source);
             var eventId = ReportEvents.EventId(id, ReportEventTypes.StatusChanged, change.Sequence);
             var createdAt = time.GetUtcNow();
             return [.. publishers.Select(p => new OutboxEntry(eventId, p.Name, ReportEventTypes.StatusChanged, id, payload, createdAt))];
