@@ -8,6 +8,7 @@ import { toNodeListener } from "@earful/core/node";
 import {
   FailingFileStore,
   FailingNotifier,
+  FixedScanner,
   MemoryFeedbackStore,
   MemoryFileStore,
   RecordingNotifier,
@@ -38,6 +39,7 @@ export function createContractHost(): Server {
     "/feedback-limited": mount({ rateLimiter: limited }),
     "/feedback-failing-files": mount({ files: new FailingFileStore() }),
     "/feedback-failing-notifier": mount({ notifiers: [new FailingNotifier()] }),
+    "/feedback-infected": mount({ attachments: { scanner: new FixedScanner({ status: "infected", signature: "Contract-Test" }) } }),
   };
 
   return createServer(async (req, res) => {

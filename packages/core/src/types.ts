@@ -2,6 +2,7 @@
  * The extension points. A storage or notification adapter implements one of these small
  * interfaces and nothing else; see docs/adapters.md.
  */
+import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
 export type FeedbackStatus = "new" | "addressed" | "dismissed";
@@ -137,4 +138,66 @@ export interface RateLimiter {
 export interface Logger {
   info(message: string, data?: Record<string, unknown>): void;
   warn(message: string, data?: Record<string, unknown>): void;
+  /** For dangerous settings and withheld files. Falls back to `warn` when absent. */
+  error?(message: string, data?: Record<string, unknown>): void;
+}
+
+/** What a {@link FileSanitizer} is told besides the file. */
+export interface SanitizeContext {
+  /** The limits in force; they were already checked against the file's headers. */
+  limits: Readonly<Limits>;
+  signal?: AbortSignal;
+}
+
+/**
+ * Rewrites a file after the built-in structural sanitizer, e.g. by decoding and re-encoding it
+ * (`@earful/sharp`). Must return the same kind of file. Throwing withholds the file (it is neither
+ * stored nor forwarded); the report is kept and the notification says so.
+ *
+ * @experimental
+ */
+export interface FileSanitizer {
+  /** For logs, e.g. "sharp". */
+  readonly name: string;
+  sanitize(file: AcceptedFile, context: SanitizeContext): Promise<AcceptedFile>;
+}
+
+/** A scanner's answer. */
+export type ScanVerdict = { status: "clean" } | { status: "infected"; signature?: string } | { status: "error"; reason?: string };
+
+/**
+ * Scans each file before it is stored or forwarded, e.g. with ClamAV (`@earful/clamav`). Throwing
+ * counts as `error`. By default an infected file or a failed scan withholds the file.
+ *
+ * @experimental
+ */
+export interface FileScanner {
+  /** For logs, e.g. "clamav". */
+  readonly name: string;
+  scan(file: AcceptedFile, signal?: AbortSignal): Promise<ScanVerdict>;
+}
+
+/**
+ * How attachments are handled. Safe by default: every file is cut to its format's end, stripped of
+ * metadata and checked against the dimension limits, then passed through any sanitizers and the
+ * scanner. Settings named `dangerously*` weaken that, and log an error at startup saying how
+ * (docs/attachment-security.md).
+ *
+ * @experimental
+ */
+export interface AttachmentOptions {
+  /** Accept one video per report. Default true. */
+  allowVideo?: boolean;
+  /** Run after the structural sanitizer, in order, e.g. a re-encoder. */
+  sanitizers?: readonly FileSanitizer[];
+  /** Scan every file; infected or unscannable files are withheld. */
+  scanner?: FileScanner;
+  /** Time limit for one scan, in milliseconds. Default 30 000. */
+  scanTimeoutMs?: number;
+  /** Store and forward files exactly as uploaded: EXIF, GPS and appended payloads intact. */
+  dangerouslyKeepOriginalFiles?: boolean;
+  /** Do not refuse files declaring huge dimensions or too many frames (decompression bombs). */
+  dangerouslySkipDimensionLimits?: boolean;
+  /** Keep and forward a file when the scanner fails or times out, instead of withholding it. */
+  dangerouslyFailOpenOnScanError?: boolean;
 }

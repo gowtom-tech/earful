@@ -1,7 +1,9 @@
+import { createAttachmentPipeline, withheldNote } from "./attachments.js";
 import { type Dispatcher, NotificationQueue } from "./dispatch.js";
-import type { Limits, Messages } from "./rules.js";
+import { DEFAULT_LIMITS, type Limits, type Messages } from "./rules.js";
 import type {
   AcceptedFile,
+  AttachmentOptions,
   FeedbackNotification,
   FeedbackReport,
   FeedbackStore,
@@ -22,6 +24,12 @@ export interface FeedbackServiceOptions {
   /** Shown in notification titles: "Acme feedback: bug". */
   appName?: string;
   limits?: Partial<Limits>;
+  /**
+   * How attachments are sanitized and scanned. Safe by default; see docs/attachment-security.md.
+   *
+   * @experimental
+   */
+  attachments?: AttachmentOptions;
   /** Replace any default message, e.g. to translate them. */
   messages?: Partial<Messages>;
   /** When notifications are delivered. Default: an in-process NotificationQueue. */
@@ -75,6 +83,8 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
   const newId = options.newId ?? (() => crypto.randomUUID());
   const timeoutMs = options.notifyTimeoutMs ?? 30_000;
 
+  const attachments = createAttachmentPipeline(options.attachments, { ...DEFAULT_LIMITS, ...options.limits }, logger);
+
   if (!options.files) {
     logger.info("earful: no file store configured; attached files will only reach the notifiers");
   }
@@ -105,10 +115,12 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
 
   return {
     async submit(raw, context = {}) {
-      const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages });
+      const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages, files: attachments.policy });
       if (!checked.ok) return checked;
-      const valid = checked.value;
       const id = newId();
+      // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
+      const { kept, withheld } = await attachments.process(checked.value.files, id);
+      const valid = { ...checked.value, files: kept };
 
       let stored: StoredFile[] = [];
       let filesLost = false;
@@ -167,11 +179,17 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
             bytes: f.bytes,
             isImage: f.contentType.startsWith("image/"),
           })),
-          filesNote: filesLost
-            ? `${valid.files.length} could not be stored; shown here only`
-            : valid.files.length > 0
-              ? describeFiles(valid.files)
-              : null,
+          filesNote:
+            [
+              filesLost
+                ? `${valid.files.length} could not be stored; shown here only`
+                : valid.files.length > 0
+                  ? describeFiles(valid.files)
+                  : null,
+              withheldNote(withheld),
+            ]
+              .filter(Boolean)
+              .join("; ") || null,
         };
         try {
           await dispatcher.dispatch(notification, deliver);

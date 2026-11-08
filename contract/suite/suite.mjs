@@ -1,7 +1,7 @@
 // The contract v1 suite: plain fetch calls against a contract host (docs/contract.md, "The
 // contract host"), so a server in any language can be checked with Node alone.
 import { readFileSync } from "node:fs";
-import { MiB, sample } from "./files.mjs";
+import { MiB, pngDeclaring, sample, withTail, ZIP_TAIL } from "./files.mjs";
 
 const messages = JSON.parse(readFileSync(new URL("../messages.json", import.meta.url), "utf8"));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -188,7 +188,28 @@ test("limits at their exact edges are accepted", async (c) => {
   await accepted(await c.postForm({ message: "edge" }, [{ bytes: sample("mp4", 6.5 * MiB) }, { bytes: sample("png", 3 * MiB) }]));
 });
 
+test("data after a file's end is cut off before storing (polyglots)", async (c) => {
+  const png = sample("png", 300);
+  const id = await accepted(await c.postForm({ message: "zip after IEND" }, [{ bytes: withTail(png, ZIP_TAIL) }]));
+  const { report, notifications } = await c.inspect(id);
+  equal(report.files, [{ key: `${id}/1.png`, contentType: "image/png", size: 300 }], "stored without the tail");
+  equal(notifications[0].files[0].size, 300, "sent without the tail");
+});
+
 // --- refused reports ------------------------------------------------------------------------
+
+test("400: damaged or incomplete files", async (c) => {
+  const png = sample("png", 300);
+  const errors = await validationErrors(await c.postForm({ message: "x" }, [{ bytes: sample("jpeg") }, { bytes: png.subarray(0, 290) }]));
+  equal(errors, { "files[1]": [messages["file.malformed"]] }, "errors");
+});
+
+test("400: pictures declaring more pixels than the limits (decompression bombs)", async (c) => {
+  const expected = { "files[0]": ["Pictures and videos can be up to 10000 pixels on a side and 40 megapixels."] };
+  equal(await validationErrors(await c.postForm({ message: "x" }, [{ bytes: pngDeclaring(100000, 100000) }])), expected, "a side");
+  equal(await validationErrors(await c.postForm({ message: "x" }, [{ bytes: pngDeclaring(9000, 9000) }])), expected, "the area");
+  await accepted(await c.postForm({ message: "x" }, [{ bytes: pngDeclaring(10000, 4000) }]));
+});
 
 test("400: missing message", async (c) => {
   equal(await validationErrors(await c.postJson({ category: "bug" })), { message: [messages["message.required"]] }, "errors");
@@ -306,6 +327,17 @@ test("a failing file store keeps the report; the notification carries the files 
   equal(report.files, [], "no stored files");
   equal(notifications[0].files.length, 2, "files still sent");
   equal(notifications[0].filesNote, "2 could not be stored; shown here only", "filesNote");
+});
+
+test("files that fail the virus scan are withheld; the report is kept and says so", async (c) => {
+  const id = await accepted(
+    await c.postForm({ message: "with pics" }, [{ bytes: sample("png") }, { bytes: sample("gif") }], "/feedback-infected"),
+  );
+  const { report, notifications } = await c.inspect(id);
+  equal(report.message, "with pics", "report kept");
+  equal(report.files, [], "nothing stored");
+  equal(notifications[0].files, [], "nothing sent");
+  equal(notifications[0].filesNote, "2 files withheld (failed scan)", "filesNote");
 });
 
 test("a failing notifier never fails the request", async (c) => {

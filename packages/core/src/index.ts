@@ -21,6 +21,7 @@ export {
 export { contentTypeOf, extensionOf, type FileKind, isVideo, sniffFile } from "./sniff.js";
 export type * from "./types.js";
 export {
+  type FilePolicy,
   normaliseCategory,
   normalisePage,
   type RawSubmission,

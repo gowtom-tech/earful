@@ -8,9 +8,11 @@ import type {
   FeedbackNotification,
   FeedbackReport,
   FeedbackStatus,
+  FileScanner,
   FileStore,
   ListOptions,
   Notifier,
+  ScanVerdict,
   StoredFile,
   TriageStore,
 } from "./types.js";
@@ -105,6 +107,18 @@ export class FailingNotifier implements Notifier {
   readonly name = "failing";
   async notify(): Promise<void> {
     throw new Error("chat is down");
+  }
+}
+
+/** A scanner that gives every file the same verdict, or throws when given an Error. */
+export class FixedScanner implements FileScanner {
+  readonly name = "fixed";
+  readonly scanned: AcceptedFile[] = [];
+  constructor(private readonly verdict: ScanVerdict | Error) {}
+  async scan(file: AcceptedFile): Promise<ScanVerdict> {
+    this.scanned.push(file);
+    if (this.verdict instanceof Error) throw this.verdict;
+    return this.verdict;
   }
 }
 

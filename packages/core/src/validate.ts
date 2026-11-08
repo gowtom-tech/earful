@@ -1,4 +1,5 @@
 import { DEFAULT_LIMITS, DEFAULT_MESSAGES, EMAIL_PATTERN, formatMessage, type Limits, type MessageKey, type Messages } from "./rules.js";
+import { sanitizeStructure } from "./sanitize.js";
 import { contentTypeOf, extensionOf, isVideo, sniffFile } from "./sniff.js";
 import type { AcceptedFile } from "./types.js";
 
@@ -26,9 +27,21 @@ export type ValidationErrors = Record<string, string[]>;
 
 export type ValidationResult = { ok: true; value: ValidSubmission } | { ok: false; errors: ValidationErrors };
 
+/** How files are checked; the parts of `AttachmentOptions` that validation needs. */
+export interface FilePolicy {
+  /** Accept one video per report. Default true. */
+  allowVideo?: boolean;
+  /** Keep the bytes exactly as uploaded instead of the structurally sanitized ones. Dangerous. */
+  dangerouslyKeepOriginalFiles?: boolean;
+  /** Do not enforce maxDimension, maxPixels and maxFrames. Dangerous. */
+  dangerouslySkipDimensionLimits?: boolean;
+}
+
 export interface ValidationOptions {
   limits?: Partial<Limits>;
   messages?: Partial<Messages>;
+  /** @experimental */
+  files?: FilePolicy;
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value.trim() : null);
@@ -38,6 +51,7 @@ export function validateFiles(
   files: readonly Uint8Array[],
   limits: Limits = DEFAULT_LIMITS,
   say: (key: MessageKey) => string = (key) => formatMessage(DEFAULT_MESSAGES[key], limits),
+  policy: FilePolicy = {},
 ): { accepted: AcceptedFile[]; errors: ValidationErrors } {
   const errors: ValidationErrors = {};
   if (files.length > limits.maxFiles) {
@@ -60,6 +74,10 @@ export function validateFiles(
       return;
     }
     if (isVideo(kind)) {
+      if (policy.allowVideo === false) {
+        errors[key] = [say("file.videoNotAllowed")];
+        return;
+      }
       if (bytes.length > limits.maxVideoBytes) {
         errors[key] = [say("file.videoTooLarge")];
         return;
@@ -73,8 +91,15 @@ export function validateFiles(
       errors[key] = [say("file.imageTooLarge")];
       return;
     }
+    // Cut what follows the file's end, strip metadata, check the declared size: before anything decodes it.
+    const structure = sanitizeStructure(kind, bytes, limits, { skipDimensionLimits: policy.dangerouslySkipDimensionLimits });
+    if (!structure.ok) {
+      errors[key] = [say(structure.error)];
+      return;
+    }
     total += bytes.length;
-    accepted.push({ index, kind, contentType: contentTypeOf(kind), extension: extensionOf(kind), bytes });
+    const kept = policy.dangerouslyKeepOriginalFiles ? bytes : structure.bytes;
+    accepted.push({ index, kind, contentType: contentTypeOf(kind), extension: extensionOf(kind), bytes: kept });
   });
 
   if (Object.keys(errors).length === 0 && total > limits.maxTotalFileBytes) {
@@ -106,7 +131,7 @@ export function validateSubmission(raw: RawSubmission, options: ValidationOption
   const messages: Messages = { ...DEFAULT_MESSAGES, ...options.messages };
   const say = (key: MessageKey) => formatMessage(messages[key], limits);
 
-  const files = validateFiles(raw.files ?? [], limits, say);
+  const files = validateFiles(raw.files ?? [], limits, say, options.files);
   const errors: ValidationErrors = { ...files.errors };
 
   const message = text(raw.message);
