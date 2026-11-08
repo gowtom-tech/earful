@@ -46,6 +46,34 @@ builder.Services.AddEarful(o => o.Attachments.DangerouslyKeepOriginalFiles = tru
 
 Damaged files and header bombs are still refused with that setting; add
 `dangerouslySkipDimensionLimits` only if you have a reason to accept bombs.
+### PostgreSQL: a column and a table for report events
+The PostgreSQL store (`@earful/postgres`, `Earful.PostgreSql`) needs one new column on the reports
+table and a new outbox table, even if you never use events: `setStatus` now keeps a count of status
+changes. `ensureSchema()` / `EnsureSchemaAsync()` adds both, idempotently, so a host that calls it at
+startup has nothing to do. With your own migrations, add this (shown for the default table names;
+`schemaSql()` prints it for yours):
+```sql
+ALTER TABLE feedback_reports ADD COLUMN IF NOT EXISTS status_change_count integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS feedback_outbox (
+  event_id text NOT NULL,
+  publisher text NOT NULL,
+  report_id uuid NOT NULL REFERENCES feedback_reports (id) ON DELETE CASCADE,
+  type text NOT NULL,
+  payload text NOT NULL,
+  state text NOT NULL DEFAULT 'pending',
+  attempts integer NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz,
+  locked_until timestamptz NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
+  created_at timestamptz NOT NULL,
+  delivered_at timestamptz,
+  dead_at timestamptz,
+  last_error text,
+  PRIMARY KEY (event_id, publisher)
+);
+CREATE INDEX IF NOT EXISTS feedback_outbox_due_idx ON feedback_outbox (publisher, next_attempt_at) WHERE state = 'pending';
+The outbox table is named `feedback_outbox` next to the default `feedback_reports`, and
+`<table>_outbox` next to any other table; set `outboxTable` (TypeScript) or `OutboxTableName` (.NET)
+to choose. Deleting a report deletes its events.
 
 ## From the working name (feedback-relay) to Earful 0.1
 

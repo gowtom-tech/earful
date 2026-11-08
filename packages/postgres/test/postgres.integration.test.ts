@@ -1,6 +1,6 @@
 import { createFeedbackHandler, inlineDispatcher } from "@earful/core";
 import { RecordingNotifier, sampleFile, silentLogger } from "@earful/core/testing";
-import { fileStoreConformance, services, triageStoreConformance, uniqueName } from "@earful/test-support";
+import { fileStoreConformance, outboxStoreConformance, services, triageStoreConformance, uniqueName } from "@earful/test-support";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresFeedbackStore, PostgresFileStore } from "../src/index.js";
@@ -25,11 +25,12 @@ async function freshFiles() {
 }
 
 afterAll(async () => {
-  for (const table of tables) await pool.query(`DROP TABLE IF EXISTS ${table}`);
+  for (const table of tables) await pool.query(`DROP TABLE IF EXISTS ${table}_outbox, ${table}`);
   await pool.end();
 });
 
 triageStoreConformance("PostgresFeedbackStore", freshStore);
+outboxStoreConformance("PostgresFeedbackStore", freshStore);
 fileStoreConformance("PostgresFileStore", freshFiles);
 
 describe("PostgreSQL end to end", () => {

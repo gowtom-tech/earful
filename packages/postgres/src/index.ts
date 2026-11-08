@@ -1,11 +1,17 @@
 import {
   type AcceptedFile,
+  anonymizeEventJson,
+  type ClaimedDelivery,
   type FeedbackReport,
   type FeedbackStatus,
   type FileStore,
   type ListOptions,
+  type OutboxEntry,
+  type OutboxStats,
+  type OutboxStore,
+  type RedriveFilter,
+  type StatusChange,
   type StoredFile,
-  type TriageStore,
   toIdPrefix,
 } from "@earful/core";
 
@@ -64,26 +70,45 @@ export interface PostgresFeedbackStoreOptions {
    * keys itself (other file stores).
    */
   filesTable?: string;
+  /**
+   * The event outbox table (experimental). Default "feedback_outbox" next to the default report
+   * table, otherwise "<table>_outbox".
+   */
+  outboxTable?: string;
 }
+
+const EPOCH = "1970-01-01T00:00:00.000Z";
+const iso = (d: Date) => d.toISOString();
 
 /**
  * Reports in a PostgreSQL table. Run `ensureSchema()` once (or put `schemaSql()` in your migrations).
  * Implements the triage extras: list, find by short ref, set status, anonymise on account deletion.
+ *
+ * It is also an event outbox (experimental): each delivery is a row in the outbox table, written
+ * by the same SQL statement as the report or status change it describes. One statement is one
+ * transaction, so this holds through any client (a pg pool, a shared postgres.js pool, Drizzle's
+ * client) without pinning a connection for a BEGIN ... COMMIT.
  */
-export class PostgresFeedbackStore implements TriageStore {
+export class PostgresFeedbackStore implements OutboxStore {
   readonly #db: Queryable;
   readonly #table: string;
   readonly #filesTable: string | null;
+  readonly #outbox: string;
 
   constructor(db: Queryable, options: PostgresFeedbackStoreOptions = {}) {
     this.#db = db;
     this.#table = identifier(options.table ?? "feedback_reports");
     this.#filesTable = options.filesTable ? identifier(options.filesTable) : null;
+    this.#outbox = identifier(options.outboxTable ?? (this.#table === "feedback_reports" ? "feedback_outbox" : `${this.#table}_outbox`));
   }
 
-  /** The DDL, for migration tools. Idempotent. */
+  /**
+   * The DDL, for migration tools. Idempotent, and it upgrades a table made by an earlier version:
+   * it adds the `status_change_count` column and creates the outbox table.
+   */
   schemaSql(): string {
     const index = `${this.#table.replace(".", "_")}_status_created_idx`;
+    const due = `${this.#outbox.replace(".", "_")}_due_idx`;
     return `CREATE TABLE IF NOT EXISTS ${this.#table} (
   id uuid PRIMARY KEY,
   category text NOT NULL,
@@ -98,7 +123,25 @@ export class PostgresFeedbackStore implements TriageStore {
   resolved_at timestamptz,
   resolution text
 );
-CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);`;
+CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
+ALTER TABLE ${this.#table} ADD COLUMN IF NOT EXISTS status_change_count integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS ${this.#outbox} (
+  event_id text NOT NULL,
+  publisher text NOT NULL,
+  report_id uuid NOT NULL REFERENCES ${this.#table} (id) ON DELETE CASCADE,
+  type text NOT NULL,
+  payload text NOT NULL,
+  state text NOT NULL DEFAULT 'pending',
+  attempts integer NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz,
+  locked_until timestamptz NOT NULL DEFAULT '${EPOCH}',
+  created_at timestamptz NOT NULL,
+  delivered_at timestamptz,
+  dead_at timestamptz,
+  last_error text,
+  PRIMARY KEY (event_id, publisher)
+);
+CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at) WHERE state = 'pending';`;
   }
 
   async ensureSchema(): Promise<void> {
@@ -128,6 +171,168 @@ CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
     );
   }
 
+  /** The deliveries as one JSON text parameter: every client sends text the same way. */
+  #entriesJson(entries: readonly OutboxEntry[]): string {
+    return JSON.stringify(
+      entries.map((e) => ({ event_id: e.eventId, publisher: e.publisher, type: e.type, payload: e.payload, created_at: iso(e.createdAt) })),
+    );
+  }
+
+  #insertEntries(from: string, param: number): string {
+    return `INSERT INTO ${this.#outbox} (event_id, publisher, report_id, type, payload, next_attempt_at, created_at)
+       SELECT e.event_id, e.publisher, ${from}.id, e.type, e.payload, e.created_at, e.created_at
+       FROM ${from}, json_to_recordset($${param}::text::json) AS e(event_id text, publisher text, type text, payload text, created_at timestamptz)`;
+  }
+
+  /** @experimental */
+  async saveWithEvents(r: FeedbackReport, entries: readonly OutboxEntry[]): Promise<void> {
+    if (entries.length === 0) return this.save(r);
+    // One statement: the report and its deliveries are written together or not at all.
+    await this.#db.query(
+      `WITH r AS (
+         INSERT INTO ${this.#table} (id, category, message, contact_email, page, reporter_id, user_agent, files, status, created_at, resolved_at, resolution)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10::timestamptz, $11::timestamptz, $12)
+         RETURNING id)
+       ${this.#insertEntries("r", 13)}`,
+      [
+        r.id,
+        r.category,
+        r.message,
+        r.contactEmail,
+        r.page,
+        r.reporterId,
+        r.userAgent,
+        JSON.stringify(r.files),
+        r.status,
+        r.createdAt,
+        r.resolvedAt,
+        r.resolution,
+        this.#entriesJson(entries),
+      ],
+    );
+  }
+
+  /**
+   * Optimistic: reads the status and change count, then updates only if neither moved, in the same
+   * statement as the deliveries, so the previous status and the sequence are exact. @experimental
+   */
+  async setStatusWithEvents(
+    id: string,
+    status: FeedbackStatus,
+    resolution: string | null,
+    entries: (change: StatusChange) => readonly OutboxEntry[],
+  ): Promise<boolean> {
+    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const { rows } = await this.#db.query(`SELECT status, status_change_count FROM ${this.#table} WHERE id = $1`, [id]);
+      const current = rows[0];
+      if (!current) return false;
+      const previousStatus = current.status as FeedbackStatus;
+      const count = Number(current.status_change_count ?? 0);
+      const changedAt = new Date();
+      const written = entries({ reportId: id, previousStatus, status, resolution, changedAt, sequence: count + 1 });
+      const update = `UPDATE ${this.#table}
+         SET status = $2, resolution = $3, resolved_at = $4::timestamptz, status_change_count = $5
+         WHERE id = $1 AND status = $6 AND status_change_count = $7
+         RETURNING id`;
+      const params = [
+        id,
+        status,
+        resolution,
+        status === "new" ? null : changedAt,
+        written.length > 0 ? count + 1 : count,
+        previousStatus,
+        count,
+      ];
+      const { rowCount } =
+        written.length === 0
+          ? await this.#db.query(update, params)
+          : await this.#db.query(`WITH u AS (${update}) ${this.#insertEntries("u", 8)}`, [...params, this.#entriesJson(written)]);
+      if ((rowCount ?? 0) > 0) return true;
+    }
+    throw new Error(`The status of report ${id} kept changing underneath; try again.`);
+  }
+
+  /**
+   * Leases due deliveries with FOR UPDATE SKIP LOCKED, so concurrent relays each take different
+   * rows and never wait on each other. @experimental
+   */
+  async claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]> {
+    const { rows } = await this.#db.query(
+      `UPDATE ${this.#outbox} AS o SET attempts = o.attempts + 1, locked_until = $4::timestamptz
+       FROM (
+         SELECT event_id, publisher FROM ${this.#outbox}
+         WHERE publisher = $1 AND state = 'pending' AND next_attempt_at <= $2::timestamptz AND locked_until <= $2::timestamptz
+         ORDER BY created_at, event_id
+         LIMIT $3
+         FOR UPDATE SKIP LOCKED
+       ) AS due
+       WHERE o.event_id = due.event_id AND o.publisher = due.publisher
+       RETURNING o.event_id, o.publisher, o.type, o.report_id, o.payload, o.created_at, o.attempts`,
+      [publisher, now, limit, new Date(now.getTime() + leaseMs)],
+    );
+    return rows
+      .map((row) => ({
+        eventId: String(row.event_id),
+        publisher: String(row.publisher),
+        type: String(row.type),
+        reportId: String(row.report_id),
+        payload: String(row.payload),
+        createdAt: date(row.created_at) as Date,
+        attempts: Number(row.attempts),
+      }))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.eventId.localeCompare(b.eventId));
+  }
+
+  /** @experimental */
+  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
+    await this.#db.query(
+      `UPDATE ${this.#outbox} SET state = 'delivered', delivered_at = $3::timestamptz, next_attempt_at = NULL, locked_until = '${EPOCH}', last_error = NULL
+       WHERE event_id = $1 AND publisher = $2`,
+      [eventId, publisher, at],
+    );
+  }
+
+  /** @experimental */
+  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
+    await this.#db.query(
+      `UPDATE ${this.#outbox} SET next_attempt_at = $3::timestamptz, locked_until = '${EPOCH}', last_error = $4
+       WHERE event_id = $1 AND publisher = $2 AND state = 'pending'`,
+      [eventId, publisher, nextAttemptAt, error],
+    );
+  }
+
+  /** @experimental */
+  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
+    await this.#db.query(
+      `UPDATE ${this.#outbox} SET state = 'dead', dead_at = $3::timestamptz, next_attempt_at = NULL, locked_until = '${EPOCH}', last_error = $4
+       WHERE event_id = $1 AND publisher = $2 AND state = 'pending'`,
+      [eventId, publisher, at, error],
+    );
+  }
+
+  /** @experimental */
+  async redrive(filter: RedriveFilter, now: Date): Promise<number> {
+    const { rowCount } = await this.#db.query(
+      `UPDATE ${this.#outbox} SET state = 'pending', attempts = 0, next_attempt_at = $3::timestamptz, locked_until = '${EPOCH}', dead_at = NULL
+       WHERE state = 'dead' AND ($1::text IS NULL OR publisher = $1::text) AND ($2::text IS NULL OR event_id = $2::text)`,
+      [filter.publisher ?? null, filter.eventId ?? null, now],
+    );
+    return rowCount ?? 0;
+  }
+
+  /** @experimental */
+  async outboxStats(publisher: string): Promise<OutboxStats> {
+    const { rows } = await this.#db.query(
+      `SELECT state, count(*)::int AS n, min(created_at) AS oldest FROM ${this.#outbox}
+       WHERE publisher = $1 AND state IN ('pending', 'dead') GROUP BY state`,
+      [publisher],
+    );
+    const pending = rows.find((r) => r.state === "pending");
+    const dead = rows.find((r) => r.state === "dead");
+    return { pending: Number(pending?.n ?? 0), dead: Number(dead?.n ?? 0), oldestPendingAt: pending ? date(pending.oldest) : null };
+  }
+
   async list(options: ListOptions = {}): Promise<FeedbackReport[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
     const { rows } = options.status
@@ -144,12 +349,7 @@ CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
-    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
-    const { rowCount } = await this.#db.query(
-      `UPDATE ${this.#table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1`,
-      [id, status, resolution],
-    );
-    return rowCount === 1;
+    return this.setStatusWithEvents(id, status, resolution, () => []);
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
@@ -160,11 +360,37 @@ CREATE INDEX IF NOT EXISTS ${index} ON ${this.#table} (status, created_at DESC);
       `WITH old AS (SELECT id, files FROM ${this.#table} WHERE reporter_id = $1 FOR UPDATE)${deleteFiles}
        UPDATE ${this.#table} AS t SET reporter_id = NULL, contact_email = NULL, user_agent = NULL, files = '[]'::jsonb
        FROM old WHERE t.id = old.id
-       RETURNING old.files AS files`,
+       RETURNING old.id AS id, old.files AS files`,
       [reporterId],
     );
     const fileKeys = rows.flatMap((row) => parseFiles(row.files).map((f) => f.key));
+    await this.#anonymizeEvents(rows.map((row) => String(row.id)));
     return { reports: rows.length, fileKeys };
+  }
+
+  /**
+   * Events still in the outbox lose the same fields. A second statement: the payloads are rebuilt
+   * in the same canonical form both languages write, which SQL cannot do. Running it again is
+   * harmless, so a failure here is fixed by retrying anonymizeReporter.
+   */
+  async #anonymizeEvents(reportIds: string[]): Promise<void> {
+    if (reportIds.length === 0) return;
+    const { rows } = await this.#db.query(
+      `SELECT event_id, publisher, payload FROM ${this.#outbox} WHERE report_id IN (SELECT value::uuid FROM json_array_elements_text($1::text::json))`,
+      [JSON.stringify(reportIds)],
+    );
+    if (rows.length === 0) return;
+    const scrubbed = rows.map((row) => ({
+      event_id: row.event_id,
+      publisher: row.publisher,
+      payload: anonymizeEventJson(String(row.payload)),
+    }));
+    await this.#db.query(
+      `UPDATE ${this.#outbox} AS o SET payload = s.payload
+       FROM json_to_recordset($1::text::json) AS s(event_id text, publisher text, payload text)
+       WHERE o.event_id = s.event_id AND o.publisher = s.publisher`,
+      [JSON.stringify(scrubbed)],
+    );
   }
 }
 

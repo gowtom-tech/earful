@@ -220,7 +220,7 @@ its own design ([design note 12](#design-notes)).
 | Store | Outbox |
 |---|---|
 | MongoDB / Cosmos DB (`@earful/mongodb`, `Earful.MongoDB`) | Deliveries embedded in the report document (`outbox`), so no multi-document transaction is needed, which Cosmos DB at wire version 8 cannot do. Claims are conditional `findOneAndUpdate` calls. Call `ensureIndexes()` for the `outbox.nextAttemptAt` and `outbox.state` indexes. Tested on MongoDB 8 and 4.2; TypeScript on 4.2 or Cosmos DB needs the `mongodb` driver 6, since driver 7 refuses wire version 8. |
-| PostgreSQL (`@earful/postgres`, `Earful.PostgreSql`) | Not yet: coming in a `feedback_outbox` table written in the report's transaction. |
+| PostgreSQL (`@earful/postgres`, `Earful.PostgreSql`) | A `feedback_outbox` table, one row per (event, publisher). The report (or status change) and its rows are written by **one SQL statement** (a writable CTE), which is one transaction through any client: a pg pool, a postgres.js pool shared with the app (`fromPostgresJs`), Drizzle's client. Claims use `FOR UPDATE SKIP LOCKED` with a lease. The payload is `text`, never `jsonb`, so the bytes stay as written. Upgrading an existing table: [upgrading.md](upgrading.md#postgresql-a-column-and-a-table-for-report-events). |
 | Memory (`@earful/core/testing`, `Earful.Testing`) | For tests. `RecordingPublisher` records events and can be set `down`. |
 
 ## Privacy
@@ -276,3 +276,8 @@ Decisions behind the current design, so changes to them are deliberate:
     4.2, Artemis 2.44, the Service Bus emulator 2.0 on SQL Edge 1.0.7 (arm64 and amd64), LocalStack
     4.9 (no account needed). The emulator accepts any key, so the refused-token path is tested
     against a fake `$cbs` node.
+15. **PostgreSQL writes are single statements, not BEGIN ... COMMIT.** The store reaches the
+    database through a `query()` call that a pool may send to any connection, so a multi-statement
+    transaction cannot be relied on; a writable CTE inserting the report and its outbox rows is
+    atomic on its own. Status changes are optimistic, as in MongoDB: the update only applies if the
+    status and the change count are still what was read.

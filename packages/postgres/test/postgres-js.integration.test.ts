@@ -1,6 +1,6 @@
 import { createFeedbackHandler, inlineDispatcher } from "@earful/core";
 import { RecordingNotifier, sampleFile, silentLogger } from "@earful/core/testing";
-import { fileStoreConformance, services, triageStoreConformance, uniqueName } from "@earful/test-support";
+import { fileStoreConformance, outboxStoreConformance, services, triageStoreConformance, uniqueName } from "@earful/test-support";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { fromPostgresJs, PostgresFeedbackStore, PostgresFileStore } from "../src/index.js";
@@ -52,7 +52,7 @@ const freshStore = plain.store;
 const freshFiles = plain.files;
 
 afterAll(async () => {
-  for (const table of tables) await sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+  for (const table of tables) await sql.unsafe(`DROP TABLE IF EXISTS ${table}_outbox, ${table}`);
   await sql.end();
   await drizzled.end();
 });
@@ -60,6 +60,8 @@ afterAll(async () => {
 triageStoreConformance("PostgresFeedbackStore over postgres.js", freshStore);
 fileStoreConformance("PostgresFileStore over postgres.js", freshFiles);
 triageStoreConformance("PostgresFeedbackStore over Drizzle's postgres.js client", fresh(drizzled, "pjsd").store);
+outboxStoreConformance("PostgresFeedbackStore over postgres.js", freshStore);
+outboxStoreConformance("PostgresFeedbackStore over Drizzle's postgres.js client", fresh(drizzled, "pjsd").store);
 fileStoreConformance("PostgresFileStore over Drizzle's postgres.js client", fresh(drizzled, "pjsd").files);
 
 describe("fromPostgresJs", () => {
