@@ -141,4 +141,20 @@ describe("withEvents", () => {
     expect((await store.find(r.id))?.resolution).toBeNull();
     expect(await store.setStatus(crypto.randomUUID(), "addressed")).toBe(false);
   });
+
+  it("puts who changed the status and why on the event, only when given", async () => {
+    const raw = new MemoryFeedbackStore();
+    const store = withEvents(raw, { source, publishers: [publishers[0]!] });
+    const r = report();
+    await store.save(r);
+    await store.setStatus(r.id, "dismissed", "spam", { actor: "agent:triage-bot", reason: "Looks automated" });
+    await store.setStatus(r.id, "new");
+    const [withDetails, without] = [...raw.outbox.values()]
+      .filter((d) => d.type === REPORT_STATUS_CHANGED)
+      .map((d) => JSON.parse(d.payload).data);
+    expect(withDetails).toMatchObject({ actor: "agent:triage-bot", reason: "Looks automated" });
+    expect(withDetails).not.toHaveProperty("links");
+    expect(without).not.toHaveProperty("actor");
+    expect(without).not.toHaveProperty("reason");
+  });
 });

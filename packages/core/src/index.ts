@@ -11,6 +11,7 @@ export {
   EVENT_SCHEMAS,
   type EventBuildOptions,
   type EventFile,
+  type EventLink,
   eventId,
   REPORT_CREATED,
   REPORT_STATUS_CHANGED,
@@ -21,6 +22,7 @@ export {
   reportCreatedEvent,
   reportStatusChangedEvent,
   type StatusChange,
+  type StatusChangeDetails,
   serializeEvent,
 } from "./events.js";
 export { notificationFields, renderText, toIdPrefix } from "./format.js";

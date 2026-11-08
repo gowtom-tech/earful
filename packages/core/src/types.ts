@@ -2,8 +2,7 @@
  * The extension points. A storage or notification adapter implements one of these small
  * interfaces and nothing else; see docs/adapters.md.
  */
-
-import type { StatusChange } from "./events.js";
+import type { StatusChange, StatusChangeDetails } from "./events.js";
 import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
@@ -69,7 +68,11 @@ export interface TriageStore extends FeedbackStore {
   list(options?: ListOptions): Promise<FeedbackReport[]>;
   /** By full id or a unique prefix (the short ref in notifications). Null when none or ambiguous. */
   find(idOrPrefix: string): Promise<FeedbackReport | null>;
-  setStatus(id: string, status: FeedbackStatus, resolution?: string | null): Promise<boolean>;
+  /**
+   * `details` (experimental) says who made the change and why; only a store from `withEvents`
+   * uses it, to put them on the status_changed event. Other stores ignore it.
+   */
+  setStatus(id: string, status: FeedbackStatus, resolution?: string | null, details?: StatusChangeDetails): Promise<boolean>;
   /**
    * For account deletion: keeps the reports but removes what identifies the person (reporter id,
    * reply email, user agent, attached files list). Returns the reports' file keys so the caller can

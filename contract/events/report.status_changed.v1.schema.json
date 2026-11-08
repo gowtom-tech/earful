@@ -4,6 +4,13 @@
   "title": "dev.earful.report.status_changed.v1",
   "description": "A CloudEvents 1.0 event (structured JSON mode) sent once per publisher when a report's triage status changes. Experimental.",
   "type": "object",
+  "$defs": {
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A triage status. An open set: today new, addressed or dismissed; more will come (e.g. in_progress, declined). Consumers must accept values they do not know."
+    }
+  },
   "additionalProperties": false,
   "required": ["specversion", "id", "source", "type", "subject", "time", "datacontenttype", "dataschema", "data"],
   "properties": {
@@ -22,10 +29,29 @@
       "properties": {
         "reportId": { "type": "string", "format": "uuid" },
         "shortRef": { "type": "string", "pattern": "^[0-9a-f]{8}$" },
-        "previousStatus": { "enum": ["new", "addressed", "dismissed"] },
-        "status": { "enum": ["new", "addressed", "dismissed"] },
+        "previousStatus": { "$ref": "#/$defs/status" },
+        "status": { "$ref": "#/$defs/status" },
         "resolution": { "type": ["string", "null"] },
-        "changedAt": { "type": "string", "format": "date-time" }
+        "changedAt": { "type": "string", "format": "date-time" },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Who made the change, as the host names them (e.g. \"user:42\", \"agent:triage-bot\"). Present only when given."
+        },
+        "reason": { "type": "string", "description": "Why, in the actor's words. Present only when given." },
+        "links": {
+          "type": "array",
+          "description": "Related resources, e.g. the pull request that fixed it. Present only when given.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rel", "href"],
+            "properties": {
+              "rel": { "type": "string", "minLength": 1, "description": "What the link is, e.g. \"pull-request\", \"issue\"." },
+              "href": { "type": "string", "format": "uri" }
+            }
+          }
+        }
       }
     }
   }

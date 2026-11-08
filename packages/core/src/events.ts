@@ -6,6 +6,12 @@
  */
 import type { FeedbackReport, FeedbackStatus } from "./types.js";
 
+/*
+ * The outbox and the relay know nothing of these types: a delivery is an id, a type string and
+ * opaque JSON. A new event type (e.g. a future dev.earful.report.decision_recorded.v1) needs a
+ * builder here and nothing in the stores or the relay.
+ */
+
 /** @experimental */
 export const REPORT_CREATED = "dev.earful.report.created.v1";
 /** @experimental */
@@ -46,14 +52,37 @@ export interface ReportCreatedData {
   contactEmail?: string | null;
 }
 
-/** `data` of `dev.earful.report.status_changed.v1`. @experimental */
+/** A related resource, e.g. `{ rel: "pull-request", href: "https://github.com/acme/shop/pull/42" }`. @experimental */
+export interface EventLink {
+  rel: string;
+  href: string;
+}
+
+/**
+ * `data` of `dev.earful.report.status_changed.v1`. The statuses are an **open set**: today new,
+ * addressed or dismissed, with more to come (in_progress, declined...), so consumers must accept
+ * values they do not know. `actor`, `reason` and `links` are present only when given.
+ *
+ * @experimental
+ */
 export interface ReportStatusChangedData {
   reportId: string;
   shortRef: string;
-  previousStatus: FeedbackStatus;
-  status: FeedbackStatus;
+  previousStatus: string;
+  status: string;
   resolution: string | null;
   changedAt: string;
+  actor?: string;
+  reason?: string;
+  links?: EventLink[];
+}
+
+/** Who changed a status and why, carried by its event (not stored on the report). @experimental */
+export interface StatusChangeDetails {
+  /** As the host names them, e.g. "user:42" or "agent:triage-bot". */
+  actor?: string;
+  reason?: string;
+  links?: EventLink[];
 }
 
 /** One event, as it is sent. @experimental */
@@ -71,8 +100,8 @@ export interface ReportEvent<T extends ReportEventType = ReportEventType> {
   data: T extends typeof REPORT_CREATED ? ReportCreatedData : ReportStatusChangedData;
 }
 
-/** A status change, as the store saw it when it made it. @experimental */
-export interface StatusChange {
+/** A status change, as the store saw it when it made it, plus who made it and why. @experimental */
+export interface StatusChange extends StatusChangeDetails {
   reportId: string;
   previousStatus: FeedbackStatus;
   status: FeedbackStatus;
@@ -98,7 +127,12 @@ export interface EventBuildOptions {
   includeContactEmail?: boolean;
 }
 
-/** Builds `dev.earful.report.created.v1`. @experimental */
+/**
+ * Builds `dev.earful.report.created.v1`. `files` are the report's stored files, the keys the file
+ * store returned (after any sanitising), never the uploads as received and never their bytes.
+ *
+ * @experimental
+ */
 export function reportCreatedEvent(report: FeedbackReport, options: EventBuildOptions): ReportEvent<typeof REPORT_CREATED> {
   const data: ReportCreatedData = {
     reportId: report.id,
@@ -117,14 +151,24 @@ export function reportCreatedEvent(report: FeedbackReport, options: EventBuildOp
 
 /** Builds `dev.earful.report.status_changed.v1`. @experimental */
 export function reportStatusChangedEvent(change: StatusChange, options: EventBuildOptions): ReportEvent<typeof REPORT_STATUS_CHANGED> {
-  return envelope(REPORT_STATUS_CHANGED, change.reportId, change.sequence, options.source, change.changedAt, {
-    reportId: change.reportId,
-    shortRef: shortRefOf(change.reportId),
-    previousStatus: change.previousStatus,
-    status: change.status,
-    resolution: change.resolution,
-    changedAt: iso(change.changedAt),
-  });
+  return envelope(
+    REPORT_STATUS_CHANGED,
+    change.reportId,
+    change.sequence,
+    options.source,
+    change.changedAt,
+    statusData({
+      reportId: change.reportId,
+      shortRef: shortRefOf(change.reportId),
+      previousStatus: change.previousStatus,
+      status: change.status,
+      resolution: change.resolution,
+      changedAt: iso(change.changedAt),
+      actor: change.actor,
+      reason: change.reason,
+      links: change.links,
+    }),
+  );
 }
 
 function envelope<T extends ReportEventType>(
@@ -192,14 +236,21 @@ function createdData(d: ReportCreatedData): ReportCreatedData {
   return ordered;
 }
 
-const statusData = (d: ReportStatusChangedData): ReportStatusChangedData => ({
-  reportId: d.reportId,
-  shortRef: d.shortRef,
-  previousStatus: d.previousStatus,
-  status: d.status,
-  resolution: d.resolution,
-  changedAt: d.changedAt,
-});
+function statusData(d: ReportStatusChangedData): ReportStatusChangedData {
+  const ordered: ReportStatusChangedData = {
+    reportId: d.reportId,
+    shortRef: d.shortRef,
+    previousStatus: d.previousStatus,
+    status: d.status,
+    resolution: d.resolution,
+    changedAt: d.changedAt,
+  };
+  // Optional, and left out (not null) when absent, so adding them later changed no existing event.
+  if (d.actor !== undefined && d.actor !== null) ordered.actor = d.actor;
+  if (d.reason !== undefined && d.reason !== null) ordered.reason = d.reason;
+  if (d.links !== undefined && d.links !== null) ordered.links = d.links.map((l) => ({ rel: l.rel, href: l.href }));
+  return ordered;
+}
 
 /**
  * For account deletion: the same event without what identifies the person (reporter id, reply

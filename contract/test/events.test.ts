@@ -27,6 +27,9 @@ const outputs: Record<string, string> = {
   "report.created.json": serializeEvent(reportCreatedEvent(report, { source: input.source })),
   "report.created.contact-email.json": serializeEvent(reportCreatedEvent(report, { source: input.source, includeContactEmail: true })),
   "report.status_changed.json": serializeEvent(reportStatusChangedEvent(change, { source: input.source })),
+  "report.status_changed.details.json": serializeEvent(
+    reportStatusChangedEvent({ ...change, ...input.statusChangeDetails }, { source: input.source }),
+  ),
 };
 
 if (process.env.EARFUL_UPDATE_GOLDEN === "1") {
@@ -52,9 +55,30 @@ describe("event contract (golden files)", () => {
       expect(createdSchema.errors ?? [], name).toEqual([]);
       expect(ok).toBe(true);
     }
-    const ok = statusSchema(JSON.parse(readFileSync(join(golden, "report.status_changed.json"), "utf8")));
-    expect(statusSchema.errors ?? []).toEqual([]);
-    expect(ok).toBe(true);
+    for (const name of ["report.status_changed.json", "report.status_changed.details.json"]) {
+      const ok = statusSchema(JSON.parse(readFileSync(join(golden, name), "utf8")));
+      expect(statusSchema.errors ?? [], name).toEqual([]);
+      expect(ok).toBe(true);
+    }
+  });
+
+  it("treats statuses as an open set, so a status added later validates", () => {
+    const later = JSON.parse(outputs["report.status_changed.json"]!);
+    later.data.status = "declined";
+    later.data.previousStatus = "in_progress";
+    expect(statusSchema(later)).toBe(true);
+  });
+
+  it("leaves actor, reason and links out when not given", () => {
+    expect(Object.keys(JSON.parse(outputs["report.status_changed.json"]!).data)).toEqual([
+      "reportId",
+      "shortRef",
+      "previousStatus",
+      "status",
+      "resolution",
+      "changedAt",
+    ]);
+    expect(JSON.parse(outputs["report.status_changed.details.json"]!).data).toMatchObject(input.statusChangeDetails);
   });
 
   it("never carries file bytes, and the reply email only on opt-in", () => {

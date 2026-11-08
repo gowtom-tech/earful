@@ -4,7 +4,15 @@
  *
  * @experimental The whole events API may change in any minor release (docs/versioning.md).
  */
-import { eventId, REPORT_CREATED, REPORT_STATUS_CHANGED, reportCreatedEvent, reportStatusChangedEvent, serializeEvent } from "./events.js";
+import {
+  eventId,
+  REPORT_CREATED,
+  REPORT_STATUS_CHANGED,
+  reportCreatedEvent,
+  reportStatusChangedEvent,
+  type StatusChangeDetails,
+  serializeEvent,
+} from "./events.js";
 import type {
   ClaimedDelivery,
   EventPublisher,
@@ -108,10 +116,14 @@ class EventingStore implements OutboxStore {
     return this.inner.saveWithEvents(report, entries);
   }
 
-  setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
+  setStatus(id: string, status: FeedbackStatus, resolution: string | null = null, details: StatusChangeDetails = {}): Promise<boolean> {
     return this.inner.setStatusWithEvents(id, status, resolution, (change) => {
       if (change.previousStatus === change.status) return [];
-      const payload = serializeEvent(reportStatusChangedEvent(change, { source: this.options.source }));
+      const event = reportStatusChangedEvent(
+        { ...change, actor: details.actor, reason: details.reason, links: details.links },
+        { source: this.options.source },
+      );
+      const payload = serializeEvent(event);
       const createdAt = this.now();
       return this.options.publishers.map((p) => ({
         eventId: eventId(id, REPORT_STATUS_CHANGED, change.sequence),

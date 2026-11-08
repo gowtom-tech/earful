@@ -139,6 +139,19 @@ describe("relayOnce", () => {
     expect((await pass).slow).toMatchObject({ delivered: 1 });
   });
 
+  it("relays an event type it has never heard of, untouched (the outbox is generic)", async () => {
+    const hook = new RecordingPublisher("hook");
+    const raw = new MemoryFeedbackStore();
+    const r = report();
+    const type = "dev.earful.report.decision_recorded.v1";
+    const json = JSON.stringify({ id: `${r.id}:${type}:1`, type, data: { decision: "pursue" } });
+    await raw.saveWithEvents(r, [
+      { eventId: `${r.id}:${type}:1`, publisher: "hook", type, reportId: r.id, payload: json, createdAt: new Date() },
+    ]);
+    expect((await relayOnce({ store: raw, publishers: [hook] })).hook).toMatchObject({ delivered: 1 });
+    expect(hook.events).toEqual([{ id: `${r.id}:${type}:1`, type, reportId: r.id, json }]);
+  });
+
   it("aborts a publish that takes longer than the timeout and retries it", async () => {
     const hanging: EventPublisher = {
       name: "hanging",
