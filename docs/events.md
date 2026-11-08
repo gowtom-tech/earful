@@ -99,7 +99,7 @@ against [`contract/events/golden`](../contract/events/golden)):
 | Type | When | `data` |
 |---|---|---|
 | `dev.earful.report.created.v1` | a report is stored | as above; `contactEmail` only for publishers that opt in |
-| `dev.earful.report.status_changed.v1` | `setStatus` changes the status (setting the same status again sends nothing) | `reportId`, `shortRef`, `previousStatus`, `status`, `resolution`, `changedAt` |
+| `dev.earful.report.status_changed.v1` | `setStatus` changes the status (setting the same status again sends nothing) | `reportId`, `shortRef`, `previousStatus`, `status`, `resolution`, `changedAt`; and `actor`, `reason`, `links` (`[{ rel, href }]`) only when given |
 
 - **`id`** is `{reportId}:{type}:{sequence}`: 1 for `created`, and 1, 2, 3... for each status change
   of that report. It is stable across retries and is the idempotency key everywhere (the webhook-id,
@@ -108,6 +108,24 @@ against [`contract/events/golden`](../contract/events/golden)):
   [`report.status_changed.v1`](../contract/events/report.status_changed.v1.schema.json). Both refuse
   fields they do not know; a new field means a `.v2` type.
 - `message` is visitor text: never act on mentions or markup in it.
+- **Statuses are an open set.** Today `new`, `addressed` and `dismissed`; more will come (for
+  example `in_progress` and `declined`, when agents record decisions). Accept values you do not
+  know rather than failing on them.
+- `files` are the report's **stored** files: the keys the file store returned, after any
+  sanitising, never the uploads as received.
+
+Say who changed a status, and why, when you set it; both go on the event (not on the report):
+
+```ts
+await store.setStatus(id, "dismissed", "spam", { actor: "agent:triage-bot", reason: "Looks automated" });
+```
+
+```csharp
+await triage.SetStatusAsync(id, FeedbackStatus.Dismissed, "spam", new StatusChangeDetails("agent:triage-bot", "Looks automated"));
+```
+
+New event types (a future `dev.earful.report.decision_recorded.v1`, say) need only a builder: the
+outbox and the relay carry any type as an id, a type string and opaque JSON.
 
 ## Webhooks
 
@@ -132,7 +150,8 @@ const event = await verifyWebhook(secret, request.headers, await request.text())
 StandardWebhooks.Verify(secret, name => request.Headers[name].FirstOrDefault(), body, DateTimeOffset.UtcNow);
 ```
 
-Both reject timestamps more than five minutes away, which limits replays.
+Both reject timestamps more than five minutes away, which limits replays. The secret must decode
+to 24 to 64 bytes, as the spec says.
 
 ## Operating it
 
@@ -166,3 +185,35 @@ Both reject timestamps more than five minutes away, which limits replays.
 - The user agent is never sent.
 - `anonymizeReporter` also strips the reporter id, reply email and file keys from events still in
   the outbox. Events already delivered are the target's to delete.
+
+## Design notes
+
+Decisions behind the current design, so changes to them are deliberate:
+
+1. **One store object.** `withEvents` (TypeScript) returns the store to use everywhere; a status
+   changed through the raw store sends no event. In .NET, adding a publisher makes `IFeedbackStore`
+   and `ITriageStore` resolve to the event-writing store.
+2. **Status changes** send an event only when the status actually changes. Their sequence is a
+   per-report counter kept with the report (MongoDB: `statusChangeCount`), updated optimistically
+   against the previous status and count, so it is exact under concurrent changes.
+3. **One payload per (event, publisher)**, stored as the exact JSON string, because the reply email
+   is per publisher. A store must keep the bytes as written: PostgreSQL uses `json` or `text`, never
+   `jsonb`, which reorders keys.
+4. **Account deletion** strips the reporter id, reply email and file keys from events still in the
+   outbox.
+5. **`dataschema`** points at the schema on GitHub until the docs site has a domain.
+6. **Defaults:** first retry after 3 minutes, doubling to a 12-hour cap, times a random 0.5 to 1;
+   10 attempts span about a day. A lease lasts 2 minutes and must outlast the 30-second publish
+   timeout.
+7. **Attempts are counted when a delivery is claimed**, so a relay that crashes on an event still
+   gets it to dead. A relay that stops hands back what it leased but had not sent.
+8. **MongoDB:** single-field indexes (`outbox.nextAttemptAt`, `outbox.state`), since Cosmos DB takes
+   no compound index over arrays. Delivered and dead deliveries clear `nextAttemptAt`, so they leave
+   the claim index. One claim leases every due delivery in a document, so it can return a little
+   more than `limit`.
+9. **TypeScript on MongoDB 4.2 or Cosmos DB needs the `mongodb` driver 6**: driver 7 refuses wire
+   version 8.
+10. **Webhooks** never follow redirects (a redirect is a failure), time out after 10 seconds, and
+    need a 24 to 64 byte secret.
+11. **.NET opt-in** is the diagnostic `EARFUL001`; the stores that implement the outbox suppress it
+    locally, with the reason in a comment.
