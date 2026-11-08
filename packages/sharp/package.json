@@ -1,0 +1,17 @@
+{
+  "name": "@earful/sharp",
+  "version": "0.1.0",
+  "description": "Re-encodes Earful picture attachments with sharp (libvips), so only the picture itself is kept.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"],
+  "scripts": { "build": "tsc -p tsconfig.build.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "peerDependencies": { "@earful/core": "workspace:^", "sharp": ">=0.34" },
+  "devDependencies": { "@earful/core": "workspace:*", "@earful/test-support": "workspace:*", "sharp": "^0.35.5" },
+  "engines": { "node": ">=20" },
+  "keywords": ["feedback", "sharp", "libvips", "exif", "earful"]
+}
