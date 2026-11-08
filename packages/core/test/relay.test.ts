@@ -1,5 +1,5 @@
 import { report } from "@earful/test-support";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { REPORT_CREATED } from "../src/events.js";
 import { withEvents } from "../src/outbox.js";
 import { backoffDelay, relayOnce, startEventRelay } from "../src/relay.js";
@@ -129,16 +129,19 @@ describe("relayOnce", () => {
 
   it("does not wait for a slow publisher before serving the others", async () => {
     let release = () => {};
+    let served = () => {};
+    const fastServed = new Promise<void>((r) => (served = r));
     const slow: EventPublisher = { name: "slow", publish: () => new Promise<void>((r) => (release = r)) };
-    const fast = new RecordingPublisher("fast");
+    const fast: EventPublisher = { name: "fast", publish: async () => served() };
     const { c, store } = await setup([slow, fast]);
     const pass = relayOnce({ store, publishers: [slow, fast], now: c.now });
-    // The slow publish is still hanging (released only below), yet the fast one gets through.
-    const deadline = Date.now() + 5_000;
-    while (fast.events.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
-    expect(fast.events).toHaveLength(1);
+    // The slow publish is released only after the fast one has been served.
+    await fastServed;
     release();
-    expect((await pass).slow).toMatchObject({ delivered: 1 });
+    expect(await pass).toEqual({
+      slow: { claimed: 1, delivered: 1, failed: 0, dead: 0 },
+      fast: { claimed: 1, delivered: 1, failed: 0, dead: 0 },
+    });
   });
 
   it("relays an event type it has never heard of, untouched (the outbox is generic)", async () => {
@@ -173,7 +176,14 @@ describe("startEventRelay", () => {
     await relay.stop();
   });
 
+  // Fake timers: the relay's intervals, backoff and clock all run on test time, so the outcome
+  // does not depend on how fast the machine is.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("delivers every event exactly once per publisher across a restart while the target was down", async () => {
+    vi.useFakeTimers();
     const hook = new RecordingPublisher("hook");
     const desk = new RecordingPublisher("desk", true);
     hook.down = true;
@@ -191,7 +201,7 @@ describe("startEventRelay", () => {
       ids.push(`${r.id}:${REPORT_CREATED}:1`);
     }
     await store.setStatus(ids[0]!.split(":")[0]!, "addressed", "done");
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(hook.events).toHaveLength(0);
 
     // 3. The relay stops and a new one starts (a deploy). 4. The publishers come back.
@@ -199,9 +209,9 @@ describe("startEventRelay", () => {
     const second = startEventRelay(opts);
     hook.down = false;
     desk.down = false;
-    const deadline = Date.now() + 5_000;
-    while ((hook.events.length < 6 || desk.events.length < 6) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    await new Promise((r) => setTimeout(r, 50));
+    // Backoff is capped at 20 ms and the interval is 5 ms: a second of test time makes every
+    // delivery due many times over, so a duplicate would show up here.
+    await vi.advanceTimersByTimeAsync(1_000);
     await second.stop();
 
     // 5. Every event, exactly once per publisher, by id.
@@ -222,12 +232,13 @@ describe("startEventRelay", () => {
   });
 
   it("reports what is waiting after each pass", async () => {
+    vi.useFakeTimers();
     const hook = new RecordingPublisher("hook");
     hook.down = true;
     const { store } = await setup([hook], 2);
     const seen: unknown[] = [];
     const relay = startEventRelay({ store, publishers: [hook], intervalMs: 5, logger: silentLogger, onStats: (s) => seen.push(s) });
-    while (seen.length === 0) await new Promise((r) => setTimeout(r, 5));
+    await vi.advanceTimersByTimeAsync(0);
     await relay.stop();
     expect(seen[0]).toMatchObject({ hook: { pending: 2, dead: 0 } });
     expect((seen[0] as { hook: { oldestPendingAt: Date } }).hook.oldestPendingAt).toBeInstanceOf(Date);

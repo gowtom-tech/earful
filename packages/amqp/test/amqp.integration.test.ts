@@ -112,8 +112,18 @@ describe("RabbitMQ 4", () => {
     const port = await freePort();
     const publisher = new AmqpPublisher({ url: `amqp://earful:earful@127.0.0.1:${port}`, address: `/queues/${queue}`, timeoutMs: 2_000 });
     opened.push(publisher);
-    const store = withEvents(new MemoryFeedbackStore(), { source: "https://shop.example", publishers: [publisher] });
-    const relayOptions = { store, publishers: [publisher], intervalMs: 20, backoffBaseMs: 20, backoffMaxMs: 100, logger: silentLogger };
+    const raw = new MemoryFeedbackStore();
+    const store = withEvents(raw, { source: "https://shop.example", publishers: [publisher] });
+    // maxAttempts is out of reach: how many attempts fit in the outage depends on the machine.
+    const relayOptions = {
+      store,
+      publishers: [publisher],
+      intervalMs: 20,
+      backoffBaseMs: 20,
+      backoffMaxMs: 100,
+      maxAttempts: 1_000,
+      logger: silentLogger,
+    };
     const first = startEventRelay(relayOptions);
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) {
@@ -121,7 +131,8 @@ describe("RabbitMQ 4", () => {
       await store.save(r);
       ids.push(`${r.id}:${REPORT_CREATED}:1`);
     }
-    await new Promise((r) => setTimeout(r, 300));
+    // Wait until the outage has actually been met: every delivery tried and failed at least once.
+    await until(() => raw.outbox.size === 5 && [...raw.outbox.values()].every((d) => d.attempts >= 1 && d.lastError !== null));
     await first.stop();
     expect(messages).toHaveLength(0);
 

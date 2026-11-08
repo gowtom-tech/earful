@@ -172,8 +172,12 @@ public sealed class AmqpPublisherTests
             BackoffBase = TimeSpan.FromMilliseconds(20),
             BackoffMax = TimeSpan.FromMilliseconds(100),
             PublishTimeout = TimeSpan.FromSeconds(3),
+
+            // Out of reach: how many attempts fit in the outage depends on the machine.
+            MaxAttempts = 1_000,
         };
-        var store = (ITriageStore)EventingStore.Wrap(new MemoryFeedbackStore(), [publisher], options);
+        var raw = new MemoryFeedbackStore();
+        var store = (ITriageStore)EventingStore.Wrap(raw, [publisher], options);
         var ids = new List<string>();
         using (var relay = new EventRelay(store, [publisher], options))
         {
@@ -186,7 +190,10 @@ public sealed class AmqpPublisherTests
                 ids.Add(ReportEvents.EventId(report.Id, ReportEventTypes.Created, 1));
             }
 
-            await Task.Delay(300, Ct);
+            // Wait until the outage has actually been met: every delivery tried and failed at least once.
+            var outage = DateTime.UtcNow.AddSeconds(10);
+            while (!(raw.Outbox.Count == 5 && raw.Outbox.Values.All(d => d.Attempts >= 1 && d.LastError is not null)) && DateTime.UtcNow < outage)
+                await Task.Delay(10, Ct);
             await first.StopAsync(Ct);
         }
 

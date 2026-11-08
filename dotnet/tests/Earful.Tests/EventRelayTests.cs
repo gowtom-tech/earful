@@ -267,6 +267,9 @@ public class EventRelayTests
             Interval = TimeSpan.FromMilliseconds(5),
             BackoffBase = TimeSpan.FromMilliseconds(5),
             BackoffMax = TimeSpan.FromMilliseconds(20),
+
+            // Out of reach: how many attempts fit in the outage depends on the machine.
+            MaxAttempts = 1_000,
         };
         var store = (ITriageStore)EventingStore.Wrap(raw, [hook, desk], options);
 
@@ -278,7 +281,10 @@ public class EventRelayTests
             for (var i = 0; i < 5; i++)
                 await store.SaveAsync(NewReport(), Ct);
             await store.SetStatusAsync(raw.Reports.Keys.First(), FeedbackStatus.Addressed, "done", Ct);
-            await Task.Delay(50, Ct);
+            // Wait until the outage has actually been met: every delivery tried and failed at least once.
+            var outage = DateTime.UtcNow.AddSeconds(10);
+            while (!(raw.Outbox.Count == 12 && raw.Outbox.Values.All(d => d.Attempts >= 1 && d.LastError is not null)) && DateTime.UtcNow < outage)
+                await Task.Delay(10, Ct);
             Assert.Empty(hook.Events);
 
             // 3. The relay stops (a deploy) ...

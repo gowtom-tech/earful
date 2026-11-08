@@ -75,7 +75,16 @@ describe("Azure Service Bus (emulator)", () => {
       await store.save(r);
       ids.push(`${r.id}:${REPORT_CREATED}:1`);
     }
-    const relay = startEventRelay({ store, publishers: [publisher], intervalMs: 20, logger: silentLogger });
+    // A short backoff: with the default (3 minutes) one transient failure would outlast the test.
+    const relay = startEventRelay({
+      store,
+      publishers: [publisher],
+      intervalMs: 20,
+      backoffBaseMs: 20,
+      backoffMaxMs: 100,
+      maxAttempts: 1_000,
+      logger: silentLogger,
+    });
     const received = await drain("earful-relay", 3);
     await relay.stop();
     expect(received.map((m) => m.messageId).sort()).toEqual(ids.sort());

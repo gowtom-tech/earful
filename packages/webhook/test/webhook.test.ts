@@ -80,7 +80,7 @@ async function receiver(statuses: number[], delayMs = 0) {
         res.statusCode = statuses[Math.min(received.length - 1, statuses.length - 1)] ?? 200;
         if (res.statusCode === 302) res.setHeader("location", "https://elsewhere.example/");
         res.end("ok");
-      }, delayMs);
+      }, delayMs).unref();
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -122,10 +122,12 @@ describe("WebhookPublisher", () => {
   });
 
   it("gives up after the timeout", async () => {
-    const { url } = await receiver([200], 2_000);
-    const started = Date.now();
-    await expect(new WebhookPublisher({ url, secret, timeoutMs: 100 }).publish(event, AbortSignal.timeout(5000))).rejects.toThrow();
-    expect(Date.now() - started).toBeLessThan(1_500);
+    // The receiver never answers, so only the publisher's own timeout can end the request.
+    const { url } = await receiver([200], 60 * 60 * 1000);
+    const error = await new WebhookPublisher({ url, secret, timeoutMs: 100 })
+      .publish(event, new AbortController().signal)
+      .catch((e: unknown) => e);
+    expect((error as Error).name).toBe("TimeoutError");
   });
 
   it("defaults its name to webhook and never carries the email unless told to", () => {

@@ -97,10 +97,13 @@ describe("SQS", () => {
     // A client that gives up quickly while the endpoint is down.
     const client = new SQSClient({ region, endpoint: down, maxAttempts: 1 });
     const publisher = new SqsPublisher({ queueUrl: url.replace(new URL(url).origin, down), client });
-    const store = withEvents(new MemoryFeedbackStore(), { source: "https://shop.example", publishers: [publisher] });
+    const raw = new MemoryFeedbackStore();
+    const store = withEvents(raw, { source: "https://shop.example", publishers: [publisher] });
     const options = {
       store,
       publishers: [publisher],
+      // Out of reach: how many attempts fit in the outage depends on the machine.
+      maxAttempts: 1_000,
       intervalMs: 20,
       backoffBaseMs: 20,
       backoffMaxMs: 100,
@@ -114,7 +117,14 @@ describe("SQS", () => {
       await store.save(r);
       ids.push(`${r.id}:${REPORT_CREATED}:1`);
     }
-    await new Promise((r) => setTimeout(r, 300));
+    // Wait until the outage has actually been met: every delivery tried and failed at least once.
+    const deadline = Date.now() + 10_000;
+    while (
+      !(raw.outbox.size === 5 && [...raw.outbox.values()].every((d) => d.attempts >= 1 && d.lastError !== null)) &&
+      Date.now() < deadline
+    ) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
     await first.stop();
 
     const target = new URL(endpoint);

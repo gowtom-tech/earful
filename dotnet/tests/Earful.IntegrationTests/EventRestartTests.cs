@@ -28,6 +28,9 @@ public sealed class EventRestartTests : IAsyncLifetime
             Interval = TimeSpan.FromMilliseconds(10),
             BackoffBase = TimeSpan.FromMilliseconds(10),
             BackoffMax = TimeSpan.FromMilliseconds(40),
+
+            // Out of reach: how many attempts fit in the outage depends on the machine.
+            MaxAttempts = 1_000,
         };
         var store = (ITriageStore)EventingStore.Wrap(raw, publishers, options);
         var service = new FeedbackService(store, [], new InlineDispatcher());
@@ -45,7 +48,13 @@ public sealed class EventRestartTests : IAsyncLifetime
             }
 
             await store.SetStatusAsync(ids[0], FeedbackStatus.Addressed, "fixed", Ct);
-            await Task.Delay(100, Ct);
+
+            // Wait until the outage has actually been met: every delivery tried and failed at least once.
+            var reports = _database.GetCollection<global::MongoDB.Bson.BsonDocument>("feedback_reports");
+            var untried = global::MongoDB.Bson.BsonDocument.Parse("{ outbox: { $elemMatch: { $or: [ { attempts: 0 }, { lastError: null } ] } } }");
+            var outage = DateTime.UtcNow.AddSeconds(10);
+            while (await reports.CountDocumentsAsync(untried, cancellationToken: Ct) > 0 && DateTime.UtcNow < outage)
+                await Task.Delay(10, Ct);
             Assert.Empty(hook.Events);
 
             // 3. The relay stops ...

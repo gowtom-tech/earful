@@ -32,7 +32,8 @@ it("delivers every event exactly once per publisher across a relay restart while
   const publishers = [hook, desk];
   const store = withEvents(raw, { source: "https://shop.example", publishers });
   const handler = createFeedbackHandler({ store, logger: silentLogger, rateLimiter: false });
-  const relayOptions = { store, publishers, intervalMs: 10, backoffBaseMs: 10, backoffMaxMs: 40, logger: silentLogger };
+  // maxAttempts is out of reach: how many attempts fit in the outage depends on the machine.
+  const relayOptions = { store, publishers, intervalMs: 10, backoffBaseMs: 10, backoffMaxMs: 40, maxAttempts: 1_000, logger: silentLogger };
 
   // 1. The targets are down. 2. Reports arrive over HTTP, and one is triaged.
   const first = startEventRelay(relayOptions);
@@ -49,7 +50,14 @@ it("delivers every event exactly once per publisher across a relay restart while
     ids.push(((await response.json()) as { id: string }).id);
   }
   await store.setStatus(ids[0]!, "addressed", "fixed");
-  await new Promise((r) => setTimeout(r, 100));
+  // Wait until the outage has actually been met: every delivery tried and failed at least once.
+  const deadline = Date.now() + 10_000;
+  while (
+    (await raw.collection.countDocuments({ outbox: { $elemMatch: { $or: [{ attempts: 0 }, { lastError: null }] } } })) > 0 &&
+    Date.now() < deadline
+  ) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
   expect(hook.events).toHaveLength(0);
 
   // 3. The relay stops and a new one starts. 4. The targets come back.
