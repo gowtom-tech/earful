@@ -10,6 +10,7 @@ export { notificationFields, renderText, toIdPrefix } from "./format.js";
 export { createFeedbackHandler, type FeedbackHandler, type FeedbackHandlerOptions, problem } from "./http.js";
 export { type TokenBucketOptions, TokenBucketRateLimiter } from "./rate-limit.js";
 export * from "./rules.js";
+export { type SanitizeError, type SanitizeOptions, type SanitizeResult, sanitizeStructure } from "./sanitize.js";
 export {
   createFeedbackService,
   type FeedbackService,

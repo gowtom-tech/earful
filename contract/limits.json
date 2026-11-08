@@ -1,5 +1,5 @@
 {
-  "$comment": "Default limits of contract v1. Every implementation's defaults must equal these; a test in each one checks it.",
+  "$comment": "Default limits of contract v1. Every implementation's defaults must equal these; a test in each one checks it. maxDimension, maxPixels and maxFrames are read from each picture's or video's headers before anything decodes it.",
   "maxMessageLength": 2000,
   "maxEmailLength": 320,
   "maxPageLength": 200,
@@ -8,6 +8,9 @@
   "maxVideoBytes": 8388608,
   "maxTotalFileBytes": 9961472,
   "maxRequestBytes": 10485760,
+  "maxDimension": 10000,
+  "maxPixels": 40000000,
+  "maxFrames": 1000,
   "categories": [
     "bug",
     "idea",

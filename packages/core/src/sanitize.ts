@@ -1,0 +1,728 @@
+/**
+ * The structural sanitizer: parses each accepted format just far enough to cut anything after the
+ * file's proper end, drop metadata (EXIF, GPS, XMP, comments, location boxes), and read the
+ * declared dimensions before anything decodes the pixels. It never decodes, so it cannot be hit by
+ * a decoder bug, and it needs no dependency.
+ *
+ * The rules are part of contract v1 (docs/contract.md, "Sanitizing") and the .NET implementation
+ * produces byte-identical output; contract/sanitize holds the golden files both are tested against.
+ */
+import type { Limits } from "./rules.js";
+import type { FileKind } from "./sniff.js";
+
+/** Why a file was refused, as a message key. */
+export type SanitizeError = "file.malformed" | "file.dimensionsTooLarge" | "file.tooManyFrames";
+
+/** The outcome of {@link sanitizeStructure}. */
+export type SanitizeResult =
+  | { ok: true; bytes: Uint8Array; width: number; height: number; frames: number }
+  | { ok: false; error: SanitizeError };
+
+/** Options of {@link sanitizeStructure}. */
+export interface SanitizeOptions {
+  /** Read but do not enforce the dimension and frame limits. Dangerous: see docs/attachment-security.md. */
+  skipDimensionLimits?: boolean;
+}
+
+/** Thrown inside a parser; turned into `file.malformed`. */
+class Malformed extends Error {}
+
+function fail(): never {
+  throw new Malformed("malformed");
+}
+
+interface Parsed {
+  bytes: Uint8Array;
+  /** Every picture or frame size the headers declare (canvas, frames, tracks). */
+  sizes: [number, number][];
+  frames: number;
+}
+
+const u16be = (b: Uint8Array, i: number) => ((b[i] as number) << 8) | (b[i + 1] as number);
+const u16le = (b: Uint8Array, i: number) => (b[i] as number) | ((b[i + 1] as number) << 8);
+const u24le = (b: Uint8Array, i: number) => (b[i] as number) | ((b[i + 1] as number) << 8) | ((b[i + 2] as number) << 16);
+const u32be = (b: Uint8Array, i: number) =>
+  (((b[i] as number) << 24) | ((b[i + 1] as number) << 16) | ((b[i + 2] as number) << 8) | (b[i + 3] as number)) >>> 0;
+const u32le = (b: Uint8Array, i: number) => (u24le(b, i) | ((b[i + 3] as number) << 24)) >>> 0;
+const fourcc = (b: Uint8Array, i: number) =>
+  String.fromCharCode(b[i] as number, b[i + 1] as number, b[i + 2] as number, b[i + 3] as number);
+const startsWithAscii = (b: Uint8Array, at: number, text: string) => {
+  if (at + text.length > b.length) return false;
+  for (let i = 0; i < text.length; i++) if (b[at + i] !== text.charCodeAt(i)) return false;
+  return true;
+};
+
+/** Concatenates parts into one array. */
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  let length = 0;
+  for (const p of parts) length += p.length;
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// PNG: walk the chunks to IEND; keep the critical chunks and the ancillary ones that change how
+// the picture looks; drop text, eXIf, tIME and anything unknown.
+
+const PNG_CRITICAL = new Set(["IHDR", "PLTE", "IDAT", "IEND"]);
+const PNG_KEEP = new Set(["tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"]);
+
+function isLetter(c: number): boolean {
+  return (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
+}
+
+function parsePng(b: Uint8Array): Parsed {
+  const parts: Uint8Array[] = [b.subarray(0, 8)];
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let seenHeader = false;
+  let seenData = false;
+  let frames = 0;
+  for (;;) {
+    if (pos + 8 > b.length) fail();
+    const length = u32be(b, pos);
+    if (length > 0x7fffffff) fail();
+    for (let i = 4; i < 8; i++) if (!isLetter(b[pos + i] as number)) fail();
+    const type = fourcc(b, pos + 4);
+    const end = pos + 12 + length;
+    if (end > b.length) fail();
+    if (!seenHeader) {
+      if (type !== "IHDR" || length !== 13) fail();
+      width = u32be(b, pos + 8);
+      height = u32be(b, pos + 12);
+      if (width === 0 || height === 0) fail();
+      seenHeader = true;
+    } else if (type === "IHDR") {
+      fail();
+    }
+    const chunk = b.subarray(pos, end);
+    if (type === "IEND") {
+      parts.push(chunk);
+      break;
+    }
+    if (PNG_CRITICAL.has(type)) {
+      if (type === "IDAT") seenData = true;
+      parts.push(chunk);
+    } else if ((b[pos + 4] as number) < 0x61) {
+      // An unknown critical chunk: a decoder must refuse the file, so do we.
+      fail();
+    } else if (PNG_KEEP.has(type)) {
+      if (type === "fcTL") frames++;
+      parts.push(chunk);
+    }
+    pos = end;
+  }
+  if (!seenData) fail();
+  return { bytes: concat(parts), sizes: [[width, height]], frames: Math.max(frames, 1) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// JPEG: walk the segments to EOI; keep the ones that decode the picture plus APP0 (JFIF), APP2
+// ICC profiles and APP14 (Adobe); drop EXIF, XMP, APP13 (Photoshop), COM and the rest. The EXIF
+// orientation is kept as a minimal EXIF segment, so phone photos are not shown sideways.
+
+/** SOFn markers: C0-C3, C5-C7, C9-CB, CD-CF. */
+const isStartOfFrame = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+/** Tables and other segments a decoder needs: DHT, DAC, DQT, DNL, DRI, DHP, EXP. */
+const isTable = (m: number) => m === 0xc4 || m === 0xcc || (m >= 0xdb && m <= 0xdf) || m === 0xdc;
+
+/** The orientation (2-8) in an EXIF APP1 payload, or 0 when it has none worth keeping. */
+function exifOrientation(b: Uint8Array, start: number, end: number): number {
+  const tiff = start + 6; // after "Exif\0\0"
+  if (tiff + 8 > end) return 0;
+  const little = b[tiff] === 0x49 && b[tiff + 1] === 0x49;
+  const big = b[tiff] === 0x4d && b[tiff + 1] === 0x4d;
+  if (!little && !big) return 0;
+  const r16 = (i: number) => (little ? u16le(b, i) : u16be(b, i));
+  const r32 = (i: number) => (little ? u32le(b, i) : u32be(b, i));
+  if (r16(tiff + 2) !== 42) return 0;
+  const ifd = tiff + r32(tiff + 4);
+  if (ifd + 2 > end || ifd < tiff) return 0;
+  const count = r16(ifd);
+  for (let i = 0; i < count; i++) {
+    const entry = ifd + 2 + i * 12;
+    if (entry + 12 > end) return 0;
+    if (r16(entry) === 0x0112 && r16(entry + 2) === 3 && r32(entry + 4) === 1) {
+      const value = r16(entry + 8);
+      return value >= 2 && value <= 8 ? value : 0;
+    }
+  }
+  return 0;
+}
+
+/** APP1 with only the orientation: "Exif\0\0", big-endian TIFF, one IFD entry. */
+function orientationSegment(orientation: number): Uint8Array {
+  return Uint8Array.from([
+    0xff,
+    0xe1,
+    0x00,
+    0x22,
+    0x45,
+    0x78,
+    0x69,
+    0x66,
+    0x00,
+    0x00,
+    0x4d,
+    0x4d,
+    0x00,
+    0x2a,
+    0x00,
+    0x00,
+    0x00,
+    0x08,
+    0x00,
+    0x01,
+    0x01,
+    0x12,
+    0x00,
+    0x03,
+    0x00,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    orientation,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+  ]);
+}
+
+function parseJpeg(b: Uint8Array): Parsed {
+  const parts: Uint8Array[] = [];
+  let pos = 2;
+  let width = 0;
+  let height = 0;
+  let seenFrame = false;
+  let seenScan = false;
+  let orientation = 0;
+  for (;;) {
+    if (pos + 2 > b.length) fail();
+    if (b[pos] !== 0xff) fail();
+    const marker = b[pos + 1] as number;
+    if (marker === 0xff) {
+      pos++; // fill byte
+      continue;
+    }
+    if (marker === 0xd9) break;
+    if (marker === 0xd8) fail();
+    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+      parts.push(b.subarray(pos, pos + 2));
+      pos += 2;
+      continue;
+    }
+    if (pos + 4 > b.length) fail();
+    const length = u16be(b, pos + 2);
+    if (length < 2) fail();
+    const end = pos + 2 + length;
+    if (end > b.length) fail();
+    const payload = pos + 4;
+    const segment = b.subarray(pos, end);
+    if (marker === 0xe0) {
+      parts.push(segment);
+    } else if (marker === 0xe1) {
+      if (orientation === 0 && startsWithAscii(b, payload, "Exif\0\0") && payload + 6 <= end)
+        orientation = exifOrientation(b, payload, end);
+    } else if (marker === 0xe2) {
+      if (startsWithAscii(b, payload, "ICC_PROFILE\0") && payload + 12 <= end) parts.push(segment);
+    } else if (marker === 0xee) {
+      if (startsWithAscii(b, payload, "Adobe") && payload + 5 <= end) parts.push(segment);
+    } else if ((marker >= 0xe3 && marker <= 0xef) || marker === 0xfe) {
+      // Other application segments (APP13 Photoshop/IPTC, ...) and comments: dropped.
+    } else if (isStartOfFrame(marker)) {
+      if (seenFrame || length < 8) fail();
+      height = u16be(b, payload + 1);
+      width = u16be(b, payload + 3);
+      if (width === 0 || height === 0) fail();
+      seenFrame = true;
+      parts.push(segment);
+    } else if (isTable(marker)) {
+      parts.push(segment);
+    } else if (marker === 0xda) {
+      if (!seenFrame) fail();
+      seenScan = true;
+      // The entropy-coded data runs to the next marker that is not a stuffed 0xFF00 or a restart.
+      let i = end;
+      for (;;) {
+        if (i + 1 >= b.length) fail();
+        if (b[i] === 0xff) {
+          const next = b[i + 1] as number;
+          if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+            i += 2;
+            continue;
+          }
+          break;
+        }
+        i++;
+      }
+      parts.push(b.subarray(pos, i));
+      pos = i;
+      continue;
+    } else {
+      fail();
+    }
+    pos = end;
+  }
+  if (!seenScan) fail();
+  // SOI, then any leading APP0 (JFIF wants to be first), then the orientation, then the rest.
+  const head: Uint8Array[] = [Uint8Array.from([0xff, 0xd8])];
+  let rest = parts;
+  if (orientation) {
+    const first = parts[0];
+    const leadingApp0 = first !== undefined && first[1] === 0xe0;
+    head.push(...(leadingApp0 ? [first] : []), orientationSegment(orientation));
+    rest = leadingApp0 ? parts.slice(1) : parts;
+  }
+  return { bytes: concat([...head, ...rest, Uint8Array.from([0xff, 0xd9])]), sizes: [[width, height]], frames: 1 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// GIF: walk the blocks to the trailer; keep image data, graphic control and the looping
+// (NETSCAPE2.0 / ANIMEXTS1.0) application extension; drop comments, plain text and other
+// application extensions (XMP lives in one).
+
+/** The end of the data sub-blocks starting at `at` (just past the zero terminator). */
+function subBlocksEnd(b: Uint8Array, at: number): number {
+  let p = at;
+  for (;;) {
+    if (p >= b.length) fail();
+    const n = b[p] as number;
+    p++;
+    if (n === 0) return p;
+    p += n;
+    if (p > b.length) fail();
+  }
+}
+
+function parseGif(b: Uint8Array): Parsed {
+  if (b.length < 13) fail();
+  const sizes: [number, number][] = [[u16le(b, 6), u16le(b, 8)]];
+  const packed = b[10] as number;
+  let pos = 13 + (packed & 0x80 ? 3 * (1 << ((packed & 7) + 1)) : 0);
+  if (pos > b.length) fail();
+  const parts: Uint8Array[] = [b.subarray(0, pos)];
+  let frames = 0;
+  for (;;) {
+    if (pos >= b.length) fail();
+    const block = b[pos];
+    if (block === 0x3b) {
+      parts.push(b.subarray(pos, pos + 1));
+      break;
+    }
+    if (block === 0x2c) {
+      if (pos + 10 > b.length) fail();
+      sizes.push([u16le(b, pos + 5), u16le(b, pos + 7)]);
+      const local = b[pos + 9] as number;
+      const data = pos + 10 + (local & 0x80 ? 3 * (1 << ((local & 7) + 1)) : 0) + 1; // + LZW minimum code size
+      if (data > b.length) fail();
+      const end = subBlocksEnd(b, data);
+      parts.push(b.subarray(pos, end));
+      frames++;
+      pos = end;
+    } else if (block === 0x21) {
+      if (pos + 2 > b.length) fail();
+      const label = b[pos + 1];
+      const end = subBlocksEnd(b, pos + 2);
+      const keep =
+        label === 0xf9 ||
+        (label === 0xff && b[pos + 2] === 11 && (startsWithAscii(b, pos + 3, "NETSCAPE2.0") || startsWithAscii(b, pos + 3, "ANIMEXTS1.0")));
+      if (keep) parts.push(b.subarray(pos, end));
+      pos = end;
+    } else {
+      fail();
+    }
+  }
+  if (frames === 0) fail();
+  return { bytes: concat(parts), sizes, frames };
+}
+
+// ---------------------------------------------------------------------------------------------
+// WebP: cut to the RIFF size; keep the picture chunks; drop EXIF, XMP and unknown chunks; clear
+// the EXIF and XMP flags in VP8X and write the new RIFF size.
+
+const WEBP_EXTENDED_KEEP = new Set(["VP8X", "ICCP", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8L"]);
+
+function vp8Size(b: Uint8Array, at: number, length: number): [number, number] {
+  if (length < 10 || b[at + 3] !== 0x9d || b[at + 4] !== 0x01 || b[at + 5] !== 0x2a) fail();
+  const size: [number, number] = [u16le(b, at + 6) & 0x3fff, u16le(b, at + 8) & 0x3fff];
+  if (size[0] === 0 || size[1] === 0) fail();
+  return size;
+}
+
+function vp8lSize(b: Uint8Array, at: number, length: number): [number, number] {
+  if (length < 5 || b[at] !== 0x2f) fail();
+  const bits = u32le(b, at + 1);
+  return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+}
+
+function parseWebp(b: Uint8Array): Parsed {
+  if (b.length < 12) fail();
+  const riff = u32le(b, 4);
+  if (riff < 4 || 8 + riff > b.length) fail();
+  const end = 8 + riff;
+  const chunks: { type: string; start: number; size: number }[] = [];
+  let pos = 12;
+  while (pos < end) {
+    if (pos + 8 > end) fail();
+    const size = u32le(b, pos + 4);
+    const dataEnd = pos + 8 + size;
+    if (dataEnd > end) fail();
+    chunks.push({ type: fourcc(b, pos), start: pos + 8, size });
+    // A missing pad byte after the very last chunk is tolerated (and written back).
+    pos = Math.min(dataEnd + (size & 1), end);
+  }
+  const f = chunks[0];
+  if (!f) fail();
+  let kept: typeof chunks;
+  const sizes: [number, number][] = [];
+  let frames = 1;
+  let flags = -1;
+  if (f.type === "VP8 ") {
+    sizes.push(vp8Size(b, f.start, f.size));
+    kept = [f];
+  } else if (f.type === "VP8L") {
+    sizes.push(vp8lSize(b, f.start, f.size));
+    kept = [f];
+  } else if (f.type === "VP8X") {
+    if (f.size < 10) fail();
+    flags = (b[f.start] as number) & ~0x0c;
+    sizes.push([u24le(b, f.start + 4) + 1, u24le(b, f.start + 7) + 1]);
+    kept = chunks.filter((c) => WEBP_EXTENDED_KEEP.has(c.type));
+    let animationFrames = 0;
+    let stills = 0;
+    for (const c of kept.slice(1)) {
+      if (c.type === "VP8X") fail();
+      if (c.type === "ANMF") {
+        if (c.size < 16) fail();
+        sizes.push([u24le(b, c.start + 6) + 1, u24le(b, c.start + 9) + 1]);
+        animationFrames++;
+      } else if (c.type === "VP8 ") {
+        sizes.push(vp8Size(b, c.start, c.size));
+        stills++;
+      } else if (c.type === "VP8L") {
+        sizes.push(vp8lSize(b, c.start, c.size));
+        stills++;
+      }
+    }
+    if (animationFrames === 0 && stills === 0) fail();
+    frames = Math.max(animationFrames, 1);
+  } else {
+    fail();
+  }
+  const parts: Uint8Array[] = [];
+  let riffSize = 4;
+  for (const c of kept) {
+    const header = new Uint8Array(8);
+    for (let i = 0; i < 4; i++) header[i] = c.type.charCodeAt(i);
+    new DataView(header.buffer).setUint32(4, c.size, true);
+    const data = Uint8Array.from(b.subarray(c.start, c.start + c.size));
+    if (c.type === "VP8X") data[0] = flags;
+    parts.push(header, data);
+    if (c.size & 1) parts.push(new Uint8Array(1));
+    riffSize += 8 + c.size + (c.size & 1);
+  }
+  const head = new Uint8Array(12);
+  head.set(b.subarray(0, 4));
+  new DataView(head.buffer).setUint32(4, riffSize, true);
+  head.set(b.subarray(8, 12), 8);
+  return { bytes: concat([head, ...parts]), sizes, frames };
+}
+
+// ---------------------------------------------------------------------------------------------
+// MP4 (ISO base media): cut after the last top-level box; turn location and metadata boxes
+// (udta, meta, uuid, XMP_, ©xyz) into `free` boxes of the same size with zeroed content, and zero
+// the content of existing free/skip boxes, so every chunk offset stays valid.
+
+const MP4_TOP = new Set([
+  "ftyp",
+  "moov",
+  "mdat",
+  "free",
+  "skip",
+  "wide",
+  "moof",
+  "mfra",
+  "styp",
+  "sidx",
+  "ssix",
+  "prft",
+  "pdin",
+  "emsg",
+  "uuid",
+  "meta",
+  "udta",
+]);
+const MP4_NEUTRALISE = new Set(["udta", "meta", "uuid", "XMP_", "©xyz"]);
+const MP4_CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "dinf", "stbl", "edts", "mvex", "moof", "traf", "mfra"]);
+
+interface Box {
+  type: string;
+  start: number;
+  header: number;
+  end: number;
+}
+
+/** The box at `pos` within `[pos, limit)`, or null when it does not fit. */
+function readBox(b: Uint8Array, pos: number, limit: number): Box | null {
+  if (pos + 8 > limit) return null;
+  const type = fourcc(b, pos + 4);
+  let size = u32be(b, pos);
+  let header = 8;
+  if (size === 1) {
+    if (pos + 16 > limit) return null;
+    const high = u32be(b, pos + 8);
+    const low = u32be(b, pos + 12);
+    size = high > 0x1fffff ? Number.MAX_SAFE_INTEGER : high * 0x100000000 + low;
+    header = 16;
+  } else if (size === 0) {
+    size = limit - pos;
+  }
+  if (size < header || pos + size > limit) return null;
+  return { type, start: pos, header, end: pos + size };
+}
+
+function neutralise(out: Uint8Array, box: Box, rename: boolean) {
+  if (rename) out.set([0x66, 0x72, 0x65, 0x65], box.start + 4); // "free"
+  out.fill(0, box.start + box.header, box.end);
+}
+
+function walkMp4Container(out: Uint8Array, start: number, end: number, sizes: [number, number][]) {
+  let pos = start;
+  while (pos < end) {
+    const box = readBox(out, pos, end) ?? fail();
+    if (MP4_NEUTRALISE.has(box.type)) neutralise(out, box, true);
+    else if (box.type === "free" || box.type === "skip") neutralise(out, box, false);
+    else if (MP4_CONTAINERS.has(box.type)) walkMp4Container(out, box.start + box.header, box.end, sizes);
+    else if (box.type === "tkhd") {
+      const p = box.start + box.header;
+      const at = out[p] === 1 ? p + 88 : p + 76;
+      if (at + 8 > box.end) fail();
+      const w = u32be(out, at) >>> 16;
+      const h = u32be(out, at + 4) >>> 16;
+      if (w > 0 && h > 0) sizes.push([w, h]);
+    }
+    pos = box.end;
+  }
+}
+
+function parseMp4(b: Uint8Array): Parsed {
+  const boxes: Box[] = [];
+  let pos = 0;
+  while (pos + 8 <= b.length) {
+    // Something that is not a known top-level box is where the file ends: cut it off.
+    if (!MP4_TOP.has(fourcc(b, pos + 4))) break;
+    const box = readBox(b, pos, b.length) ?? fail();
+    boxes.push(box);
+    pos = box.end;
+  }
+  if (boxes[0]?.type !== "ftyp" || !boxes.some((x) => x.type === "moov")) fail();
+  const out = Uint8Array.from(b.subarray(0, pos));
+  const sizes: [number, number][] = [];
+  for (const box of boxes) {
+    if (MP4_NEUTRALISE.has(box.type)) neutralise(out, box, true);
+    else if (box.type === "free" || box.type === "skip") neutralise(out, box, false);
+    else if (MP4_CONTAINERS.has(box.type)) walkMp4Container(out, box.start + box.header, box.end, sizes);
+  }
+  return { bytes: out, sizes, frames: 1 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// WebM (EBML): cut to the Segment's size, or, for an unknown-size Segment (what browsers record),
+// after the last element that belongs to it; replace Tags and Attachments with Void elements of
+// the same length.
+
+const EBML_HEADER = 0x1a45dfa3;
+const SEGMENT = 0x18538067;
+const CLUSTER = 0x1f43b675;
+const TRACKS = 0x1654ae6b;
+const TAGS = 0x1254c367;
+const ATTACHMENTS = 0x1941a469;
+const VOID = 0xec;
+const CRC32 = 0xbf;
+const SEGMENT_CHILDREN = new Set([0x114d9b74, 0x1549a966, TRACKS, CLUSTER, 0x1c53bb6b, ATTACHMENTS, 0x1043a770, TAGS, VOID, CRC32]);
+/** Timestamp, Position, PrevSize, SimpleBlock, BlockGroup, EncryptedBlock, SilentTracks, Void, CRC-32. */
+const CLUSTER_CHILDREN = new Set([0xe7, 0xa7, 0xab, 0xa3, 0xa0, 0xaf, 0x5854, VOID, CRC32]);
+
+interface Element {
+  id: number;
+  start: number;
+  data: number;
+  /** null when the size is "unknown" (all ones). */
+  end: number | null;
+}
+
+/** The element at `pos`, or null when its id or size cannot be read within `limit`. */
+function readElement(b: Uint8Array, pos: number, limit: number): Element | null {
+  if (pos >= limit) return null;
+  const first = b[pos] as number;
+  const idLength = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : first >= 0x10 ? 4 : 0;
+  if (idLength === 0 || pos + idLength >= limit) return null;
+  let id = 0;
+  for (let i = 0; i < idLength; i++) id = id * 256 + (b[pos + i] as number);
+  const s = pos + idLength;
+  const lead = b[s] as number;
+  if (lead === 0) return null;
+  let sizeLength = 1;
+  while (!(lead & (0x80 >> (sizeLength - 1)))) sizeLength++;
+  if (s + sizeLength > limit) return null;
+  let value = lead & (0xff >> sizeLength);
+  let allOnes = value === 0xff >> sizeLength;
+  for (let i = 1; i < sizeLength; i++) {
+    const byte = b[s + i] as number;
+    value = value * 256 + byte;
+    if (byte !== 0xff) allOnes = false;
+  }
+  const data = s + sizeLength;
+  if (allOnes) return { id, start: pos, data, end: null };
+  return { id, start: pos, data, end: data + value };
+}
+
+/** Reads PixelWidth and PixelHeight of every video track. */
+function webmTrackSizes(b: Uint8Array, tracks: Element, sizes: [number, number][]) {
+  const children = (parent: Element, visit: (e: Element) => void) => {
+    const end = parent.end as number;
+    let p = parent.data;
+    while (p < end) {
+      const e = readElement(b, p, end);
+      if (!e || e.end === null || e.end > end) fail();
+      visit(e);
+      p = e.end;
+    }
+  };
+  const uint = (e: Element) => {
+    let v = 0;
+    for (let i = e.data; i < (e.end as number); i++) v = v * 256 + (b[i] as number);
+    return v;
+  };
+  children(tracks, (entry) => {
+    if (entry.id !== 0xae) return;
+    children(entry, (video) => {
+      if (video.id !== 0xe0) return;
+      let w = 0;
+      let h = 0;
+      children(video, (field) => {
+        if (field.id === 0xb0) w = uint(field);
+        else if (field.id === 0xba) h = uint(field);
+      });
+      sizes.push([w, h]);
+    });
+  });
+}
+
+/** A Void element exactly `length` bytes long (at least 2). */
+function voidElement(length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  out[0] = VOID;
+  const width = Math.min(8, length - 1);
+  let n = length - 1 - width;
+  for (let i = width; i >= 1; i--) {
+    out[i] = n & 0xff;
+    n = Math.floor(n / 256);
+  }
+  out[1] = (out[1] as number) | (0x80 >> (width - 1));
+  return out;
+}
+
+function parseWebm(b: Uint8Array): Parsed {
+  const h = readElement(b, 0, b.length);
+  if (!h || h.id !== EBML_HEADER || h.end === null || h.end > b.length) fail();
+  const seg = readElement(b, h.end, b.length);
+  if (!seg || seg.id !== SEGMENT) fail();
+  const known = seg.end !== null;
+  if (known && (seg.end as number) > b.length) fail();
+  const limit = known ? (seg.end as number) : b.length;
+  const sizes: [number, number][] = [];
+  const voided: Element[] = [];
+  let pos = seg.data;
+  let cut = limit;
+  // In an unknown-size Segment, the first thing that does not belong to it is where the file ends.
+  const stray = () => {
+    if (known) fail();
+    cut = pos;
+  };
+  outer: while (pos < limit) {
+    const e = readElement(b, pos, limit);
+    if (!e || !SEGMENT_CHILDREN.has(e.id)) {
+      stray();
+      break;
+    }
+    if (e.end === null) {
+      // Only a Cluster may have an unknown size: it ends at the first element that is not its child.
+      if (e.id !== CLUSTER) fail();
+      let q = e.data;
+      while (q < limit) {
+        const child = readElement(b, q, limit);
+        if (!child) {
+          pos = q;
+          stray();
+          break outer;
+        }
+        if (!CLUSTER_CHILDREN.has(child.id)) break;
+        if (child.end === null || child.end > limit) fail();
+        q = child.end as number;
+      }
+      pos = q;
+      continue;
+    }
+    if (e.end > limit) fail();
+    if (e.id === TAGS || e.id === ATTACHMENTS) voided.push(e);
+    if (e.id === TRACKS) webmTrackSizes(b, e, sizes);
+    pos = e.end;
+  }
+  if (pos >= limit) cut = limit;
+  const out = Uint8Array.from(b.subarray(0, cut));
+  for (const e of voided) out.set(voidElement((e.end as number) - e.start), e.start);
+  return { bytes: out, sizes: sizes.filter(([w, hh]) => w > 0 && hh > 0), frames: 1 };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const PARSERS: Record<FileKind, (bytes: Uint8Array) => Parsed> = {
+  png: parsePng,
+  jpeg: parseJpeg,
+  gif: parseGif,
+  webp: parseWebp,
+  mp4: parseMp4,
+  webm: parseWebm,
+};
+
+/**
+ * Cuts trailing data, strips metadata and checks the declared dimensions of a file whose kind was
+ * already sniffed. Pure and deterministic: the same input always gives the same bytes, in every
+ * implementation.
+ *
+ * @experimental
+ */
+export function sanitizeStructure(
+  kind: FileKind,
+  bytes: Uint8Array,
+  limits: Pick<Limits, "maxDimension" | "maxPixels" | "maxFrames">,
+  options: SanitizeOptions = {},
+): SanitizeResult {
+  let parsed: Parsed;
+  try {
+    parsed = PARSERS[kind](bytes);
+  } catch (error) {
+    if (error instanceof Malformed) return { ok: false, error: "file.malformed" };
+    throw error;
+  }
+  if (!options.skipDimensionLimits) {
+    for (const [w, h] of parsed.sizes) {
+      if (w > limits.maxDimension || h > limits.maxDimension || w * h > limits.maxPixels)
+        return { ok: false, error: "file.dimensionsTooLarge" };
+    }
+    if (parsed.frames > limits.maxFrames) return { ok: false, error: "file.tooManyFrames" };
+  }
+  const [width, height] = parsed.sizes[0] ?? [0, 0];
+  return { ok: true, bytes: parsed.bytes, width, height, frames: parsed.frames };
+}

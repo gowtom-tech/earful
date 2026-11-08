@@ -37,6 +37,16 @@ describe("formatMessage", () => {
     );
   });
 
+  it("fills the picture-size placeholders", () => {
+    expect(formatMessage(DEFAULT_MESSAGES["file.dimensionsTooLarge"], DEFAULT_LIMITS)).toBe(
+      "Pictures and videos can be up to 10000 pixels on a side and 40 megapixels.",
+    );
+    expect(formatMessage(DEFAULT_MESSAGES["file.dimensionsTooLarge"], { ...DEFAULT_LIMITS, maxPixels: 12_500_000 })).toContain(
+      "12.5 megapixels",
+    );
+    expect(formatMessage(DEFAULT_MESSAGES["file.tooManyFrames"], DEFAULT_LIMITS)).toBe("Animations can have up to 1000 frames.");
+  });
+
   it("leaves unknown placeholders alone", () => {
     expect(formatMessage("{nope} and {maxFiles}", DEFAULT_LIMITS)).toBe("{nope} and 3");
   });

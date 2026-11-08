@@ -32,6 +32,10 @@ importers:
       '@earful/core':
         specifier: workspace:*
         version: link:../packages/core
+    devDependencies:
+      '@earful/test-support':
+        specifier: workspace:*
+        version: link:../packages/test-support
 
   examples/node-server:
     dependencies:

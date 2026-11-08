@@ -1,0 +1,700 @@
+/**
+ * The crafted corpus for the structural sanitizer: every file is built here, byte by byte, so
+ * nothing is downloaded and every quirk is on purpose. `contract/test/sanitize-golden.test.ts`
+ * writes each case's input and expected output to contract/sanitize/cases (with
+ * EARFUL_UPDATE_GOLDEN=1) and checks them; the .NET tests read the same files, so both servers are
+ * held to byte-identical output.
+ */
+import { deflateSync } from "node:zlib";
+
+export type Kind = "png" | "jpeg" | "gif" | "webp" | "webm" | "mp4";
+export type Expect = "ok" | "file.malformed" | "file.dimensionsTooLarge" | "file.tooManyFrames";
+
+export interface CorpusCase {
+  name: string;
+  kind: Kind;
+  expect: Expect;
+  /** Run with dimension limits off (dangerouslySkipDimensionLimits). */
+  skipDimensionLimits?: boolean;
+  /** What the case shows. */
+  note: string;
+  input: Uint8Array;
+}
+
+const enc = (s: string) => Uint8Array.from([...s].map((c) => c.charCodeAt(0) & 0xff));
+const cat = (...parts: (Uint8Array | number[])[]) => {
+  const arrays = parts.map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p)));
+  const out = new Uint8Array(arrays.reduce((n, a) => n + a.length, 0));
+  let at = 0;
+  for (const a of arrays) {
+    out.set(a, at);
+    at += a.length;
+  }
+  return out;
+};
+const be16 = (n: number) => [(n >>> 8) & 0xff, n & 0xff];
+const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+const le16 = (n: number) => [n & 0xff, (n >>> 8) & 0xff];
+const le24 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
+const le32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+const filler = (length: number, seed = 0) => Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 251);
+
+/** A small but real ZIP (one stored file, "payload.txt"), the classic polyglot tail. */
+export const ZIP = cat(
+  enc("PK\x03\x04"),
+  [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 11, 0, 0, 0],
+  enc("payload.txt"),
+  enc("pwned!\n"),
+  enc("PK\x01\x02"),
+  [20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  enc("payload.txt"),
+  enc("PK\x05\x06"),
+  [0, 0, 0, 0, 1, 0, 1, 0, 57, 0, 0, 0, 44, 0, 0, 0, 0, 0],
+);
+
+// --- PNG -------------------------------------------------------------------------------------
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (bytes: Uint8Array) => {
+  let c = 0xffffffff;
+  for (const b of bytes) c = (CRC_TABLE[(c ^ b) & 0xff] as number) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type: string, data: Uint8Array | number[] = []) => {
+  const body = cat(enc(type), data);
+  return cat(be32(body.length - 4), body, be32(crc32(body)));
+};
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const ihdr = (w: number, h: number) => chunk("IHDR", [...be32(w), ...be32(h), 8, 2, 0, 0, 0]);
+/** A decodable RGB picture, w x h, in a gradient. */
+const idat = (w: number, h: number) => {
+  const rows: number[] = [];
+  for (let y = 0; y < h; y++) {
+    rows.push(0);
+    for (let x = 0; x < w; x++) rows.push((x * 40) % 256, (y * 40) % 256, 128);
+  }
+  return chunk("IDAT", deflateSync(Uint8Array.from(rows)));
+};
+const png = (...chunks: Uint8Array[]) => cat(PNG_SIGNATURE, ...chunks);
+const cleanPng = png(ihdr(4, 3), chunk("gAMA", be32(45455)), chunk("pHYs", [...be32(2835), ...be32(2835), 1]), idat(4, 3), chunk("IEND"));
+
+// --- JPEG ------------------------------------------------------------------------------------
+
+const segment = (marker: number, payload: Uint8Array | number[]) => {
+  const p = payload instanceof Uint8Array ? payload : Uint8Array.from(payload);
+  return cat([0xff, marker, ...be16(p.length + 2)], p);
+};
+const APP0 = segment(0xe0, cat(enc("JFIF\0"), [1, 1, 0, 0, 1, 0, 1, 0, 0]));
+const DQT = segment(
+  0xdb,
+  cat(
+    [0],
+    filler(64, 3).map((v) => (v % 50) + 1),
+  ),
+);
+const DHT = segment(0xc4, cat([0x00], [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
+const sof = (marker: number, w: number, h: number) => segment(marker, [8, ...be16(h), ...be16(w), 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0]);
+const SOS = segment(0xda, [3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0]);
+/** Entropy data with a stuffed 0xFF00 and restart markers, as real encoders write. */
+const SCAN = cat(filler(40, 1), [0xff, 0x00], filler(20, 2), [0xff, 0xd0], filler(20, 3), [0xff, 0xd1], filler(10, 4));
+const EOI = [0xff, 0xd9];
+
+/** A big-endian TIFF/EXIF block: IFD0 with Make, Orientation and a GPS IFD with Dublin's position. */
+function exif(orientation: number) {
+  // Layout: header(8) | IFD0 at 8: count(2) + 3 entries(36) + next(4) = 42 -> 50 | "Phone\0" at 50 (6) -> 56
+  // | GPS IFD at 56: count(2) + 4 entries(48) + next(4) = 54 -> 110 | lat rationals at 110 (24) | lon at 134 (24).
+  const entry = (tag: number, type: number, count: number, value: number[]) => [...be16(tag), ...be16(type), ...be32(count), ...value];
+  const ifd0 = [
+    ...be16(3),
+    ...entry(0x010f, 2, 6, be32(50)),
+    ...entry(0x0112, 3, 1, [...be16(orientation), 0, 0]),
+    ...entry(0x8825, 4, 1, be32(56)),
+    ...be32(0),
+  ];
+  const gps = [
+    ...be16(4),
+    ...entry(0x0001, 2, 2, [0x4e, 0, 0, 0]), // "N"
+    ...entry(0x0002, 5, 3, be32(110)),
+    ...entry(0x0003, 2, 2, [0x57, 0, 0, 0]), // "W"
+    ...entry(0x0004, 5, 3, be32(134)),
+    ...be32(0),
+  ];
+  const rational = (n: number, d: number) => [...be32(n), ...be32(d)];
+  const tiff = cat(
+    enc("MM\0*"),
+    be32(8),
+    ifd0,
+    enc("Phone\0"),
+    gps,
+    [...rational(53, 1), ...rational(20, 1), ...rational(5928, 100)],
+    [...rational(6, 1), ...rational(15, 1), ...rational(3708, 100)],
+  );
+  return segment(0xe1, cat(enc("Exif\0\0"), tiff));
+}
+const xmpApp1 = (xml: string) => segment(0xe1, cat(enc("http://ns.adobe.com/xap/1.0/\0"), enc(xml)));
+const jpegBody = (w = 16, h = 8) => cat(DQT, sof(0xc0, w, h), DHT, SOS, SCAN, EOI);
+
+// --- GIF -------------------------------------------------------------------------------------
+
+const gifHeader = (w: number, h: number) => cat(enc("GIF89a"), [...le16(w), ...le16(h), 0x80, 0, 0], [0, 0, 0, 255, 255, 255]);
+const gifImage = (w = 2, h = 2) => cat([0x2c, 0, 0, 0, 0, ...le16(w), ...le16(h), 0], [2, 2, 0x4c, 0x01, 0]);
+const GCE = [0x21, 0xf9, 4, 0x04, 10, 0, 0, 0];
+const NETSCAPE = cat([0x21, 0xff, 11], enc("NETSCAPE2.0"), [3, 1, 0, 0, 0]);
+
+// --- WebP ------------------------------------------------------------------------------------
+
+const riffChunk = (type: string, data: Uint8Array | number[]) => {
+  const d = data instanceof Uint8Array ? data : Uint8Array.from(data);
+  return cat(enc(type), le32(d.length), d, d.length % 2 ? [0] : []);
+};
+const riff = (...chunks: Uint8Array[]) => {
+  const body = cat(enc("WEBP"), ...chunks);
+  return cat(enc("RIFF"), le32(body.length), body);
+};
+const vp8 = (w: number, h: number, extra = 21) =>
+  riffChunk("VP8 ", cat([0x50, 0x02, 0x00, 0x9d, 0x01, 0x2a, ...le16(w), ...le16(h)], filler(extra, 5)));
+const vp8l = (w: number, h: number) => {
+  const bits = (w - 1) | ((h - 1) << 14);
+  return riffChunk("VP8L", cat([0x2f, ...le32(bits >>> 0)], filler(12, 6)));
+};
+const vp8x = (flags: number, w: number, h: number) => riffChunk("VP8X", [flags, 0, 0, 0, ...le24(w - 1), ...le24(h - 1)]);
+const anmf = (w: number, h: number) =>
+  riffChunk("ANMF", cat([0, 0, 0, 0, 0, 0, ...le24(w - 1), ...le24(h - 1), 100, 0, 0, 0], vp8(w, h, 10)));
+
+// --- MP4 -------------------------------------------------------------------------------------
+
+const box = (type: string, ...payload: (Uint8Array | number[])[]) => {
+  const p = cat(...payload);
+  return cat(be32(p.length + 8), enc(type), p);
+};
+const fullBox = (type: string, version: number, ...payload: (Uint8Array | number[])[]) => box(type, [version, 0, 0, 0], ...payload);
+const ftyp = (brand = "isom") => box("ftyp", enc(brand), be32(0x200), enc("isomiso2mp41"));
+const mvhd = () => fullBox("mvhd", 0, filler(96, 9));
+const tkhd = (w: number, h: number) =>
+  fullBox("tkhd", 0, filler(20, 1), filler(8, 2).fill(0), [0, 0, 0, 0, 0, 0, 0, 0], filler(36, 3), be32(w * 65536), be32(h * 65536));
+const trak = (w: number, h: number) =>
+  box(
+    "trak",
+    tkhd(w, h),
+    box(
+      "mdia",
+      fullBox("mdhd", 0, filler(20, 4)),
+      fullBox("hdlr", 0, be32(0), enc("vide"), filler(12, 0).fill(0), enc("VideoHandler\0")),
+      box("minf", box("stbl", fullBox("stsd", 0, be32(1), box("avc1", filler(78, 5))), fullBox("stco", 0, be32(1), be32(48)))),
+    ),
+  );
+const XYZ = box("©xyz", be16(18), be16(0x15c7), enc("+53.3498-006.2603/"));
+const appleMeta = fullBox(
+  "meta",
+  0,
+  fullBox("hdlr", 0, be32(0), enc("mdta"), filler(12, 0).fill(0), [0]),
+  box("keys", enc("com.apple.quicktime.location.ISO6709")),
+  box("ilst", enc("+53.3498-006.2603+010.000/")),
+);
+const mdat = (length: number) => box("mdat", filler(length, 8));
+
+// --- WebM ------------------------------------------------------------------------------------
+
+const vint = (n: number, width?: number) => {
+  let w = width ?? 1;
+  if (width === undefined) while (n >= 2 ** (7 * w) - 1) w++;
+  const out: number[] = [];
+  let v = n;
+  for (let i = 0; i < w; i++) {
+    out.unshift(v % 256);
+    v = Math.floor(v / 256);
+  }
+  out[0] = (out[0] as number) | (0x80 >> (w - 1));
+  return out;
+};
+const UNKNOWN = [0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+const el = (id: number[], ...payload: (Uint8Array | number[])[]) => {
+  const p = cat(...payload);
+  return cat(id, vint(p.length), p);
+};
+const elUnknown = (id: number[], ...payload: (Uint8Array | number[])[]) => cat(id, UNKNOWN, ...payload);
+const EBML = el(
+  [0x1a, 0x45, 0xdf, 0xa3],
+  el([0x42, 0x86], [1]),
+  el([0x42, 0xf7], [1]),
+  el([0x42, 0x82], enc("webm")),
+  el([0x42, 0x87], [4]),
+  el([0x42, 0x85], [2]),
+);
+const INFO = el(
+  [0x15, 0x49, 0xa9, 0x66],
+  el([0x2a, 0xd7, 0xb1], be32(1000000).slice(1)),
+  el([0x4d, 0x80], enc("Chrome")),
+  el([0x57, 0x41], enc("Chrome")),
+);
+const tracks = (w: number, h: number) =>
+  el(
+    [0x16, 0x54, 0xae, 0x6b],
+    el(
+      [0xae],
+      el([0xd7], [1]),
+      el([0x73, 0xc5], [1]),
+      el([0x83], [1]),
+      el([0x86], enc("V_VP8")),
+      el([0xe0], el([0xb0], be16(w)), el([0xba], be16(h))),
+    ),
+  );
+const simpleBlock = (n: number) => el([0xa3], [0x81, 0, n, 0x80], filler(30, n));
+const clusterChildren = (t: number) => cat(el([0xe7], [t]), simpleBlock(1), simpleBlock(2));
+const TAGS = el(
+  [0x12, 0x54, 0xc3, 0x67],
+  el([0x73, 0x73], el([0x67, 0xc8], el([0x45, 0xa3], enc("LOCATION")), el([0x44, 0x87], enc("+53.3498-006.2603/")))),
+);
+const ATTACHMENTS = el(
+  [0x19, 0x41, 0xa4, 0x69],
+  el([0x61, 0xa7], el([0x46, 0x6e], enc("x.exe")), el([0x46, 0x60], enc("application/x-msdownload")), el([0x46, 0x5c], enc("MZ\x90\0"))),
+);
+
+// --- The cases -------------------------------------------------------------------------------
+
+export function corpus(): CorpusCase[] {
+  const cases: CorpusCase[] = [];
+  const add = (c: CorpusCase) => cases.push(c);
+
+  // PNG
+  add({ name: "png-clean", kind: "png", expect: "ok", note: "A clean picture comes out byte for byte.", input: cleanPng });
+  add({ name: "png-appended-zip", kind: "png", expect: "ok", note: "A ZIP after IEND (polyglot) is cut off.", input: cat(cleanPng, ZIP) });
+  add({
+    name: "png-metadata",
+    kind: "png",
+    expect: "ok",
+    note: "tEXt, zTXt, iTXt (XMP), eXIf (GPS), tIME and a private chunk are dropped; sRGB, gAMA and pHYs stay.",
+    input: png(
+      ihdr(4, 3),
+      chunk("sRGB", [0]),
+      chunk("tEXt", enc("Comment\0shot on my phone at home")),
+      chunk("zTXt", cat(enc("Author\0\0"), deflateSync(enc("Jane Visitor")))),
+      chunk("iTXt", enc("XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta><exif:GPSLatitude>53,20.98N</exif:GPSLatitude></x:xmpmeta>")),
+      chunk("eXIf", exif(1).subarray(10)),
+      chunk("tIME", [0x07, 0xea, 11, 8, 12, 0, 0]),
+      chunk("gAMA", be32(45455)),
+      chunk("prVt", enc("hidden payload")),
+      idat(4, 3),
+      chunk("tEXt", enc("Comment\0after the pixels")),
+      chunk("IEND"),
+    ),
+  });
+  add({
+    name: "png-truncated",
+    kind: "png",
+    expect: "file.malformed",
+    note: "No IEND: an incomplete file is refused.",
+    input: cleanPng.subarray(0, cleanPng.length - 6),
+  });
+  add({
+    name: "png-bad-length",
+    kind: "png",
+    expect: "file.malformed",
+    note: "A chunk claiming more bytes than the file has.",
+    input: png(ihdr(4, 3), cat(be32(100000), enc("IDAT"), filler(20)), chunk("IEND")),
+  });
+  add({
+    name: "png-unknown-critical",
+    kind: "png",
+    expect: "file.malformed",
+    note: "An unknown critical chunk (upper-case first letter).",
+    input: png(ihdr(4, 3), idat(4, 3), chunk("ZZZZ", [1, 2]), chunk("IEND")),
+  });
+  add({
+    name: "png-header-bomb",
+    kind: "png",
+    expect: "file.dimensionsTooLarge",
+    note: "100000 x 100000 declared in 60 bytes.",
+    input: png(ihdr(100000, 100000), idat(4, 3), chunk("IEND")),
+  });
+  add({
+    name: "png-header-bomb-allowed",
+    kind: "png",
+    expect: "ok",
+    skipDimensionLimits: true,
+    note: "The same file with dangerouslySkipDimensionLimits.",
+    input: png(ihdr(100000, 100000), idat(4, 3), chunk("IEND")),
+  });
+  add({
+    name: "png-pixel-bomb",
+    kind: "png",
+    expect: "file.dimensionsTooLarge",
+    note: "9000 x 9000 fits each side but is 81 MP.",
+    input: png(ihdr(9000, 9000), idat(4, 3), chunk("IEND")),
+  });
+  {
+    const frames: Uint8Array[] = [];
+    for (let i = 0; i < 1001; i++)
+      frames.push(chunk("fcTL", [...be32(i), ...be32(4), ...be32(3), ...be32(0), ...be32(0), 0, 1, 0, 10, 0, 0]));
+    add({
+      name: "png-apng-too-many-frames",
+      kind: "png",
+      expect: "file.tooManyFrames",
+      note: "An animated PNG with 1001 frames.",
+      input: png(
+        ihdr(4, 3),
+        chunk("acTL", [...be32(1001), ...be32(0)]),
+        ...frames.slice(0, 1),
+        idat(4, 3),
+        ...frames.slice(1),
+        chunk("IEND"),
+      ),
+    });
+  }
+
+  // JPEG
+  add({
+    name: "jpeg-clean",
+    kind: "jpeg",
+    expect: "ok",
+    note: "JFIF, tables, frame, scan with restarts and stuffing: unchanged.",
+    input: cat([0xff, 0xd8], APP0, jpegBody()),
+  });
+  add({
+    name: "jpeg-exif-gps",
+    kind: "jpeg",
+    expect: "ok",
+    note: "A phone photo: the EXIF with GPS goes; only the orientation (6) is written back.",
+    input: cat([0xff, 0xd8], exif(6), jpegBody()),
+  });
+  add({
+    name: "jpeg-exif-upright",
+    kind: "jpeg",
+    expect: "ok",
+    note: "Orientation 1 needs no EXIF at all.",
+    input: cat([0xff, 0xd8], APP0, exif(1), jpegBody()),
+  });
+  add({
+    name: "jpeg-motion-photo",
+    kind: "jpeg",
+    expect: "ok",
+    note: "A motion photo: the XMP and the MP4 after EOI are cut, the picture stays; orientation after APP0.",
+    input: cat(
+      [0xff, 0xd8],
+      APP0,
+      exif(8),
+      xmpApp1('<x:xmpmeta><rdf:Description GCamera:MotionPhoto="1" Container:Length="120"/></x:xmpmeta>'),
+      jpegBody(),
+      ftyp("mp42"),
+      box("moov", mvhd()),
+      mdat(40),
+    ),
+  });
+  add({
+    name: "jpeg-app-segments",
+    kind: "jpeg",
+    expect: "ok",
+    note: "ICC (APP2) and Adobe (APP14) stay; MPF (APP2), Photoshop (APP13), APP15 and COM go; fill bytes before EOI go.",
+    input: cat(
+      [0xff, 0xd8],
+      APP0,
+      segment(0xe2, cat(enc("ICC_PROFILE\0"), [1, 1], filler(40, 7))),
+      segment(0xe2, cat(enc("MPF\0"), filler(30, 8))),
+      segment(0xed, cat(enc("Photoshop 3.0\0"), filler(30, 9))),
+      segment(0xee, cat(enc("Adobe"), [0, 100, 0, 0, 0, 0, 1])),
+      segment(0xef, enc("vendor secrets")),
+      segment(0xfe, enc("comment: taken at 1 Main St")),
+      DQT,
+      sof(0xc0, 16, 8),
+      DHT,
+      SOS,
+      SCAN,
+      [0xff, 0xff, 0xff],
+      EOI,
+    ),
+  });
+  add({
+    name: "jpeg-progressive",
+    kind: "jpeg",
+    expect: "ok",
+    note: "Progressive: several scans with tables between them.",
+    input: cat(
+      [0xff, 0xd8],
+      APP0,
+      DQT,
+      sof(0xc2, 16, 8),
+      DHT,
+      SOS,
+      SCAN,
+      DHT,
+      segment(0xda, [1, 1, 0x00, 1, 5, 0]),
+      filler(30, 2),
+      segment(0xdd, [0, 4]),
+      SOS,
+      SCAN,
+      EOI,
+    ),
+  });
+  add({
+    name: "jpeg-truncated",
+    kind: "jpeg",
+    expect: "file.malformed",
+    note: "No EOI.",
+    input: cat([0xff, 0xd8], APP0, DQT, sof(0xc0, 16, 8), DHT, SOS, SCAN),
+  });
+  add({
+    name: "jpeg-scan-before-frame",
+    kind: "jpeg",
+    expect: "file.malformed",
+    note: "A scan before any frame header.",
+    input: cat([0xff, 0xd8], APP0, DQT, DHT, SOS, SCAN, EOI),
+  });
+  add({
+    name: "jpeg-bad-length",
+    kind: "jpeg",
+    expect: "file.malformed",
+    note: "A segment longer than the file.",
+    input: cat([0xff, 0xd8], [0xff, 0xe1, 0xff, 0xf0], filler(30)),
+  });
+  add({
+    name: "jpeg-header-bomb",
+    kind: "jpeg",
+    expect: "file.dimensionsTooLarge",
+    note: "65000 x 65000 in the frame header.",
+    input: cat([0xff, 0xd8], APP0, jpegBody(65000, 65000)),
+  });
+
+  // GIF
+  add({
+    name: "gif-comments",
+    kind: "gif",
+    expect: "ok",
+    note: "Comment, plain-text and XMP extensions go; looping, graphic control and both frames stay; data after the trailer goes.",
+    input: cat(
+      gifHeader(2, 2),
+      NETSCAPE,
+      [0x21, 0xfe, 18],
+      enc("made at 1 Main St."),
+      [0],
+      GCE,
+      gifImage(),
+      [0x21, 0x01, 12, 0, 0, 0, 0, 2, 0, 2, 0, 8, 8, 0, 1, 5],
+      enc("hello"),
+      [0],
+      cat([0x21, 0xff, 11], enc("XMP DataXMP"), [20], enc("<x:xmpmeta>GPS</x:xm"), [0]),
+      GCE,
+      gifImage(),
+      [0x3b],
+      ZIP,
+    ),
+  });
+  add({ name: "gif-truncated", kind: "gif", expect: "file.malformed", note: "No trailer.", input: cat(gifHeader(2, 2), GCE, gifImage()) });
+  add({
+    name: "gif-bad-block",
+    kind: "gif",
+    expect: "file.malformed",
+    note: "A block that is neither image, extension nor trailer.",
+    input: cat(gifHeader(2, 2), gifImage(), [0x99, 0, 0x3b]),
+  });
+  add({
+    name: "gif-header-bomb",
+    kind: "gif",
+    expect: "file.dimensionsTooLarge",
+    note: "A 65535 x 65535 canvas.",
+    input: cat(gifHeader(65535, 65535), gifImage(), [0x3b]),
+  });
+  {
+    const frames: Uint8Array[] = [];
+    for (let i = 0; i < 1001; i++) frames.push(cat(GCE, gifImage()));
+    add({
+      name: "gif-too-many-frames",
+      kind: "gif",
+      expect: "file.tooManyFrames",
+      note: "1001 frames.",
+      input: cat(gifHeader(2, 2), NETSCAPE, ...frames, [0x3b]),
+    });
+  }
+
+  // WebP
+  add({ name: "webp-clean", kind: "webp", expect: "ok", note: "A simple lossy WebP: unchanged.", input: riff(vp8(16, 8)) });
+  add({ name: "webp-lossless", kind: "webp", expect: "ok", note: "A simple lossless WebP: unchanged.", input: riff(vp8l(16, 8)) });
+  add({
+    name: "webp-exif",
+    kind: "webp",
+    expect: "ok",
+    note: "EXIF, XMP and an unknown chunk go; the VP8X flags and the RIFF size are fixed; ICC stays.",
+    input: riff(
+      vp8x(0x2c, 16, 8),
+      riffChunk("ICCP", filler(31, 4)),
+      vp8(16, 8),
+      riffChunk("EXIF", exif(6).subarray(10)),
+      riffChunk("XMP ", enc("<x:xmpmeta>GPS</x:xmpmeta>")),
+      riffChunk("ABCD", [1, 2, 3]),
+    ),
+  });
+  add({
+    name: "webp-animated",
+    kind: "webp",
+    expect: "ok",
+    note: "An animation keeps ANIM and its frames, loses its EXIF.",
+    input: riff(vp8x(0x0a, 16, 8), riffChunk("ANIM", [0, 0, 0, 0, 0, 0]), anmf(16, 8), anmf(8, 8), riffChunk("EXIF", exif(1).subarray(10))),
+  });
+  add({ name: "webp-appended", kind: "webp", expect: "ok", note: "Bytes after the RIFF size are cut.", input: cat(riff(vp8(16, 8)), ZIP) });
+  {
+    const whole = riff(vp8(16, 8));
+    add({
+      name: "webp-truncated",
+      kind: "webp",
+      expect: "file.malformed",
+      note: "A RIFF size beyond the end of the file.",
+      input: whole.subarray(0, whole.length - 10),
+    });
+  }
+  add({
+    name: "webp-no-image",
+    kind: "webp",
+    expect: "file.malformed",
+    note: "VP8X with no picture data.",
+    input: riff(vp8x(0x08, 16, 8), riffChunk("EXIF", [1, 2])),
+  });
+  add({
+    name: "webp-header-bomb",
+    kind: "webp",
+    expect: "file.dimensionsTooLarge",
+    note: "A 16384 x 16384 canvas over a tiny picture.",
+    input: riff(vp8x(0, 16384, 16384), vp8(16, 8)),
+  });
+
+  // MP4
+  const movie = (w = 1920, h = 1080) =>
+    box("moov", mvhd(), trak(w, h), box("udta", XYZ, box("XMP_", enc("<x:xmpmeta>GPS</x:xmpmeta>"))), appleMeta);
+  add({
+    name: "mp4-clean",
+    kind: "mp4",
+    expect: "ok",
+    note: "ftyp, moov, mdat with no metadata: unchanged.",
+    input: cat(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(64)),
+  });
+  add({
+    name: "mp4-quicktime",
+    kind: "mp4",
+    expect: "ok",
+    note: "An iPhone-style QuickTime brand: unchanged.",
+    input: cat(ftyp("qt  "), box("moov", mvhd(), trak(640, 360)), box("wide"), mdat(64)),
+  });
+  add({
+    name: "mp4-location",
+    kind: "mp4",
+    expect: "ok",
+    note: "udta (©xyz, XMP_) and Apple's meta location become zeroed free boxes of the same size; free box content is zeroed; the ZIP after the last box goes.",
+    input: cat(ftyp(), movie(), box("free", enc("leftover encoder notes")), mdat(64), ZIP),
+  });
+  add({
+    name: "mp4-uuid-xmp",
+    kind: "mp4",
+    expect: "ok",
+    note: "A top-level XMP uuid box and a top-level udta are neutralised.",
+    input: cat(
+      ftyp(),
+      box("uuid", [0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac], enc("<x:xmpmeta/>")),
+      box("moov", mvhd(), trak(640, 360)),
+      mdat(32),
+      box("udta", XYZ),
+    ),
+  });
+  add({
+    name: "mp4-largesize",
+    kind: "mp4",
+    expect: "ok",
+    note: "An mdat with a 64-bit size.",
+    input: cat(ftyp(), box("moov", mvhd(), trak(640, 360)), [0, 0, 0, 1], enc("mdat"), [0, 0, 0, 0, 0, 0, 0, 16 + 40], filler(40, 3)),
+  });
+  {
+    const whole = cat(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(200));
+    add({
+      name: "mp4-truncated",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "The mdat runs past the end of the file.",
+      input: whole.subarray(0, whole.length - 50),
+    });
+  }
+  add({ name: "mp4-no-moov", kind: "mp4", expect: "file.malformed", note: "No movie header at all.", input: cat(ftyp(), mdat(64)) });
+  add({
+    name: "mp4-bad-child",
+    kind: "mp4",
+    expect: "file.malformed",
+    note: "A box inside moov that runs past moov.",
+    input: cat(ftyp(), box("moov", mvhd(), cat(be32(5000), enc("trak"), filler(10))), mdat(16)),
+  });
+  add({
+    name: "mp4-header-bomb",
+    kind: "mp4",
+    expect: "file.dimensionsTooLarge",
+    note: "A 30000 x 30000 track.",
+    input: cat(ftyp(), box("moov", mvhd(), trak(30000, 30000)), mdat(64)),
+  });
+
+  // WebM
+  add({
+    name: "webm-clean",
+    kind: "webm",
+    expect: "ok",
+    note: "A known-size Segment with Info, Tracks and a Cluster: unchanged.",
+    input: cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(640, 480), el([0x1f, 0x43, 0xb6, 0x75], clusterChildren(0)))),
+  });
+  add({
+    name: "webm-tags",
+    kind: "webm",
+    expect: "ok",
+    note: "Tags (location) become a Void of the same length; bytes after the Segment go.",
+    input: cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(640, 480), el([0x1f, 0x43, 0xb6, 0x75], clusterChildren(0)), TAGS), ZIP),
+  });
+  add({
+    name: "webm-attachments",
+    kind: "webm",
+    expect: "ok",
+    note: "Attachments (files inside the video) become a Void.",
+    input: cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(640, 480), ATTACHMENTS, el([0x1f, 0x43, 0xb6, 0x75], clusterChildren(0)))),
+  });
+  add({
+    name: "webm-recorder",
+    kind: "webm",
+    expect: "ok",
+    note: "What browsers record: unknown-size Segment and Clusters; the ZIP after the last cluster goes.",
+    input: cat(
+      EBML,
+      elUnknown(
+        [0x18, 0x53, 0x80, 0x67],
+        INFO,
+        tracks(1280, 720),
+        elUnknown([0x1f, 0x43, 0xb6, 0x75], clusterChildren(0)),
+        elUnknown([0x1f, 0x43, 0xb6, 0x75], clusterChildren(5)),
+      ),
+      ZIP,
+    ),
+  });
+  {
+    const whole = cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(640, 480), el([0x1f, 0x43, 0xb6, 0x75], clusterChildren(0))));
+    add({
+      name: "webm-truncated",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A Segment size beyond the end of the file.",
+      input: whole.subarray(0, whole.length - 20),
+    });
+  }
+  add({
+    name: "webm-bad-block",
+    kind: "webm",
+    expect: "file.malformed",
+    note: "A SimpleBlock in an unknown-size Cluster that runs past the end.",
+    input: cat(
+      EBML,
+      elUnknown([0x18, 0x53, 0x80, 0x67], INFO, elUnknown([0x1f, 0x43, 0xb6, 0x75], el([0xe7], [0]), [0xa3, 0x40, 0x80], filler(10))),
+    ),
+  });
+  add({
+    name: "webm-header-bomb",
+    kind: "webm",
+    expect: "file.dimensionsTooLarge",
+    note: "A 20000 x 20000 video track.",
+    input: cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(20000, 20000))),
+  });
+
+  return cases;
+}

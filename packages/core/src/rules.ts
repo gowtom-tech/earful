@@ -17,6 +17,12 @@ export interface Limits {
   maxTotalFileBytes: number;
   /** The whole request body, files and framing included. Over it: 413. */
   maxRequestBytes: number;
+  /** Widest or tallest picture or video frame, in pixels, read from the file's headers. */
+  maxDimension: number;
+  /** Most pixels in one picture or video frame (width x height), read from the headers. */
+  maxPixels: number;
+  /** Most frames in an animated picture (GIF, APNG, animated WebP). */
+  maxFrames: number;
   /** Allowed categories. Anything else becomes the last one. */
   categories: readonly string[];
 }
@@ -33,6 +39,9 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxVideoBytes: 8 * MiB,
   maxTotalFileBytes: 9.5 * MiB,
   maxRequestBytes: 10 * MiB,
+  maxDimension: 10_000,
+  maxPixels: 40_000_000,
+  maxFrames: 1000,
   categories: Object.freeze(["bug", "idea", "other"]),
 });
 
@@ -48,6 +57,10 @@ export type MessageKey =
   | "file.imageTooLarge"
   | "file.videoTooLarge"
   | "file.tooManyVideos"
+  | "file.videoNotAllowed"
+  | "file.malformed"
+  | "file.dimensionsTooLarge"
+  | "file.tooManyFrames"
   | "request.tooLarge"
   | "request.unsupportedMediaType"
   | "request.malformed"
@@ -67,6 +80,10 @@ export const DEFAULT_MESSAGES: Readonly<Messages> = Object.freeze({
   "file.imageTooLarge": "Pictures can be up to {maxImageMB} MB.",
   "file.videoTooLarge": "Videos can be up to {maxVideoMB} MB.",
   "file.tooManyVideos": "Only one video per report.",
+  "file.videoNotAllowed": "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
+  "file.malformed": "That file is damaged or incomplete.",
+  "file.dimensionsTooLarge": "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
+  "file.tooManyFrames": "Animations can have up to {maxFrames} frames.",
   "request.tooLarge": "That report is too large to send.",
   "request.unsupportedMediaType": "Send the report as multipart/form-data or application/json.",
   "request.malformed": "The report could not be read.",
@@ -76,6 +93,12 @@ export const DEFAULT_MESSAGES: Readonly<Messages> = Object.freeze({
 /** Bytes as megabytes for people: one decimal, a trailing ".0" dropped (3, 9.5). */
 export function formatMB(bytes: number): string {
   const rounded = Math.round((bytes / MiB) * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** Pixels as megapixels for people: one decimal, a trailing ".0" dropped (40, 12.5). */
+export function formatMegapixels(pixels: number): string {
+  const rounded = Math.round((pixels / 1_000_000) * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
@@ -89,6 +112,9 @@ export function formatMessage(template: string, limits: Limits): string {
     maxVideoMB: formatMB(limits.maxVideoBytes),
     maxTotalFileMB: formatMB(limits.maxTotalFileBytes),
     maxRequestMB: formatMB(limits.maxRequestBytes),
+    maxDimension: String(limits.maxDimension),
+    maxMegapixels: formatMegapixels(limits.maxPixels),
+    maxFrames: String(limits.maxFrames),
   };
   return template.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
 }

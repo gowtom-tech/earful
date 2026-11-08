@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": { "source": "./src/index.ts", "default": "./src/index.ts" }
+    ".": { "source": "./src/index.ts", "default": "./src/index.ts" },
+    "./corpus": { "source": "./src/corpus.ts", "default": "./src/corpus.ts" }
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit" },
   "dependencies": { "@earful/core": "workspace:*", "vitest": "^5.1.0" },

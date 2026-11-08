@@ -1,0 +1,345 @@
+[
+  {
+    "name": "png-clean",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A clean picture comes out byte for byte."
+  },
+  {
+    "name": "png-appended-zip",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A ZIP after IEND (polyglot) is cut off."
+  },
+  {
+    "name": "png-metadata",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "tEXt, zTXt, iTXt (XMP), eXIf (GPS), tIME and a private chunk are dropped; sRGB, gAMA and pHYs stay."
+  },
+  {
+    "name": "png-truncated",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "No IEND: an incomplete file is refused."
+  },
+  {
+    "name": "png-bad-length",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A chunk claiming more bytes than the file has."
+  },
+  {
+    "name": "png-unknown-critical",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "An unknown critical chunk (upper-case first letter)."
+  },
+  {
+    "name": "png-header-bomb",
+    "kind": "png",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "100000 x 100000 declared in 60 bytes."
+  },
+  {
+    "name": "png-header-bomb-allowed",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": true,
+    "note": "The same file with dangerouslySkipDimensionLimits."
+  },
+  {
+    "name": "png-pixel-bomb",
+    "kind": "png",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "9000 x 9000 fits each side but is 81 MP."
+  },
+  {
+    "name": "png-apng-too-many-frames",
+    "kind": "png",
+    "expect": "file.tooManyFrames",
+    "skipDimensionLimits": false,
+    "note": "An animated PNG with 1001 frames."
+  },
+  {
+    "name": "jpeg-clean",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "JFIF, tables, frame, scan with restarts and stuffing: unchanged."
+  },
+  {
+    "name": "jpeg-exif-gps",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A phone photo: the EXIF with GPS goes; only the orientation (6) is written back."
+  },
+  {
+    "name": "jpeg-exif-upright",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Orientation 1 needs no EXIF at all."
+  },
+  {
+    "name": "jpeg-motion-photo",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A motion photo: the XMP and the MP4 after EOI are cut, the picture stays; orientation after APP0."
+  },
+  {
+    "name": "jpeg-app-segments",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "ICC (APP2) and Adobe (APP14) stay; MPF (APP2), Photoshop (APP13), APP15 and COM go; fill bytes before EOI go."
+  },
+  {
+    "name": "jpeg-progressive",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Progressive: several scans with tables between them."
+  },
+  {
+    "name": "jpeg-truncated",
+    "kind": "jpeg",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "No EOI."
+  },
+  {
+    "name": "jpeg-scan-before-frame",
+    "kind": "jpeg",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A scan before any frame header."
+  },
+  {
+    "name": "jpeg-bad-length",
+    "kind": "jpeg",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A segment longer than the file."
+  },
+  {
+    "name": "jpeg-header-bomb",
+    "kind": "jpeg",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "65000 x 65000 in the frame header."
+  },
+  {
+    "name": "gif-comments",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Comment, plain-text and XMP extensions go; looping, graphic control and both frames stay; data after the trailer goes."
+  },
+  {
+    "name": "gif-truncated",
+    "kind": "gif",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "No trailer."
+  },
+  {
+    "name": "gif-bad-block",
+    "kind": "gif",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A block that is neither image, extension nor trailer."
+  },
+  {
+    "name": "gif-header-bomb",
+    "kind": "gif",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "A 65535 x 65535 canvas."
+  },
+  {
+    "name": "gif-too-many-frames",
+    "kind": "gif",
+    "expect": "file.tooManyFrames",
+    "skipDimensionLimits": false,
+    "note": "1001 frames."
+  },
+  {
+    "name": "webp-clean",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A simple lossy WebP: unchanged."
+  },
+  {
+    "name": "webp-lossless",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A simple lossless WebP: unchanged."
+  },
+  {
+    "name": "webp-exif",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "EXIF, XMP and an unknown chunk go; the VP8X flags and the RIFF size are fixed; ICC stays."
+  },
+  {
+    "name": "webp-animated",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "An animation keeps ANIM and its frames, loses its EXIF."
+  },
+  {
+    "name": "webp-appended",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Bytes after the RIFF size are cut."
+  },
+  {
+    "name": "webp-truncated",
+    "kind": "webp",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A RIFF size beyond the end of the file."
+  },
+  {
+    "name": "webp-no-image",
+    "kind": "webp",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "VP8X with no picture data."
+  },
+  {
+    "name": "webp-header-bomb",
+    "kind": "webp",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "A 16384 x 16384 canvas over a tiny picture."
+  },
+  {
+    "name": "mp4-clean",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "ftyp, moov, mdat with no metadata: unchanged."
+  },
+  {
+    "name": "mp4-quicktime",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "An iPhone-style QuickTime brand: unchanged."
+  },
+  {
+    "name": "mp4-location",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "udta (©xyz, XMP_) and Apple's meta location become zeroed free boxes of the same size; free box content is zeroed; the ZIP after the last box goes."
+  },
+  {
+    "name": "mp4-uuid-xmp",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A top-level XMP uuid box and a top-level udta are neutralised."
+  },
+  {
+    "name": "mp4-largesize",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "An mdat with a 64-bit size."
+  },
+  {
+    "name": "mp4-truncated",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "The mdat runs past the end of the file."
+  },
+  {
+    "name": "mp4-no-moov",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "No movie header at all."
+  },
+  {
+    "name": "mp4-bad-child",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A box inside moov that runs past moov."
+  },
+  {
+    "name": "mp4-header-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "A 30000 x 30000 track."
+  },
+  {
+    "name": "webm-clean",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "A known-size Segment with Info, Tracks and a Cluster: unchanged."
+  },
+  {
+    "name": "webm-tags",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Tags (location) become a Void of the same length; bytes after the Segment go."
+  },
+  {
+    "name": "webm-attachments",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "Attachments (files inside the video) become a Void."
+  },
+  {
+    "name": "webm-recorder",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "note": "What browsers record: unknown-size Segment and Clusters; the ZIP after the last cluster goes."
+  },
+  {
+    "name": "webm-truncated",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A Segment size beyond the end of the file."
+  },
+  {
+    "name": "webm-bad-block",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "note": "A SimpleBlock in an unknown-size Cluster that runs past the end."
+  },
+  {
+    "name": "webm-header-bomb",
+    "kind": "webm",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "note": "A 20000 x 20000 video track."
+  }
+]
