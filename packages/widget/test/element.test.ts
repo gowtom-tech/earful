@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { defineEarful, type EarfulElement, openFeedback, SENT_EVENT } from "../src/index.js";
+import { CAPTURE_EVENT, defineEarful, type EarfulElement, openFeedback, SENT_EVENT } from "../src/index.js";
 
 beforeAll(() => defineEarful("earful-test"));
 afterEach(() => document.body.replaceChildren());
@@ -319,5 +319,81 @@ describe("<earful-feedback>", () => {
     const { q } = mount(undefined, { capture: "off" });
     expect(q("[data-shot]").hidden).toBe(true);
     expect(q("[data-record]").hidden).toBe(true);
+  });
+
+  describe("while recording", () => {
+    // jsdom has no screen capture: a fake share that ends when stopped, and a recorder that hands
+    // over one chunk when stopped, are enough to drive the widget through a recording.
+    function fakeCapture() {
+      const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+      const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+      vi.stubGlobal(
+        "MediaRecorder",
+        class {
+          static isTypeSupported = () => true;
+          state = "inactive";
+          ondataavailable: ((e: { data: Blob }) => void) | null = null;
+          onstop: (() => void) | null = null;
+          start() {
+            this.state = "recording";
+          }
+          stop() {
+            this.state = "inactive";
+            this.ondataavailable?.({ data: new Blob(["x"], { type: "video/webm" }) });
+            this.onstop?.();
+          }
+        },
+      );
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getDisplayMedia: vi.fn(async () => stream) },
+      });
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    async function startRecording() {
+      fakeCapture();
+      const m = mount();
+      m.el.open();
+      m.q<HTMLButtonElement>("[data-record]").click();
+      for (let i = 0; i < 5; i++) await flush();
+      return m;
+    }
+
+    it("says that leaving or reloading the page ends the recording", async () => {
+      const { q } = await startRecording();
+
+      expect(q("[data-pill]").hidden).toBe(false);
+      expect(q("[data-pill-hint]").textContent).toBe("Stay on this page while recording. Leaving or reloading it ends the recording.");
+    });
+
+    it("asks the browser to confirm before the page is left, and only while recording", async () => {
+      const { q } = await startRecording();
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+
+      q<HTMLButtonElement>("[data-stop]").click();
+      for (let i = 0; i < 5; i++) await flush();
+      const later = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(later);
+      expect(later.defaultPrevented).toBe(false);
+    });
+
+    it("tells the host page when a recording starts and ends, so it can keep the widget mounted", async () => {
+      fakeCapture();
+      const { el, q } = mount();
+      const seen: string[] = [];
+      el.addEventListener(CAPTURE_EVENT, (e) => seen.push((e as CustomEvent<{ capture: string }>).detail.capture));
+      el.open();
+      q<HTMLButtonElement>("[data-record]").click();
+      for (let i = 0; i < 5; i++) await flush();
+      q<HTMLButtonElement>("[data-stop]").click();
+      for (let i = 0; i < 5; i++) await flush();
+
+      expect(seen).toEqual(["recording", "none"]);
+      expect(el.isCapturing).toBe(false);
+    });
   });
 });

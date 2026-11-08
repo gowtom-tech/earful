@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CAPTURE_EVENT,
   type Category,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,
@@ -34,6 +35,12 @@ export interface EarfulProps {
   fetcher?: typeof fetch;
   /** Called with the report id after the server accepted it. */
   onSent?: (id: string | null) => void;
+  /**
+   * Called when a screen capture starts ("screenshot" or "recording") and ends ("none"). If your
+   * app stops rendering <Earful> on some routes, keep rendering it until "none", or a recording in
+   * progress is lost.
+   */
+  onCaptureChange?: (capture: "screenshot" | "recording" | "none") => void;
   /** Styling hooks: CSS custom properties such as `--earful-accent` go here. */
   style?: Record<string, string>;
   className?: string;
@@ -54,12 +61,15 @@ export function Earful({
   requestInit,
   fetcher,
   onSent,
+  onCaptureChange,
   style,
   className,
 }: EarfulProps) {
   const ref = useRef<EarfulElement>(null);
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
+  const onCaptureRef = useRef(onCaptureChange);
+  onCaptureRef.current = onCaptureChange;
 
   // Registered in an effect, so server rendering only ever emits the inert tag.
   useEffect(() => defineEarful(), []);
@@ -86,6 +96,15 @@ export function Earful({
     return () => el.removeEventListener(SENT_EVENT, listener);
   }, []);
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const listener = (event: Event) =>
+      onCaptureRef.current?.((event as CustomEvent<{ capture: "screenshot" | "recording" | "none" }>).detail.capture);
+    el.addEventListener(CAPTURE_EVENT, listener);
+    return () => el.removeEventListener(CAPTURE_EVENT, listener);
+  }, []);
+
   return createElement("earful-feedback", {
     ref,
     endpoint,
@@ -103,4 +122,4 @@ export function useOpenFeedback(): () => void {
   return openFeedback;
 }
 
-export { openFeedback };
+export { CAPTURE_EVENT, openFeedback };

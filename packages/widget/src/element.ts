@@ -30,6 +30,7 @@ export const DEFAULT_STRINGS = {
   thanks: "Thank you. We read every message, and if you left an email we will get back to you.",
   filesDropped: "Your message reached us, but your pictures could not be sent this time.",
   recording: "Recording {seconds}s of {max}s",
+  recordingHint: "Stay on this page while recording. Leaving or reloading it ends the recording.",
   stop: "Stop",
   remove: "Remove {name}",
   screenshotName: "Screenshot",
@@ -57,6 +58,12 @@ export const DEFAULT_CATEGORIES: readonly Category[] = [
   { value: "other", label: "Other" },
 ];
 
+/**
+ * Fired on the element when a screen capture starts and ends: `detail.capture` is "screenshot",
+ * "recording" or "none". A host that unmounts the widget on some pages (a single-page app hiding
+ * it on certain routes) should keep it mounted until "none", or the recording is lost.
+ */
+export const CAPTURE_EVENT = "earful:capture";
 /** Fired on the element after a report is accepted; `detail.id` is the report's id. */
 export const SENT_EVENT = "earful:sent";
 /** Dispatch this on `window` to open the widget from anywhere (a menu item, an error page). */
@@ -98,7 +105,8 @@ const TEMPLATE = `
   </div>
 </div>
 <div class="pill" role="status" data-pill hidden>
-  <span class="dot" aria-hidden="true"></span><span data-pill-text></span>
+  <span class="dot" aria-hidden="true"></span>
+  <span class="pill-text"><span data-pill-text></span><span class="pill-hint" data-pill-hint></span></span>
   <button type="button" data-stop></button>
 </div>`;
 
@@ -149,6 +157,7 @@ export class EarfulElement extends ElementBase {
   disconnectedCallback() {
     window.removeEventListener(OPEN_EVENT, this.#onOpenEvent);
     window.removeEventListener("keydown", this.#onKey);
+    window.removeEventListener("beforeunload", this.#onLeave);
     // Never leave the screen shared behind.
     this.#recording?.stop();
   }
@@ -157,6 +166,11 @@ export class EarfulElement extends ElementBase {
     if (!this.#built) return;
     this.#applyCaptureButtons();
     this.#applyModal();
+  }
+
+  /** Whether a screenshot or recording is in progress (the share prompt included). */
+  get isCapturing(): boolean {
+    return this.#capture !== "none";
   }
 
   /** Whether the form is showing. */
@@ -359,7 +373,15 @@ export class EarfulElement extends ElementBase {
 
   /** The panel steps out of the way while the screen is captured, so it is not in the picture. */
   #setCapture(capture: Capture, seconds = 0) {
+    const changed = capture !== this.#capture;
     this.#capture = capture;
+    if (changed) {
+      // A recording lives in this page: leaving or reloading it ends the recording and loses the
+      // clip, so the browser asks first ("Leave site?"), and the host hears when it starts and ends.
+      if (capture === "recording") window.addEventListener("beforeunload", this.#onLeave);
+      else window.removeEventListener("beforeunload", this.#onLeave);
+      this.dispatchEvent(new CustomEvent(CAPTURE_EVENT, { detail: { capture }, bubbles: true, composed: true }));
+    }
     const panel = this.#q("[part=panel]");
     panel.classList.toggle("capturing", capture !== "none");
     // The backdrop steps aside too, or it would dim the screenshot.
@@ -368,7 +390,14 @@ export class EarfulElement extends ElementBase {
     const pill = this.#q("[data-pill]");
     pill.hidden = capture !== "recording";
     this.#q("[data-pill-text]").textContent = fill(this.strings.recording, { seconds, max: this.#maxSeconds });
+    this.#q("[data-pill-hint]").textContent = this.strings.recordingHint;
   }
+
+  #onLeave = (e: BeforeUnloadEvent) => {
+    e.preventDefault();
+    // Older browsers show their prompt only when returnValue is set.
+    e.returnValue = "";
+  };
 
   async #screenshot() {
     this.#setCapture("screenshot");

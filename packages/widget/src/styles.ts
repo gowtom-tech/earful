@@ -109,6 +109,8 @@ textarea:focus, input[type="email"]:focus { outline: none; border-color: var(--e
   display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 999px;
   background: #18181b; color: #fff; font-size: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
 }
+.pill-text { display: grid; gap: 2px; }
+.pill-hint { font-size: 12px; color: #d4d4d8; max-width: 22rem; }
 .dot { width: 10px; height: 10px; border-radius: 999px; background: #ef4444; animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }

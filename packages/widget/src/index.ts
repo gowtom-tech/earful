@@ -10,6 +10,7 @@ export {
   startScreenRecording,
 } from "./attachments.js";
 export {
+  CAPTURE_EVENT,
   type Category,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,

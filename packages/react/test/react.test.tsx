@@ -2,7 +2,7 @@ import type { EarfulElement } from "@earful/widget";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Earful, openFeedback } from "../src/index.js";
+import { CAPTURE_EVENT, Earful, openFeedback } from "../src/index.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => document.body.replaceChildren());
@@ -39,6 +39,14 @@ describe("<Earful>", () => {
     expect((await render(<Earful endpoint="/api/feedback" />)).hasAttribute("modal")).toBe(false);
     document.body.replaceChildren();
     expect((await render(<Earful endpoint="/api/feedback" modal />)).hasAttribute("modal")).toBe(true);
+  });
+
+  it("calls onCaptureChange when a capture starts and ends", async () => {
+    const onCaptureChange = vi.fn();
+    const el = await render(<Earful endpoint="/api/feedback" onCaptureChange={onCaptureChange} />);
+    el.dispatchEvent(new CustomEvent(CAPTURE_EVENT, { detail: { capture: "recording" } }));
+    el.dispatchEvent(new CustomEvent(CAPTURE_EVENT, { detail: { capture: "none" } }));
+    expect(onCaptureChange.mock.calls).toEqual([["recording"], ["none"]]);
   });
 
   it("calls onSent with the id", async () => {
