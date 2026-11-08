@@ -61,6 +61,11 @@ public sealed class SkiaReencoder : IFileSanitizer
         if (info.Width > limits.MaxDimension || info.Height > limits.MaxDimension || (long)info.Width * info.Height > limits.MaxPixels)
             throw new InvalidDataException($"{info.Width} x {info.Height} is over the pixel limits.");
 
+        // Every frame is decoded at the canvas size: the same total budget as the structural check.
+        var frames = Math.Max(1, codec.FrameCount);
+        if (frames > 1 && (double)frames * info.Width * info.Height > limits.MaxAnimationPixels)
+            throw new InvalidDataException($"{frames} frames of {info.Width} x {info.Height} are over the animation pixel budget.");
+
         using var decoded = Decode(codec);
         var keepAsIs = file.Kind == FileKind.Gif || (file.Kind == FileKind.Webp && codec.FrameCount > 1);
         if (keepAsIs)
@@ -80,9 +85,10 @@ public sealed class SkiaReencoder : IFileSanitizer
     }
 
     /// <summary>
-    /// Every frame, in order, each decoded on top of the one before (so a long animation costs one
-    /// decode per frame, not one per frame and its dependencies); anything but a complete decode of
-    /// every frame throws. Returns the first frame, unpremultiplied RGBA, for re-encoding stills.
+    /// Every frame, in order; anything but a complete decode of every frame throws. Each frame is
+    /// decoded on top of a frame it may build on (its RequiredFrame or later, never one disposed with
+    /// "restore to previous"), so a long animation costs one decode per frame. Returns the first
+    /// frame, unpremultiplied RGBA, for re-encoding stills.
     /// </summary>
     private static SKBitmap Decode(SKCodec codec)
     {
@@ -92,18 +98,57 @@ public sealed class SkiaReencoder : IFileSanitizer
         {
             Check(codec.GetPixels(info, first.GetPixels(), new SKCodecOptions(0)), 0);
             if (codec.FrameCount > 1)
-            {
-                using var canvas = new SKBitmap(info);
-                for (var i = 0; i < codec.FrameCount; i++)
-                    Check(codec.GetPixels(info, canvas.GetPixels(), new SKCodecOptions(i, i - 1)), i);
-            }
-
+                DecodeEveryFrame(codec, info);
             return first;
         }
         catch
         {
             first.Dispose();
             throw;
+        }
+    }
+
+    private static void DecodeEveryFrame(SKCodec codec, SKImageInfo info)
+    {
+        var frames = codec.FrameInfo;
+        using var canvas = new SKBitmap(info);
+        byte[]? saved = null; // the canvas before the last "restore to previous" frame
+        var savedFrame = -1;
+        var current = -1; // the frame whose result is on the canvas
+        for (var i = 0; i < frames.Length; i++)
+        {
+            var required = frames[i].RequiredFrame;
+            bool Usable(int f) => f >= 0 && f >= required && f < i && frames[f].DisposalMethod != SKCodecAnimationDisposalMethod.RestorePrevious;
+            int prior;
+            if (required == -1)
+            {
+                canvas.Erase(SKColors.Transparent);
+                prior = -1;
+            }
+            else if (Usable(current))
+            {
+                prior = current;
+            }
+            else if (saved is not null && Usable(savedFrame))
+            {
+                Marshal.Copy(saved, 0, canvas.GetPixels(), saved.Length);
+                prior = savedFrame;
+            }
+            else
+            {
+                // Nothing usable on hand: Skia decodes the frames this one needs itself.
+                canvas.Erase(SKColors.Transparent);
+                prior = -1;
+            }
+
+            if (frames[i].DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious)
+            {
+                saved = canvas.Bytes;
+                savedFrame = prior;
+            }
+
+            Check(codec.GetPixels(info, canvas.GetPixels(), new SKCodecOptions(i, prior)), i);
+            current = i;
         }
     }
 

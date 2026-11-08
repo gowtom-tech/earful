@@ -257,6 +257,35 @@ public class SkiaReencoderTests
         await Assert.ThrowsAsync<InvalidDataException>(() => new SkiaReencoder().SanitizeAsync(File(input), Context, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// A 2x2 canvas with three 1x1 frames at different places, so each builds on the last; the middle
+    /// one is disposed with "restore to previous" (GCE disposal 3), so the third needs the first.
+    /// </summary>
+    private static byte[] GifWithRestorePrevious()
+    {
+        static byte[] Frame(byte disposal, byte x, byte y) =>
+            [0x21, 0xF9, 4, (byte)(disposal << 2), 10, 0, 0, 0, 0x2C, x, 0, y, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0];
+        return [.. "GIF89a"u8.ToArray(), 2, 0, 2, 0, 0x80, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0, .. Frame(1, 0, 0), .. Frame(3, 1, 0), .. Frame(1, 0, 1), 0x3B];
+    }
+
+    [Fact]
+    public async Task Decodes_frames_after_a_restore_previous_frame()
+    {
+        var input = Structural(GifWithRestorePrevious());
+        var output = await new SkiaReencoder().SanitizeAsync(File(input), Context, TestContext.Current.CancellationToken);
+        Assert.Equal(input, output.Bytes);
+    }
+
+    [Fact]
+    public async Task Refuses_animations_over_the_total_pixel_budget_before_decoding()
+    {
+        var input = Structural(GifWithRestorePrevious()); // 3 frames x 2 x 2 = 12 pixels
+        var limits = FeedbackLimits.Default with { MaxAnimationPixels = 11 };
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new SkiaReencoder().SanitizeAsync(File(input), new SanitizeContext(limits), TestContext.Current.CancellationToken));
+        Assert.Contains("frames", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Refuses_more_pixels_than_the_limit()
     {
