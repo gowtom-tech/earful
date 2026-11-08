@@ -26,8 +26,9 @@
   },
   "devDependencies": {
     "@earful/core": "workspace:*",
+    "@earful/test-support": "workspace:*",
     "mongodb": "^7.8.0",
-    "@earful/test-support": "workspace:*"
+    "mongodb6": "npm:mongodb@6.22.0"
   },
   "engines": {
     "node": ">=20"

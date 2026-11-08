@@ -98,10 +98,10 @@ The services are what CI runs the adapter tests against (`docker-compose.test.ym
 |---|---|---|
 | `@earful/react` | `react` >= 18 | React from the lockfile |
 | `@earful/postgres` | `pg` >= 8 | PostgreSQL 17 |
-| `@earful/mongodb` | `mongodb` driver >= 6 | MongoDB 8 |
+| `@earful/mongodb` | `mongodb` driver >= 6 (driver 6 for MongoDB 4.2 and Cosmos DB, which driver 7 refuses) | MongoDB 8 (driver 7), MongoDB 4.2 (driver 6) |
 | `@earful/s3` | `@aws-sdk/client-s3` >= 3 | Adobe S3Mock 5 |
 | `@earful/azure-blob` | `@azure/storage-blob` >= 12 | Azurite 3 |
-| `Earful.MongoDB` | `MongoDB.Driver` 3.x | MongoDB 8 |
+| `Earful.MongoDB` | `MongoDB.Driver` 3.x | MongoDB 8, MongoDB 4.2 |
 | `Earful.PostgreSql` | `Npgsql` 10.x | PostgreSQL 17 |
 | `Earful.AzureBlob` | `Azure.Storage.Blobs` 12.x | Azurite 3 |
 

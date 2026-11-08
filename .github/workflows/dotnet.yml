@@ -83,6 +83,9 @@ jobs:
         env: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
         ports: ["33310:3310"]
         options: --health-cmd "clamdcheck.sh" --health-interval 10s --health-start-period 120s --health-retries 30
+      mongo42:
+        image: mongo:4.2.24
+        ports: ["27242:27017"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

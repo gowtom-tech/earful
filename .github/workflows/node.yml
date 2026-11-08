@@ -68,6 +68,9 @@ jobs:
       mongo:
         image: mongo:8
         ports: ["27217:27017"]
+      mongo42:
+        image: mongo:4.2.24
+        ports: ["27242:27017"]
       s3:
         image: adobe/s3mock:5.2.3
         ports: ["9200:9090"]

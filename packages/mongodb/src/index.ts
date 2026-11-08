@@ -1,5 +1,41 @@
-import { type FeedbackReport, type FeedbackStatus, type ListOptions, type StoredFile, type TriageStore, toIdPrefix } from "@earful/core";
-import type { Collection, Db } from "mongodb";
+import {
+  anonymizeEventJson,
+  type ClaimedDelivery,
+  type FeedbackReport,
+  type FeedbackStatus,
+  type ListOptions,
+  type OutboxEntry,
+  type OutboxStats,
+  type OutboxStore,
+  type RedriveFilter,
+  type StatusChange,
+  type StoredFile,
+  toIdPrefix,
+} from "@earful/core";
+import type { Collection, Db, Filter, UpdateFilter } from "mongodb";
+
+/**
+ * One delivery, embedded in its report's document so that the report (or status change) and its
+ * events are one atomic write, with no multi-document transaction (Cosmos DB at wire version 8).
+ * The .NET Earful.MongoDB store writes the same shape. @experimental
+ */
+export interface DeliveryDocument {
+  eventId: string;
+  publisher: string;
+  type: string;
+  payload: string;
+  state: "pending" | "delivered" | "dead";
+  attempts: number;
+  /** Null once delivered or dead, so the claim index only holds pending deliveries. */
+  nextAttemptAt: Date | null;
+  lockedUntil: Date;
+  /** Marks the deliveries one claim took. */
+  lease: string | null;
+  createdAt: Date;
+  deliveredAt: Date | null;
+  deadAt: Date | null;
+  lastError: string | null;
+}
 
 /** A stored report. `_id` is the UUID as a string, the same as the .NET Earful.MongoDB store. */
 export interface FeedbackDocument {
@@ -15,6 +51,10 @@ export interface FeedbackDocument {
   createdAt: Date;
   resolvedAt: Date | null;
   resolution: string | null;
+  /** The event outbox. Absent until events are used. @experimental */
+  outbox?: DeliveryDocument[];
+  /** How many status changes have written events, to number the next. @experimental */
+  statusChangeCount?: number;
 }
 
 export interface MongoFeedbackStoreOptions {
@@ -24,12 +64,19 @@ export interface MongoFeedbackStoreOptions {
 
 const STATUSES: readonly FeedbackStatus[] = ["new", "addressed", "dismissed"];
 
+const EPOCH = new Date(0);
+const WITHOUT_OUTBOX = { projection: { outbox: 0, statusChangeCount: 0 } } as const;
+const reportIdOf = (eventId: string) => eventId.slice(0, eventId.indexOf(":"));
+
 /**
  * Reports in a MongoDB collection. Also works on Azure Cosmos DB's MongoDB API: no transactions,
- * one simple compound index. Call `ensureIndexes()` at startup; without it everything still works,
- * listing just scans.
+ * simple indexes. Call `ensureIndexes()` at startup; without it everything still works, listing
+ * and event claims just scan.
+ *
+ * It is also an event outbox (experimental): deliveries live in the report's own document, so
+ * the report and its events are written together or not at all.
  */
-export class MongoFeedbackStore implements TriageStore {
+export class MongoFeedbackStore implements OutboxStore {
   readonly collection: Collection<FeedbackDocument>;
 
   constructor(db: Db, options: MongoFeedbackStoreOptions = {}) {
@@ -38,16 +85,176 @@ export class MongoFeedbackStore implements TriageStore {
 
   async ensureIndexes(): Promise<void> {
     await this.collection.createIndex({ status: 1, createdAt: -1 }, { name: "status_createdAt" });
+    // Single-field indexes: Cosmos DB does not take compound indexes over array fields.
+    await this.collection.createIndex({ "outbox.nextAttemptAt": 1 }, { name: "outbox_nextAttemptAt" });
+    await this.collection.createIndex({ "outbox.state": 1 }, { name: "outbox_state" });
   }
 
   async save(r: FeedbackReport): Promise<void> {
     await this.collection.insertOne(toDocument(r));
   }
 
+  /** @experimental */
+  async saveWithEvents(r: FeedbackReport, entries: readonly OutboxEntry[]): Promise<void> {
+    await this.collection.insertOne({ ...toDocument(r), outbox: entries.map(toDelivery) });
+  }
+
+  /**
+   * Optimistic: reads the status and change count, then updates only if neither moved, so the
+   * previous status and the sequence are exact. @experimental
+   */
+  async setStatusWithEvents(
+    id: string,
+    status: FeedbackStatus,
+    resolution: string | null,
+    entries: (change: StatusChange) => readonly OutboxEntry[],
+  ): Promise<boolean> {
+    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const doc = await this.collection.findOne({ _id: id }, { projection: { status: 1, statusChangeCount: 1 } });
+      if (!doc) return false;
+      const count = doc.statusChangeCount ?? 0;
+      const changedAt = new Date();
+      const written = entries({ reportId: id, previousStatus: doc.status, status, resolution, changedAt, sequence: count + 1 });
+      const update: UpdateFilter<FeedbackDocument> = { $set: { status, resolution, resolvedAt: status === "new" ? null : changedAt } };
+      if (written.length > 0) {
+        update.$set = { ...update.$set, statusChangeCount: count + 1 };
+        update.$push = { outbox: { $each: written.map(toDelivery) } };
+      }
+      const filter: Filter<FeedbackDocument> = {
+        _id: id,
+        status: doc.status,
+        statusChangeCount: count === 0 ? null : count,
+      } as Filter<FeedbackDocument>;
+      const result = await this.collection.updateOne(filter, update);
+      if (result.matchedCount === 1) return true;
+    }
+    throw new Error(`The status of report ${id} kept changing underneath; try again.`);
+  }
+
+  /**
+   * One conditional findOneAndUpdate per document, so two relays never lease the same delivery.
+   * Every due delivery in a document is leased together, so a claim can return a little more than
+   * `limit`. @experimental
+   */
+  async claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]> {
+    const due = { publisher, state: "pending" as const, nextAttemptAt: { $lte: now }, lockedUntil: { $lte: now } };
+    const lockedUntil = new Date(now.getTime() + leaseMs);
+    const claimed: ClaimedDelivery[] = [];
+    while (claimed.length < limit) {
+      const lease = crypto.randomUUID();
+      const doc = await this.collection.findOneAndUpdate(
+        { outbox: { $elemMatch: due } },
+        { $set: { "outbox.$[d].lockedUntil": lockedUntil, "outbox.$[d].lease": lease }, $inc: { "outbox.$[d].attempts": 1 } },
+        {
+          arrayFilters: [
+            { "d.publisher": publisher, "d.state": "pending", "d.nextAttemptAt": { $lte: now }, "d.lockedUntil": { $lte: now } },
+          ],
+          sort: { "outbox.nextAttemptAt": 1 },
+          projection: { outbox: 1 },
+          returnDocument: "after",
+          includeResultMetadata: false,
+        },
+      );
+      if (!doc) break;
+      for (const d of doc.outbox ?? []) {
+        if (d.lease !== lease) continue;
+        claimed.push({
+          eventId: d.eventId,
+          publisher: d.publisher,
+          type: d.type,
+          reportId: doc._id,
+          payload: d.payload,
+          createdAt: new Date(d.createdAt),
+          attempts: d.attempts,
+        });
+      }
+    }
+    return claimed;
+  }
+
+  private async markDelivery(eventId: string, publisher: string, onlyPending: boolean, set: Record<string, unknown>): Promise<void> {
+    const match = onlyPending ? { eventId, publisher, state: "pending" } : { eventId, publisher };
+    const prefixed = Object.fromEntries(Object.entries(set).map(([k, v]) => [`outbox.$.${k}`, v]));
+    await this.collection.updateOne({ _id: reportIdOf(eventId), outbox: { $elemMatch: match } }, { $set: prefixed });
+  }
+
+  /** @experimental */
+  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
+    await this.markDelivery(eventId, publisher, false, {
+      state: "delivered",
+      deliveredAt: at,
+      nextAttemptAt: null,
+      lockedUntil: EPOCH,
+      lastError: null,
+    });
+  }
+
+  /** @experimental */
+  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
+    await this.markDelivery(eventId, publisher, true, { nextAttemptAt, lockedUntil: EPOCH, lastError: error });
+  }
+
+  /** @experimental */
+  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
+    await this.markDelivery(eventId, publisher, true, {
+      state: "dead",
+      deadAt: at,
+      nextAttemptAt: null,
+      lockedUntil: EPOCH,
+      lastError: error,
+    });
+  }
+
+  /** @experimental */
+  async redrive(filter: RedriveFilter, now: Date): Promise<number> {
+    const match: Record<string, unknown> = { state: "dead" };
+    if (filter.publisher !== undefined) match.publisher = filter.publisher;
+    if (filter.eventId !== undefined) match.eventId = filter.eventId;
+    const query: Filter<FeedbackDocument> = { outbox: { $elemMatch: match } } as Filter<FeedbackDocument>;
+    if (filter.eventId !== undefined) query._id = reportIdOf(filter.eventId);
+    const docs = await this.collection.find(query, { projection: { outbox: 1 } }).toArray();
+    const matches = (d: DeliveryDocument) => Object.entries(match).every(([k, v]) => d[k as keyof DeliveryDocument] === v);
+    const count = docs.reduce((n, doc) => n + (doc.outbox ?? []).filter(matches).length, 0);
+    if (count === 0) return 0;
+    await this.collection.updateMany(
+      { _id: { $in: docs.map((d) => d._id) } },
+      {
+        $set: {
+          "outbox.$[d].state": "pending",
+          "outbox.$[d].attempts": 0,
+          "outbox.$[d].nextAttemptAt": now,
+          "outbox.$[d].lockedUntil": EPOCH,
+          "outbox.$[d].deadAt": null,
+        },
+      },
+      { arrayFilters: [Object.fromEntries(Object.entries(match).map(([k, v]) => [`d.${k}`, v]))] },
+    );
+    return count;
+  }
+
+  /** @experimental */
+  async outboxStats(publisher: string): Promise<OutboxStats> {
+    const groups = await this.collection
+      .aggregate<{ _id: string; n: number; oldest: Date | null }>([
+        { $match: { "outbox.state": { $in: ["pending", "dead"] } } },
+        { $unwind: "$outbox" },
+        { $match: { "outbox.publisher": publisher, "outbox.state": { $in: ["pending", "dead"] } } },
+        { $group: { _id: "$outbox.state", n: { $sum: 1 }, oldest: { $min: "$outbox.createdAt" } } },
+      ])
+      .toArray();
+    const pending = groups.find((g) => g._id === "pending");
+    return {
+      pending: pending?.n ?? 0,
+      dead: groups.find((g) => g._id === "dead")?.n ?? 0,
+      oldestPendingAt: pending?.oldest ? new Date(pending.oldest) : null,
+    };
+  }
+
   async list(options: ListOptions = {}): Promise<FeedbackReport[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
     const docs = await this.collection
-      .find(options.status ? { status: options.status } : {})
+      .find(options.status ? { status: options.status } : {}, WITHOUT_OUTBOX)
       .sort({ createdAt: -1 })
       .limit(limit)
       .toArray();
@@ -59,7 +266,7 @@ export class MongoFeedbackStore implements TriageStore {
     if (!prefix) return null;
     // The prefix is only hex and dashes, so it is safe inside a regular expression.
     const docs = await this.collection
-      .find({ _id: { $regex: `^${prefix}` } })
+      .find({ _id: { $regex: `^${prefix}` } }, WITHOUT_OUTBOX)
       .limit(2)
       .toArray();
     return docs.length === 1 && docs[0] ? toReport(docs[0]) : null;
@@ -75,12 +282,19 @@ export class MongoFeedbackStore implements TriageStore {
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
-    const docs = await this.collection.find({ reporterId }, { projection: { _id: 1, files: 1 } }).toArray();
+    const docs = await this.collection.find({ reporterId }, { projection: { _id: 1, files: 1, outbox: 1 } }).toArray();
     if (docs.length === 0) return { reports: 0, fileKeys: [] };
     await this.collection.updateMany(
       { _id: { $in: docs.map((d) => d._id) } },
       { $set: { reporterId: null, contactEmail: null, userAgent: null, files: [] } },
     );
+    // Events still in the outbox lose the same fields. Each payload is set by position, so a relay
+    // marking a delivery at the same moment is not overwritten.
+    for (const doc of docs) {
+      if (!doc.outbox?.length) continue;
+      const set = Object.fromEntries(doc.outbox.map((d, i) => [`outbox.${i}.payload`, anonymizeEventJson(d.payload)]));
+      await this.collection.updateOne({ _id: doc._id }, { $set: set });
+    }
     return { reports: docs.length, fileKeys: docs.flatMap((d) => (d.files ?? []).map((f) => f.key)) };
   }
 }
@@ -99,6 +313,24 @@ function toDocument(r: FeedbackReport): FeedbackDocument {
     createdAt: r.createdAt,
     resolvedAt: r.resolvedAt,
     resolution: r.resolution,
+  };
+}
+
+function toDelivery(e: OutboxEntry): DeliveryDocument {
+  return {
+    eventId: e.eventId,
+    publisher: e.publisher,
+    type: e.type,
+    payload: e.payload,
+    state: "pending",
+    attempts: 0,
+    nextAttemptAt: e.createdAt,
+    lockedUntil: EPOCH,
+    lease: null,
+    createdAt: e.createdAt,
+    deliveredAt: null,
+    deadAt: null,
+    lastError: null,
   };
 }
 
