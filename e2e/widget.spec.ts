@@ -1,7 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const PNG_1x1_RED = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BAEmIY1TCqYVTDcNUAAPvM/xHJx2b0AAAAAElFTkSuQmCC",
+/** A valid 16x16 red PNG (libpng decodes it; the server's sanitizer leaves it byte for byte). */
+const PNG_16x16_RED = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mP4z8BAEmIY1TCqYfhqAACQ+f8B8u7oVwAAAABJRU5ErkJggg==",
   "base64",
 );
 
@@ -28,7 +29,7 @@ test("a visitor sends a report with a picture", async ({ page }, info) => {
   await expect(dialog).toBeVisible();
   await dialog.getByText("An idea").click();
   await dialog.getByLabel("What happened?").fill("The pricing table is hard to read on my phone");
-  await dialog.locator("input[type=file]").setInputFiles({ name: "my-holiday.png", mimeType: "image/png", buffer: PNG_1x1_RED });
+  await dialog.locator("input[type=file]").setInputFiles({ name: "my-holiday.png", mimeType: "image/png", buffer: PNG_16x16_RED });
   await expect(dialog.getByRole("button", { name: "Remove my-holiday.png" })).toBeVisible();
   await dialog.getByLabel("Your email").fill("visitor@example.com");
   await page.screenshot({ path: info.outputPath("2-form.png") });
@@ -39,7 +40,7 @@ test("a visitor sends a report with a picture", async ({ page }, info) => {
 
   const stored = (await reports(page)).find((r) => r.message.startsWith("The pricing table"));
   expect(stored).toMatchObject({ category: "idea", contactEmail: "visitor@example.com", page: "/" });
-  expect(stored?.files).toEqual([{ key: `${stored?.id}/1.png`, contentType: "image/png", size: PNG_1x1_RED.length }]);
+  expect(stored?.files).toEqual([{ key: `${stored?.id}/1.png`, contentType: "image/png", size: PNG_16x16_RED.length }]);
 });
 
 test("the server's refusal is shown in its words", async ({ page }) => {
