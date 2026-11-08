@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>AMQP 1.0 event publisher for Earful (RabbitMQ 4, Azure Service Bus, Artemis).</Description>
+    <RootNamespace>Earful.Amqp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AMQPNetLite.Core" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

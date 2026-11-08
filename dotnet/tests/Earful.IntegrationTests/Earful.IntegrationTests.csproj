@@ -12,12 +12,14 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Azure.Messaging.ServiceBus" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <ProjectReference Include="../../src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
+    <ProjectReference Include="../../src/Earful.Amqp/Earful.Amqp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- One outbox behaviour for every store: the same file as the memory store's unit tests. -->

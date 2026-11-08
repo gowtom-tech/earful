@@ -22,6 +22,7 @@
     <ProjectReference Include="../../src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
     <ProjectReference Include="../../src/Earful.Webhook/Earful.Webhook.csproj" />
+    <ProjectReference Include="../../src/Earful.Amqp/Earful.Amqp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
