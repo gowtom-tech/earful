@@ -71,9 +71,9 @@ public static class StructuralSanitizer
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
             };
         }
-        catch (Exception ex) when (ex is MalformedException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+        catch (MalformedException)
         {
-            // Out-of-range reads mean the file ended where its own structure says it cannot.
+            // Every read is bounds-checked first; the fuzz tests hold the parsers to that.
             return new SanitizeOutcome(null, MessageKeys.FileMalformed, 0, 0, 0);
         }
 
