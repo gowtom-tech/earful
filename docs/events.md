@@ -153,6 +153,53 @@ StandardWebhooks.Verify(secret, name => request.Headers[name].FirstOrDefault(), 
 Both reject timestamps more than five minutes away, which limits replays. The secret must decode
 to 24 to 64 bytes, as the spec says.
 
+## Queues and brokers
+
+| Target | Package | Idempotency key | Routing |
+|---|---|---|---|
+| AMQP 1.0: RabbitMQ 4, Azure Service Bus, ActiveMQ Artemis, Amazon MQ | `@earful/amqp` (rhea), `Earful.Amqp` (AMQPNetLite) | `message-id` = event id | `subject` = type; application properties `type`, `reportId`, `category`; `{category}` and `{type}` in the address |
+| Amazon SQS, standard or FIFO | `@earful/aws/sqs`, `Earful.Aws` | FIFO: `MessageDeduplicationId` = event id; standard: deduplicate yourself | attributes `type`, `reportId`, `category`; FIFO `MessageGroupId` = report id |
+| Amazon SNS, standard or FIFO | `@earful/aws/sns`, `Earful.Aws` | as SQS | attributes for subscription filter policies |
+
+All of them send the CloudEvent's bytes unchanged (an AMQP data section with content type
+`application/cloudevents+json`, the SQS body, the SNS message) and count a delivery only when the
+broker has taken it: an AMQP send is settled and must be accepted; an AWS call must succeed.
+
+```ts
+import { AmqpPublisher } from "@earful/amqp";
+import { SqsPublisher } from "@earful/aws/sqs";
+
+const publishers = [
+  new AmqpPublisher({ url: process.env.RABBITMQ_URL!, address: "/queues/earful-{category}" }),
+  new AmqpPublisher({ serviceBusConnectionString: process.env.SERVICEBUS!, address: "earful-reports", name: "servicebus" }),
+  new SqsPublisher({ queueUrl: process.env.TASKS_QUEUE_URL! }),
+];
+```
+
+```csharp
+builder.Services.AddEarful(o => o.Events.Source = "https://shop.example")
+    .AddMongoFeedbackStore(sp => database)
+    .AddAmqpPublisher(o => { o.Url = new Uri("amqps://user:pass@rabbit.example"); o.Address = "/queues/earful-{category}"; })
+    .AddSqsPublisher(o => o.QueueUrl = builder.Configuration["Tasks:QueueUrl"]);
+```
+
+- **RabbitMQ 4** speaks AMQP 1.0 natively; address queues as `/queues/<name>` (they must exist) or
+  exchanges as `/exchanges/<name>/<routing key>`. AMQP 0-9-1 is not targeted.
+- **Azure Service Bus** signs in with a CBS SAS token per entity from the connection string's
+  shared access key, renewed before it expires. Microsoft Entra ID (managed identity) sign-in is a
+  follow-up, as its own adapter.
+- **ActiveMQ Artemis**: create the queue as anycast; a message to an address with no queue is
+  dropped.
+- **AWS credentials** come from the SDK's default chain (environment, profile, container or
+  instance role).
+- `{category}` becomes `none` for events without a category (status changes).
+- Kafka, NATS JetStream, Redis Streams and Google Pub/Sub are wanted as community adapters
+  ([catalogue](community-adapters.md#wanted)).
+
+Signed file URLs (S3 presigning, Azure user-delegation SAS) are not offered yet: a link must be
+signed when it is sent, but events are stored at write time and sent byte for byte, so it needs
+its own design ([design note 12](#design-notes)).
+
 ## Operating it
 
 - **What is waiting:** `relay.stats()` (TypeScript) or `EventRelay.GetStatsAsync()` (.NET) give,
@@ -217,3 +264,13 @@ Decisions behind the current design, so changes to them are deliberate:
     need a 24 to 64 byte secret.
 11. **.NET opt-in** is the diagnostic `EARFUL001`; the stores that implement the outbox suppress it
     locally, with the reason in a comment.
+12. **No signed file URLs yet.** A signed link has to be made when the event is sent, not when it is
+    written, yet the outbox sends stored bytes unchanged (and signatures, golden files and
+    idempotency rely on that). Options for later: a separate short-lived "file links" request the
+    consumer makes, or a per-publisher hook that adds links at send time outside the signed body.
+13. **`{category}` in addresses** becomes `none` for events that have no category, rather than
+    adding the category to status changes.
+14. **Brokers in tests** run from `docker-compose.test.yml` (`scripts/start-brokers.sh`): RabbitMQ
+    4.2, Artemis 2.44, the Service Bus emulator 2.0 on SQL Edge 1.0.7 (arm64 and amd64), LocalStack
+    4.9 (no account needed). The emulator accepts any key, so the refused-token path is tested
+    against a fake `$cbs` node.

@@ -1,6 +1,6 @@
 # Adapter catalogue
 
-Stores and notifiers for Earful, in one place. Modelled on the Testcontainers
+Stores, notifiers and event publishers for Earful, in one place. Modelled on the Testcontainers
 [modules catalogue](https://testcontainers.com/modules/), which lists core, official (vendor) and
 community modules side by side.
 
@@ -21,6 +21,9 @@ code: read it before you trust it with your users' reports.
 | Slack | Notifier | [`@earful/slack`](../packages/slack) | | 0.x |
 | Email (bring your own sender) | Notifier | [`@earful/email`](../packages/email) | | 0.x |
 | In-memory (tests) | Report store, file store, notifier | `@earful/core/testing` | `Earful.Testing` namespace in `Earful.Core` (stores) | 0.x |
+| Webhook (Standard Webhooks) | Event publisher | [`@earful/webhook`](../packages/webhook) | `Earful.Webhook` | Experimental |
+| AMQP 1.0 (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ) | Event publisher | [`@earful/amqp`](../packages/amqp) | `Earful.Amqp` | Experimental |
+| Amazon SQS and SNS | Event publisher | [`@earful/aws`](../packages/aws) | `Earful.Aws` | Experimental |
 
 ## Community
 
@@ -28,6 +31,20 @@ None yet. Yours could be the first.
 
 | Adapter | Kind | Language | Package | Repository | Maintainer | Earful versions |
 |---|---|---|---|---|---|---|
+
+## Wanted
+
+Event publishers people have asked for that the maintainers will not build here: a good first
+community adapter each. Follow the [publisher rules](adapters.md#an-event-publisher-experimental),
+use the event id as the broker's idempotency key, and say so in an issue so two people do not
+build the same one.
+
+| Target | Notes |
+|---|---|
+| Apache Kafka | `kafkajs` or `@confluentinc/kafka-javascript`; `Confluent.Kafka` in .NET. Key by report id so one report's events stay in order; an idempotent producer with `acks=all`. |
+| NATS JetStream | `nats` / `NATS.Net`; publish with the event id as `Nats-Msg-Id` for JetStream's deduplication, and wait for the publish acknowledgement. |
+| Redis Streams | `XADD` with the event as a field; deduplicate by id on the consumer side (streams have no built-in deduplication). |
+| Google Cloud Pub/Sub | `@google-cloud/pubsub` / `Google.Cloud.PubSub.V1`; the event id and type as attributes, an ordering key of the report id if order matters. |
 
 ## Listing your adapter
 

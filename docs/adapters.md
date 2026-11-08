@@ -141,8 +141,12 @@ Rules every publisher follows:
 6. Leave `includeContactEmail` off by default; the host opts in per publisher.
 
 Test the rules above, the retry after a failure, and the real target in a container (the
-[webhook publisher](../packages/webhook/test/webhook.test.ts) is the example). In .NET, implement
-`IEventPublisher` and register it with `AddEventPublisher`.
+[webhook publisher](../packages/webhook/test/webhook.test.ts) is the example), including a target
+that is down and then up, through the relay ([`amqp.integration.test.ts`](../packages/amqp/test/amqp.integration.test.ts)
+does it with a TCP proxy that starts late). In .NET, implement `IEventPublisher` and register it
+with `AddEventPublisher`. Put a broker's routing hints (type, report id, category) where the
+broker can filter on them (message properties, attributes), never by changing the body. Kafka,
+NATS, Redis Streams and Google Pub/Sub publishers are [wanted](community-adapters.md#wanted).
 
 ## A report store
 
