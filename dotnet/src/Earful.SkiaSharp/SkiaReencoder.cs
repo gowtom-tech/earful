@@ -1,0 +1,161 @@
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
+
+namespace Earful.SkiaSharp;
+
+/// <summary>Output quality for the lossy formats.</summary>
+public sealed class SkiaReencoderOptions
+{
+    /// <summary>JPEG quality, 1-100. Default 90.</summary>
+    public int JpegQuality { get; set; } = 90;
+
+    /// <summary>Lossy WebP quality, 1-100. Default 90. Lossless WebP stays lossless.</summary>
+    public int WebpQuality { get; set; } = 90;
+}
+
+/// <summary>
+/// Decodes each picture and encodes it again in the same format, so only the picture survives:
+/// whatever hides in pixel data the structural sanitizer cannot see is not passed on to the people
+/// who open it. JPEG orientation is applied to the pixels. Videos pass through unchanged.
+/// <para>
+/// Skia cannot encode GIF or animated WebP. Those are decoded (so a file Skia cannot read is
+/// withheld) and then kept as the structural sanitizer left them, animation intact. An animated PNG
+/// becomes its first frame.
+/// </para>
+/// <para>
+/// Decoding moves the decoder risk onto your server: keep SkiaSharp updated. Earful has already
+/// checked the declared dimensions against the limits before this runs, and they are checked again
+/// against what Skia reads before it decodes.
+/// </para>
+/// </summary>
+[Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+public sealed class SkiaReencoder : IFileSanitizer
+{
+    private readonly SkiaReencoderOptions _options;
+
+    /// <summary>Creates the re-encoder.</summary>
+    public SkiaReencoder(SkiaReencoderOptions? options = null) => _options = options ?? new SkiaReencoderOptions();
+
+    /// <inheritdoc />
+    public string Name => "skiasharp";
+
+    /// <inheritdoc />
+    public Task<AcceptedFile> SanitizeAsync(AcceptedFile file, SanitizeContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(context);
+        if (!file.IsImage)
+            return Task.FromResult(file);
+        return Task.Run(() => Reencode(file, context.Limits), cancellationToken);
+    }
+
+    private AcceptedFile Reencode(AcceptedFile file, FeedbackLimits limits)
+    {
+        using var data = SKData.CreateCopy(file.Bytes);
+        using var codec = SKCodec.Create(data) ?? throw new InvalidDataException("Skia cannot read this picture.");
+        var info = codec.Info;
+        if (info.Width > limits.MaxDimension || info.Height > limits.MaxDimension || (long)info.Width * info.Height > limits.MaxPixels)
+            throw new InvalidDataException($"{info.Width} x {info.Height} is over the pixel limits.");
+
+        using var decoded = Decode(codec);
+        var keepAsIs = file.Kind == FileKind.Gif || (file.Kind == FileKind.Webp && codec.FrameCount > 1);
+        if (keepAsIs)
+            return file;
+
+        using var oriented = Orient(decoded, codec.EncodedOrigin);
+        using var pixmap = oriented.PeekPixels();
+        using var encoded = file.Kind switch
+        {
+            FileKind.Png => pixmap.Encode(new SKPngEncoderOptions()),
+            FileKind.Jpeg => pixmap.Encode(new SKJpegEncoderOptions(_options.JpegQuality, SKJpegEncoderDownsample.Downsample420, SKJpegEncoderAlphaOption.Ignore)),
+            FileKind.Webp when IsLosslessWebp(file.Bytes) => pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 100)),
+            FileKind.Webp => pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossy, _options.WebpQuality)),
+            _ => throw new InvalidOperationException($"Unexpected {file.Kind}."),
+        } ?? throw new InvalidDataException("Skia could not encode the picture.");
+        return file with { Bytes = encoded.ToArray() };
+    }
+
+    /// <summary>The first frame as unpremultiplied RGBA; anything but a complete decode throws.</summary>
+    private static SKBitmap Decode(SKCodec codec)
+    {
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        var bitmap = new SKBitmap(info);
+        var result = codec.GetPixels(info, bitmap.GetPixels());
+        if (result != SKCodecResult.Success)
+        {
+            bitmap.Dispose();
+            throw new InvalidDataException($"Skia could not decode the picture: {result}.");
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>Applies an EXIF orientation to the pixels, so the output needs none.</summary>
+    internal static SKBitmap Orient(SKBitmap source, SKEncodedOrigin origin)
+    {
+        int w = source.Width, h = source.Height;
+        var swap = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var target = new SKBitmap(new SKImageInfo(swap ? h : w, swap ? w : h, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        var src = MemoryMarshal.Cast<byte, uint>(source.GetPixelSpan());
+        var dst = MemoryMarshal.Cast<byte, uint>(target.GetPixelSpan());
+        var tw = target.Width;
+        for (var y = 0; y < target.Height; y++)
+        {
+            for (var x = 0; x < tw; x++)
+            {
+                var (sx, sy) = origin switch
+                {
+                    SKEncodedOrigin.TopRight => (w - 1 - x, y),
+                    SKEncodedOrigin.BottomRight => (w - 1 - x, h - 1 - y),
+                    SKEncodedOrigin.BottomLeft => (x, h - 1 - y),
+                    SKEncodedOrigin.LeftTop => (y, x),
+                    SKEncodedOrigin.RightTop => (y, h - 1 - x),
+                    SKEncodedOrigin.RightBottom => (w - 1 - y, h - 1 - x),
+                    SKEncodedOrigin.LeftBottom => (w - 1 - y, x),
+                    _ => (x, y),
+                };
+                dst[(y * tw) + x] = src[(sy * w) + sx];
+            }
+        }
+
+        return target;
+    }
+
+    /// <summary>Whether a WebP holds a lossless (VP8L) picture.</summary>
+    private static bool IsLosslessWebp(byte[] bytes)
+    {
+        var pos = 12;
+        while (pos + 8 <= bytes.Length)
+        {
+            var type = System.Text.Encoding.ASCII.GetString(bytes, pos, 4);
+            if (type == "VP8L")
+                return true;
+            if (type == "VP8 ")
+                return false;
+            long size = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(pos + 4));
+            var next = pos + 8 + size + (size & 1);
+            if (next > bytes.Length)
+                return false;
+            pos = (int)next;
+        }
+
+        return false;
+    }
+}
+
+/// <summary>Registers the SkiaSharp re-encoder.</summary>
+public static class SkiaEarfulBuilderExtensions
+{
+    /// <summary>Re-encodes every picture attachment with SkiaSharp after the structural sanitizer.</summary>
+    [Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+    public static EarfulBuilder AddSkiaReencoder(this EarfulBuilder builder, Action<SkiaReencoderOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var options = new SkiaReencoderOptions();
+        configure?.Invoke(options);
+        return builder.AddFileSanitizer(_ => new SkiaReencoder(options));
+    }
+}

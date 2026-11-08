@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Re-encodes Earful picture attachments with SkiaSharp, so only the picture itself is kept. Experimental (EARFUL001).</Description>
+    <RootNamespace>Earful.SkiaSharp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" />
+    <!-- Native Skia for Linux (x64, arm64, musl) with no fontconfig dependency: works in a plain container. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+    <InternalsVisibleTo Include="Earful.Tests" />
+  </ItemGroup>
+</Project>

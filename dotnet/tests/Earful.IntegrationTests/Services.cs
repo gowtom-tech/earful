@@ -18,6 +18,11 @@ internal static class Services
         + "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;"
         + "BlobEndpoint=http://127.0.0.1:10200/devstoreaccount1;";
 
+    /// <summary>clamd from docker-compose.test.yml, on a non-default port.</summary>
+    public static string ClamAvHost => Environment.GetEnvironmentVariable("EARFUL_CLAMAV_HOST") ?? "127.0.0.1";
+
+    public static int ClamAvPort => int.Parse(Environment.GetEnvironmentVariable("EARFUL_CLAMAV_PORT") ?? "33310", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>A name no other run uses.</summary>
     public static string Unique(string prefix) => $"{prefix}{Guid.NewGuid():N}"[..Math.Min(prefix.Length + 12, 40)];
 

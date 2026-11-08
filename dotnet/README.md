@@ -14,6 +14,8 @@ database.
 | `Earful.PostgreSql` | Report store for PostgreSQL (Npgsql). |
 | `Earful.AzureBlob` | File store in a private Azure Blob container. |
 | `Earful.Discord` | Discord webhook notifier. |
+| `Earful.SkiaSharp` | Experimental. Re-encodes picture attachments with SkiaSharp (`AddSkiaReencoder()`). |
+| `Earful.ClamAV` | Experimental. Scans attachments with ClamAV's clamd (`UseClamAvScanner(o => o.Host = "clamav")`). |
 
 Version 0.1.0, not published yet.
 
@@ -65,6 +67,15 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   with `ConfigureHttpClientDefaults(... AddStandardResilienceHandler())`, call
   `services.AddHttpClient("DiscordNotifier").RemoveAllResilienceHandlers()`. Keep `NotifyTimeout`
   above `Timeout` so an upload fails by its own timeout first.
+- `AddEarful(o => o.Attachments...)`: `AllowVideo` (default true), `ScanTimeout` (default 30 s), and
+  the dangerous overrides `DangerouslyKeepOriginalFiles`, `DangerouslySkipDimensionLimits` and
+  `DangerouslyFailOpenOnScanError`, each logged as an error at startup. Every attachment is
+  structurally sanitized by default (EXIF/GPS removed, trailing data cut, header bombs refused); see
+  [docs/attachment-security.md](../docs/attachment-security.md). The limits `MaxDimension` (10 000),
+  `MaxPixels` (40 MP) and `MaxFrames` (1000) are on `FeedbackLimits`.
+- Attachment plug-ins are experimental (`EARFUL001`; add `<NoWarn>$(NoWarn);EARFUL001</NoWarn>` to opt
+  in): `AddFileSanitizer` (e.g. `AddSkiaReencoder()`), `UseFileScanner` (e.g. `UseClamAvScanner()`).
+  Serve stored files with `AttachmentHeaders.For(storedFile)`.
 - The builder: `AddStore`, `AddFileStore`, `AddNotifier` for your own adapters; `UseDispatcher`
   (`InlineDispatcher.Instance` to deliver before answering), `UseRateLimiter` (e.g. Redis-backed).
 
@@ -98,6 +109,7 @@ so a plain `dotnet test` never needs Docker. They fail, never skip, when a servi
 docker run -d --name earful-postgres -e POSTGRES_PASSWORD=feedback -e POSTGRES_DB=feedback -p 54329:5432 postgres:17-alpine
 docker run -d --name earful-mongo -p 27217:27017 mongo:8
 docker run -d --name earful-azurite -p 10200:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+docker run -d --name earful-clamav -e CLAMAV_NO_FRESHCLAMD=true -p 33310:3310 clamav/clamav-debian:1.4.3   # ready after ~1 min
 dotnet test --project tests/Earful.IntegrationTests
 ```
 

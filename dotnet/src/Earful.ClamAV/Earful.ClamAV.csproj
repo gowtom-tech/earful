@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>ClamAV virus scanning for Earful attachments, over clamd's INSTREAM protocol. No dependencies beyond Earful.Core. Experimental (EARFUL001).</Description>
+    <RootNamespace>Earful.ClamAV</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

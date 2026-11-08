@@ -19,6 +19,8 @@
     <ProjectReference Include="../../src/Earful.AspNetCore/Earful.AspNetCore.csproj" />
     <ProjectReference Include="../../src/Earful.Discord/Earful.Discord.csproj" />
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
+    <ProjectReference Include="../../src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
+    <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

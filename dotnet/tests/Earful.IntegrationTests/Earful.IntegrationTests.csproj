@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- dotnet test fails if fewer tests run than this (see Earful.Tests.csproj). -->
     <TestingPlatformCommandLineArguments>--minimum-expected-tests 12</TestingPlatformCommandLineArguments>
+    <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
@@ -15,6 +16,7 @@
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <ProjectReference Include="../../src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
+    <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
