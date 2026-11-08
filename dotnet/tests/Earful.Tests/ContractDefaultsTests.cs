@@ -26,8 +26,11 @@ public class ContractDefaultsTests
         Assert.Equal(json.GetProperty("maxVideoBytes").GetInt64(), limits.MaxVideoBytes);
         Assert.Equal(json.GetProperty("maxTotalFileBytes").GetInt64(), limits.MaxTotalFileBytes);
         Assert.Equal(json.GetProperty("maxRequestBytes").GetInt64(), limits.MaxRequestBytes);
+        Assert.Equal(json.GetProperty("maxDimension").GetInt32(), limits.MaxDimension);
+        Assert.Equal(json.GetProperty("maxPixels").GetInt64(), limits.MaxPixels);
+        Assert.Equal(json.GetProperty("maxFrames").GetInt32(), limits.MaxFrames);
         Assert.Equal(json.GetProperty("categories").EnumerateArray().Select(c => c.GetString()!), limits.Categories);
-        var known = new[] { "$comment", "maxMessageLength", "maxEmailLength", "maxPageLength", "maxFiles", "maxImageBytes", "maxVideoBytes", "maxTotalFileBytes", "maxRequestBytes", "categories" };
+        var known = new[] { "$comment", "maxMessageLength", "maxEmailLength", "maxPageLength", "maxFiles", "maxImageBytes", "maxVideoBytes", "maxTotalFileBytes", "maxRequestBytes", "maxDimension", "maxPixels", "maxFrames", "categories" };
         Assert.Empty(json.EnumerateObject().Select(p => p.Name).Except(known));
     }
 
@@ -50,6 +53,9 @@ public class ContractDefaultsTests
     public void Format_fills_placeholders_and_leaves_unknown_ones()
     {
         Assert.Equal("Pictures can be up to 3 MB.", FeedbackMessages.Format(FeedbackMessages.Defaults[MessageKeys.FileImageTooLarge], FeedbackLimits.Default));
+        Assert.Equal("Pictures and videos can be up to 10000 pixels on a side and 40 megapixels.",
+            FeedbackMessages.Format(FeedbackMessages.Defaults[MessageKeys.FileDimensionsTooLarge], FeedbackLimits.Default));
+        Assert.Contains("12.5 megapixels", FeedbackMessages.Format(FeedbackMessages.Defaults[MessageKeys.FileDimensionsTooLarge], FeedbackLimits.Default with { MaxPixels = 12_500_000 }), StringComparison.Ordinal);
         Assert.Equal("{nope} and 3", FeedbackMessages.Format("{nope} and {maxFiles}", FeedbackLimits.Default));
     }
 }

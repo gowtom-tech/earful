@@ -54,7 +54,7 @@ export function attachmentHeaders(file: Pick<StoredFile, "key" | "contentType" |
     file.key
       .split("/")
       .pop()
-      ?.replace(/[^\w.-]/g, "") || "attachment";
+      ?.replace(/[^A-Za-z0-9_.-]/g, "") || "attachment";
   return {
     "content-type": file.contentType,
     "content-length": String(file.size),

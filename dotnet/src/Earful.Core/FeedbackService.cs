@@ -15,6 +15,9 @@ public class FeedbackServiceOptions
     /// <summary>Replacements for any default message, by key (<see cref="MessageKeys"/>), e.g. translations.</summary>
     public IDictionary<string, string> Messages { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>How attachments are sanitized and scanned. Safe by default; see docs/attachment-security.md.</summary>
+    public AttachmentOptions Attachments { get; } = new();
+
     /// <summary>Per-notifier time limit. Default 30 s.</summary>
     public TimeSpan NotifyTimeout { get; set; } = TimeSpan.FromSeconds(30);
 }
@@ -48,6 +51,7 @@ public sealed class FeedbackService
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly IReadOnlyDictionary<string, string> _messages;
+    private readonly AttachmentPipeline _attachments;
 
     /// <summary>Creates the service.</summary>
     /// <param name="store">Where reports are kept. Required: the report is the record.</param>
@@ -65,6 +69,32 @@ public sealed class FeedbackService
         IFileStore? files = null,
         TimeProvider? timeProvider = null,
         ILogger<FeedbackService>? logger = null)
+        : this(store, notifiers, dispatcher, options, files, timeProvider, logger, [], null)
+    {
+    }
+
+#pragma warning disable EARFUL001 // because: this constructor is how the experimental sanitizers and scanner are given
+    /// <summary>Creates the service with attachment sanitizers and a scanner.</summary>
+    /// <param name="store">Where reports are kept.</param>
+    /// <param name="notifiers">Who to ping.</param>
+    /// <param name="dispatcher">When notifications are delivered.</param>
+    /// <param name="options">Settings.</param>
+    /// <param name="files">Where files are kept.</param>
+    /// <param name="timeProvider">The clock.</param>
+    /// <param name="logger">Where warnings go.</param>
+    /// <param name="sanitizers">Run in order after the structural sanitizer, e.g. a re-encoder.</param>
+    /// <param name="scanner">Scans every file; infected or unscannable files are withheld.</param>
+    public FeedbackService(
+        IFeedbackStore store,
+        IEnumerable<INotifier> notifiers,
+        IFeedbackDispatcher dispatcher,
+        FeedbackServiceOptions? options,
+        IFileStore? files,
+        TimeProvider? timeProvider,
+        ILogger<FeedbackService>? logger,
+        IEnumerable<IFileSanitizer> sanitizers,
+        IFileScanner? scanner)
+#pragma warning restore EARFUL001
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _notifiers = [.. notifiers ?? []];
@@ -74,6 +104,7 @@ public sealed class FeedbackService
         _time = timeProvider ?? TimeProvider.System;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
         _messages = new Dictionary<string, string>(_options.Messages, StringComparer.Ordinal);
+        _attachments = new AttachmentPipeline(_options.Attachments, sanitizers ?? [], scanner, _options.Limits, _logger);
         if (_files is null)
             _logger.LogInformation("earful: no file store configured; attached files will only reach the notifiers");
     }
@@ -89,11 +120,14 @@ public sealed class FeedbackService
     {
         ArgumentNullException.ThrowIfNull(raw);
         context ??= new SubmissionContext();
-        var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages);
-        if (outcome.Value is not { } valid)
+        var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages, _options.Attachments);
+        if (outcome.Value is not { } checkedValue)
             return new SubmitResult.Invalid(outcome.Errors);
 
         var id = Guid.NewGuid();
+        // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
+        var (kept, withheld) = await _attachments.ProcessAsync(checkedValue.Files, id, cancellationToken).ConfigureAwait(false);
+        var valid = checkedValue with { Files = kept };
         IReadOnlyList<StoredFile> stored = [];
         var filesLost = false;
         if (valid.Files.Count > 0)
@@ -144,9 +178,9 @@ public sealed class FeedbackService
                 // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed:
                 // the bytes are in hand, and the notification is then their only copy.
                 Files = [.. valid.Files.Select((f, i) => new NotificationFile($"{i + 1}.{f.Extension}", f.ContentType, f.Bytes, f.IsImage))],
-                FilesNote = filesLost
-                    ? $"{valid.Files.Count} could not be stored; shown here only"
-                    : valid.Files.Count > 0 ? Describe(valid.Files) : null,
+                FilesNote = Join(
+                    filesLost ? $"{valid.Files.Count} could not be stored; shown here only" : valid.Files.Count > 0 ? Describe(valid.Files) : null,
+                    withheld.Note()),
             };
             try
             {
@@ -176,6 +210,12 @@ public sealed class FeedbackService
                 _logger.LogWarning(ex, "Feedback notifier {Notifier} failed ({ReportId})", notifier.Name, notification.ReportId);
             }
         }
+    }
+
+    private static string? Join(params string?[] parts)
+    {
+        var present = parts.Where(p => !string.IsNullOrEmpty(p)).ToArray();
+        return present.Length > 0 ? string.Join("; ", present) : null;
     }
 
     /// <summary>"2 pictures", "1 picture, 1 video".</summary>

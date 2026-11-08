@@ -27,6 +27,7 @@ public sealed class AzureBlobFileStoreTests : IAsyncLifetime
         Assert.Equal(Azure.Storage.Blobs.Models.PublicAccessType.None, properties.Value.PublicAccess);
         var blob = await _container.GetBlobClient($"{id}/2.webm").GetPropertiesAsync(cancellationToken: Ct);
         Assert.Equal("video/webm", blob.Value.ContentType);
+        Assert.Equal("attachment", blob.Value.ContentDisposition);
         Assert.Equal(Earful.Testing.SampleFiles.Create(FileKind.Png, 300), await store.ReadAsync($"{id}/1.png", Ct));
 
         await store.DeleteAsync([$"{id}/1.png"], Ct);

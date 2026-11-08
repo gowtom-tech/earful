@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Earful;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -53,6 +54,27 @@ public sealed record EarfulBuilder(IServiceCollection Services)
         return this;
     }
 
+    /// <summary>Adds an attachment sanitizer, run after the structural one in the order added (e.g. a re-encoder).</summary>
+    [Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+    public EarfulBuilder AddFileSanitizer<TSanitizer>(Func<IServiceProvider, TSanitizer> factory)
+        where TSanitizer : class, IFileSanitizer
+    {
+        Services.AddSingleton(factory);
+        Services.AddSingleton<IFileSanitizer>(sp => sp.GetRequiredService<TSanitizer>());
+        return this;
+    }
+
+    /// <summary>Scans every attachment with this scanner (e.g. ClamAV); infected or unscannable files are withheld.</summary>
+    [Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+    public EarfulBuilder UseFileScanner<TScanner>(Func<IServiceProvider, TScanner> factory)
+        where TScanner : class, IFileScanner
+    {
+        Services.RemoveAll<IFileScanner>();
+        Services.AddSingleton(factory);
+        Services.AddSingleton<IFileScanner>(sp => sp.GetRequiredService<TScanner>());
+        return this;
+    }
+
     /// <summary>Replaces the dispatcher, e.g. with <see cref="InlineDispatcher"/>.</summary>
     public EarfulBuilder UseDispatcher(IFeedbackDispatcher dispatcher)
     {
@@ -97,7 +119,11 @@ public static class EarfulServiceCollectionExtensions
             options,
             sp.GetService<IFileStore>(),
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetService<ILogger<FeedbackService>>()));
+            sp.GetService<ILogger<FeedbackService>>(),
+#pragma warning disable EARFUL001 // because: registering the experimental sanitizers and scanner is this method's job
+            sp.GetServices<IFileSanitizer>(),
+            sp.GetService<IFileScanner>()));
+#pragma warning restore EARFUL001
         return new EarfulBuilder(services);
     }
 }

@@ -39,7 +39,8 @@ namespace Earful.AzureBlob
                 var key = $"{reportId:D}/{i + 1}.{file.Extension}";
                 await _container.GetBlobClient(key).UploadAsync(
                     BinaryData.FromBytes(file.Bytes),
-                    new BlobUploadOptions { HttpHeaders = new BlobHttpHeaders { ContentType = file.ContentType } },
+                    // Shown as a download, never rendered inline by a browser on the storage domain.
+                    new BlobUploadOptions { HttpHeaders = new BlobHttpHeaders { ContentType = file.ContentType, ContentDisposition = "attachment" } },
                     cancellationToken).ConfigureAwait(false);
                 stored.Add(new StoredFile(key, file.ContentType, file.Bytes.Length));
             }

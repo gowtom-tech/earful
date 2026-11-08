@@ -114,6 +114,7 @@ public static class FeedbackEndpointRouteBuilderExtensions
         var logger = (ILogger?)services.GetService<ILoggerFactory>()?.CreateLogger("Earful.Endpoint") ?? NullLogger.Instance;
         var limits = service.Limits;
         var cancellationToken = context.RequestAborted;
+        context.Response.Headers.XContentTypeOptions = "nosniff";
 
         // Off when the endpoint says so, or when AddEarful turned the built-in limiter off for every endpoint.
         if (!options.DisableRateLimit && services.GetService<EarfulOptions>()?.RateLimitEnabled != false)

@@ -42,6 +42,7 @@ public sealed class EndpointTests : IAsyncDisposable
         var ct = TestContext.Current.CancellationToken;
         var json = await client.PostAsync(new Uri("/api/feedback", UriKind.Relative), Json(new { message = "hello", category = "idea" }), ct);
         Assert.Equal(HttpStatusCode.Accepted, json.StatusCode);
+        Assert.Equal("nosniff", json.Headers.GetValues("X-Content-Type-Options").Single());
 
         using var form = new MultipartFormDataContent { { new StringContent("with a picture"), "message" } };
         var picture = new ByteArrayContent(SampleFiles.Create(FileKind.Png, 500));

@@ -31,6 +31,15 @@ public sealed record FeedbackLimits
     /// <summary>The whole request body, files and framing included. Over it: 413.</summary>
     public long MaxRequestBytes { get; init; } = 10 * MiB;
 
+    /// <summary>Widest or tallest picture or video frame, in pixels, read from the file's headers.</summary>
+    public int MaxDimension { get; init; } = 10_000;
+
+    /// <summary>Most pixels in one picture or video frame (width x height), read from the headers.</summary>
+    public long MaxPixels { get; init; } = 40_000_000;
+
+    /// <summary>Most frames in an animated picture (GIF, APNG, animated WebP).</summary>
+    public int MaxFrames { get; init; } = 1000;
+
     /// <summary>Allowed categories. Anything else becomes the last one.</summary>
     public IReadOnlyList<string> Categories { get; init; } = ["bug", "idea", "other"];
 
@@ -41,6 +50,15 @@ public sealed record FeedbackLimits
     public static string FormatMB(long bytes)
     {
         var rounded = Math.Round(bytes / (double)MiB * 10, MidpointRounding.AwayFromZero) / 10;
+        return rounded == Math.Floor(rounded)
+            ? rounded.ToString("0", CultureInfo.InvariantCulture)
+            : rounded.ToString("0.0", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Pixels as megapixels for people: one decimal, a trailing ".0" dropped (40, 12.5).</summary>
+    public static string FormatMegapixels(long pixels)
+    {
+        var rounded = Math.Round(pixels / 1_000_000.0 * 10, MidpointRounding.AwayFromZero) / 10;
         return rounded == Math.Floor(rounded)
             ? rounded.ToString("0", CultureInfo.InvariantCulture)
             : rounded.ToString("0.0", CultureInfo.InvariantCulture);

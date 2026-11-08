@@ -17,6 +17,10 @@ public static class MessageKeys
     public const string FileImageTooLarge = "file.imageTooLarge";
     public const string FileVideoTooLarge = "file.videoTooLarge";
     public const string FileTooManyVideos = "file.tooManyVideos";
+    public const string FileVideoNotAllowed = "file.videoNotAllowed";
+    public const string FileMalformed = "file.malformed";
+    public const string FileDimensionsTooLarge = "file.dimensionsTooLarge";
+    public const string FileTooManyFrames = "file.tooManyFrames";
     public const string RequestTooLarge = "request.tooLarge";
     public const string RequestUnsupportedMediaType = "request.unsupportedMediaType";
     public const string RequestMalformed = "request.malformed";
@@ -40,6 +44,10 @@ public static partial class FeedbackMessages
         [MessageKeys.FileImageTooLarge] = "Pictures can be up to {maxImageMB} MB.",
         [MessageKeys.FileVideoTooLarge] = "Videos can be up to {maxVideoMB} MB.",
         [MessageKeys.FileTooManyVideos] = "Only one video per report.",
+        [MessageKeys.FileVideoNotAllowed] = "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
+        [MessageKeys.FileMalformed] = "That file is damaged or incomplete.",
+        [MessageKeys.FileDimensionsTooLarge] = "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
+        [MessageKeys.FileTooManyFrames] = "Animations can have up to {maxFrames} frames.",
         [MessageKeys.RequestTooLarge] = "That report is too large to send.",
         [MessageKeys.RequestUnsupportedMediaType] = "Send the report as multipart/form-data or application/json.",
         [MessageKeys.RequestMalformed] = "The report could not be read.",
@@ -60,6 +68,9 @@ public static partial class FeedbackMessages
             "maxVideoMB" => FeedbackLimits.FormatMB(limits.MaxVideoBytes),
             "maxTotalFileMB" => FeedbackLimits.FormatMB(limits.MaxTotalFileBytes),
             "maxRequestMB" => FeedbackLimits.FormatMB(limits.MaxRequestBytes),
+            "maxDimension" => limits.MaxDimension.ToString(CultureInfo.InvariantCulture),
+            "maxMegapixels" => FeedbackLimits.FormatMegapixels(limits.MaxPixels),
+            "maxFrames" => limits.MaxFrames.ToString(CultureInfo.InvariantCulture),
             _ => match.Value,
         });
     }

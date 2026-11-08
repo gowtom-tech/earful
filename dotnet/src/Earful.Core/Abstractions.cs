@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Earful;
 
 /// <summary>Keeps reports. <see cref="SaveAsync"/> must throw if the report was not stored: nothing is notified then.</summary>
@@ -87,4 +89,67 @@ public readonly record struct RateLimitDecision(bool Allowed, int RetryAfterSeco
 {
     /// <summary>Go ahead.</summary>
     public static RateLimitDecision Allow { get; } = new(true);
+}
+
+/// <summary>What an <see cref="IFileSanitizer"/> is told besides the file.</summary>
+/// <param name="Limits">The limits in force; they were already checked against the file's headers.</param>
+public sealed record SanitizeContext(FeedbackLimits Limits);
+
+/// <summary>
+/// Rewrites a file after the built-in structural sanitizer, e.g. by decoding and re-encoding it
+/// (Earful.SkiaSharp). Must return the same kind of file. Throwing withholds the file (it is neither
+/// stored nor forwarded); the report is kept and the notification says so.
+/// </summary>
+[Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+public interface IFileSanitizer
+{
+    /// <summary>For logs, e.g. "skiasharp".</summary>
+    string Name { get; }
+
+    /// <summary>Returns the file to keep instead of <paramref name="file"/>.</summary>
+    Task<AcceptedFile> SanitizeAsync(AcceptedFile file, SanitizeContext context, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A scanner's answer.</summary>
+public enum ScanStatus
+{
+    /// <summary>Nothing found.</summary>
+    Clean,
+
+    /// <summary>Malware found.</summary>
+    Infected,
+
+    /// <summary>The scan could not be completed.</summary>
+    Error,
+}
+
+/// <summary>A scanner's answer and, for infected or error, what it said.</summary>
+/// <param name="Status">The outcome.</param>
+/// <param name="Detail">The signature found, or why the scan failed.</param>
+public sealed record ScanVerdict(ScanStatus Status, string? Detail = null)
+{
+    /// <summary>Nothing found.</summary>
+    public static ScanVerdict Clean { get; } = new(ScanStatus.Clean);
+}
+
+/// <summary>
+/// Scans each file before it is stored or forwarded, e.g. with ClamAV (Earful.ClamAV). Throwing
+/// counts as <see cref="ScanStatus.Error"/>. By default an infected file or a failed scan withholds
+/// the file.
+/// </summary>
+[Experimental(EarfulDiagnostics.ExperimentalAttachments)]
+public interface IFileScanner
+{
+    /// <summary>For logs, e.g. "clamav".</summary>
+    string Name { get; }
+
+    /// <summary>Scans one file.</summary>
+    Task<ScanVerdict> ScanAsync(AcceptedFile file, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Diagnostic ids of experimental APIs (docs/versioning.md). Opt in with <c>&lt;NoWarn&gt;EARFUL001&lt;/NoWarn&gt;</c>.</summary>
+public static class EarfulDiagnostics
+{
+    /// <summary>Attachment sanitizers, scanners and their adapters.</summary>
+    public const string ExperimentalAttachments = "EARFUL001";
 }

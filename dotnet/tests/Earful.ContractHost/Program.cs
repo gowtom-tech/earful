@@ -30,6 +30,10 @@ Mount("/feedback", Service(files, recorder), generous);
 Mount("/feedback-limited", Service(files, recorder), limited);
 Mount("/feedback-failing-files", Service(new FailingFileStore(), recorder), generous);
 Mount("/feedback-failing-notifier", Service(files, new FailingNotifier()), generous);
+#pragma warning disable EARFUL001 // because: the contract host exercises the experimental scanner hook
+Mount("/feedback-infected", new FeedbackService(store, [recorder], InlineDispatcher.Instance, new FeedbackServiceOptions(), files, null, null, [],
+    new FixedScanner(new ScanVerdict(ScanStatus.Infected, "Contract-Test"))), generous);
+#pragma warning restore EARFUL001
 
 app.MapPost("/__contract/reset", () =>
 {

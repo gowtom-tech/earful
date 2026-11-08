@@ -47,10 +47,11 @@ public static partial class FeedbackValidator
 
     /// <summary>The files that may be kept (none when anything was refused), and why the others were not.</summary>
     public static (IReadOnlyList<AcceptedFile> Accepted, Dictionary<string, string[]> Errors) ValidateFiles(
-        IReadOnlyList<byte[]> files, FeedbackLimits? limits = null, IReadOnlyDictionary<string, string>? messages = null)
+        IReadOnlyList<byte[]> files, FeedbackLimits? limits = null, IReadOnlyDictionary<string, string>? messages = null, AttachmentOptions? attachments = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         limits ??= FeedbackLimits.Default;
+        attachments ??= new AttachmentOptions();
         string Say(string key) => FeedbackMessages.Say(key, limits, messages);
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (files.Count > limits.MaxFiles)
@@ -80,6 +81,12 @@ public static partial class FeedbackValidator
 
             if (FileSniffer.IsVideo(kind))
             {
+                if (!attachments.AllowVideo)
+                {
+                    errors[key] = [Say(MessageKeys.FileVideoNotAllowed)];
+                    continue;
+                }
+
                 if (bytes.Length > limits.MaxVideoBytes)
                 {
                     errors[key] = [Say(MessageKeys.FileVideoTooLarge)];
@@ -98,8 +105,16 @@ public static partial class FeedbackValidator
                 continue;
             }
 
+            // Cut what follows the file's end, strip metadata, check the declared size: before anything decodes it.
+            var structure = StructuralSanitizer.Sanitize(kind, bytes, limits, attachments.DangerouslySkipDimensionLimits);
+            if (structure.Error is { } problem)
+            {
+                errors[key] = [Say(problem)];
+                continue;
+            }
+
             total += bytes.Length;
-            accepted.Add(new AcceptedFile(index, kind, bytes));
+            accepted.Add(new AcceptedFile(index, kind, attachments.DangerouslyKeepOriginalFiles ? bytes : structure.Bytes!));
         }
 
         if (errors.Count == 0 && total > limits.MaxTotalFileBytes)
@@ -133,14 +148,14 @@ public static partial class FeedbackValidator
     }
 
     /// <summary>Checks text and files together; nothing is accepted unless all of it is valid.</summary>
-    public static ValidationOutcome Validate(RawSubmission raw, FeedbackLimits? limits = null, IReadOnlyDictionary<string, string>? messages = null)
+    public static ValidationOutcome Validate(RawSubmission raw, FeedbackLimits? limits = null, IReadOnlyDictionary<string, string>? messages = null, AttachmentOptions? attachments = null)
     {
         ArgumentNullException.ThrowIfNull(raw);
         limits ??= FeedbackLimits.Default;
         string Say(string key) => FeedbackMessages.Say(key, limits, messages);
 
         // File errors first, then text: the same key order as every other implementation.
-        var (accepted, errors) = ValidateFiles(raw.Files, limits, messages);
+        var (accepted, errors) = ValidateFiles(raw.Files, limits, messages, attachments);
 
         var message = raw.Message?.Trim();
         if (string.IsNullOrEmpty(message))
