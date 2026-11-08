@@ -55,7 +55,7 @@ jobs:
       - run: pnpm build
 
   adapters:
-    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, ClamAV)
+    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, ClamAV, ffmpeg)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -88,6 +88,8 @@ jobs:
           cache: pnpm
       # Azurite runs as a step, not a service: services cannot pass the flags it needs.
       - run: docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite:3.37.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+      # ffmpeg makes and plays real videos in packages/core/test/ffmpeg.integration.test.ts.
+      - run: docker pull linuxserver/ffmpeg:7.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:adapters
 
