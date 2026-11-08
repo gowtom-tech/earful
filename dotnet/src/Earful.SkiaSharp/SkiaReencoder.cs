@@ -21,9 +21,10 @@ public sealed class SkiaReencoderOptions
 /// whatever hides in pixel data the structural sanitizer cannot see is not passed on to the people
 /// who open it. JPEG orientation is applied to the pixels. Videos pass through unchanged.
 /// <para>
-/// Skia cannot encode GIF or animated WebP. Those are decoded (so a file Skia cannot read is
-/// withheld) and then kept as the structural sanitizer left them, animation intact. An animated PNG
-/// becomes its first frame.
+/// Skia cannot encode GIF or animated WebP. Every frame of those is decoded, so a file with any
+/// frame Skia cannot read is withheld, and the file is then kept as the structural sanitizer left
+/// it: animation intact, but not re-encoded, so a payload hidden inside valid frame data passes
+/// through. Skia reads only the first frame of an animated PNG, which becomes a still.
 /// </para>
 /// <para>
 /// Decoding moves the decoder risk onto your server: keep SkiaSharp updated. Earful has already
@@ -78,19 +79,38 @@ public sealed class SkiaReencoder : IFileSanitizer
         return file with { Bytes = encoded.ToArray() };
     }
 
-    /// <summary>The first frame as unpremultiplied RGBA; anything but a complete decode throws.</summary>
+    /// <summary>
+    /// Every frame, in order, each decoded on top of the one before (so a long animation costs one
+    /// decode per frame, not one per frame and its dependencies); anything but a complete decode of
+    /// every frame throws. Returns the first frame, unpremultiplied RGBA, for re-encoding stills.
+    /// </summary>
     private static SKBitmap Decode(SKCodec codec)
     {
         var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        var bitmap = new SKBitmap(info);
-        var result = codec.GetPixels(info, bitmap.GetPixels());
-        if (result != SKCodecResult.Success)
+        var first = new SKBitmap(info);
+        try
         {
-            bitmap.Dispose();
-            throw new InvalidDataException($"Skia could not decode the picture: {result}.");
-        }
+            Check(codec.GetPixels(info, first.GetPixels(), new SKCodecOptions(0)), 0);
+            if (codec.FrameCount > 1)
+            {
+                using var canvas = new SKBitmap(info);
+                for (var i = 0; i < codec.FrameCount; i++)
+                    Check(codec.GetPixels(info, canvas.GetPixels(), new SKCodecOptions(i, i - 1)), i);
+            }
 
-        return bitmap;
+            return first;
+        }
+        catch
+        {
+            first.Dispose();
+            throw;
+        }
+    }
+
+    private static void Check(SKCodecResult result, int frame)
+    {
+        if (result != SKCodecResult.Success)
+            throw new InvalidDataException($"Skia could not decode frame {frame + 1}: {result}.");
     }
 
     /// <summary>Applies an EXIF orientation to the pixels, so the output needs none.</summary>

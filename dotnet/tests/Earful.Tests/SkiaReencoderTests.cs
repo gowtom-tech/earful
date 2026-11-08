@@ -234,6 +234,29 @@ public class SkiaReencoderTests
         Assert.Equal(2, codec.FrameCount);
     }
 
+    /// <summary>Two frames; the second one's LZW codes are invalid (Skia: ErrorInInput on that frame only).</summary>
+    private static byte[] GifWithBrokenSecondFrame()
+    {
+        byte[] good = [0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0];
+        byte[] broken = [0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 3, 0xFF, 0xFF, 0xFF, 0];
+        return [.. "GIF89a"u8.ToArray(), 1, 0, 1, 0, 0x80, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0, .. good, .. broken, 0x3B];
+    }
+
+    [Fact]
+    public async Task Withholds_an_animation_whose_later_frame_does_not_decode()
+    {
+        var input = Structural(GifWithBrokenSecondFrame());
+        using (var codec = SKCodec.Create(SKData.CreateCopy(input)))
+        {
+            // The first frame alone decodes: only decoding every frame finds the broken one.
+            Assert.Equal(2, codec.FrameCount);
+            using var first = new SKBitmap(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            Assert.Equal(SKCodecResult.Success, codec.GetPixels(first.Info, first.GetPixels(), new SKCodecOptions(0)));
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => new SkiaReencoder().SanitizeAsync(File(input), Context, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Refuses_more_pixels_than_the_limit()
     {
