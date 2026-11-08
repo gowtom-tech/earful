@@ -57,6 +57,12 @@ Only what your notifiers send, and only after the report is stored:
 
 Earful keeps reports until you delete them. Recommended:
 
+- Know one edge case: when storing a report fails, Earful deletes the files it had already stored,
+  so none outlive a report that was not kept. If the report store fails *after* it actually saved
+  the report (a lost reply, a timeout after the write), that report is kept but its files are gone,
+  and its file list points at nothing. Earful cannot tell the two apart; a store that answers
+  reliably avoids it.
+
 - Decide a retention period (for example 12 months) and delete older rows and files on a schedule.
 - On account deletion, call `anonymizeReporter(userId)` on the store, then `files.delete(fileKeys)`
   with the keys it returns. Reports are kept (they are about your product), stripped of the reporter

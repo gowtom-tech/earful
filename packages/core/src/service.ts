@@ -103,6 +103,10 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
    * Deletes whatever a report's files may have left in the store. The keys are fixed by the contract
    * (`{reportId}/{n}.{extension}`), so they are known even when `save` failed partway. Best effort:
    * a failure here is logged and never replaces the error that caused it.
+   *
+   * If a report store throws after it actually committed the report (a lost reply, a timeout after
+   * the write), the files are deleted while the saved report still lists them: the service cannot
+   * tell that apart from a failed save (docs/privacy.md).
    */
   const removeFiles = async (reportId: string, files: readonly AcceptedFile[]) => {
     if (!options.files?.delete || files.length === 0) return;
