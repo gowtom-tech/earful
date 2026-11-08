@@ -39,6 +39,8 @@ jobs:
       - run: dotnet build Earful.slnx -c Release
       - if: runner.os == 'Linux'
         run: dotnet format Earful.slnx --verify-no-changes --no-restore
+      # Fails when fewer tests run than the project's --minimum-expected-tests (in its .csproj), so a
+      # run that discovers nothing cannot go green.
       - run: dotnet test -c Release --no-build
 
   contract:
@@ -86,4 +88,5 @@ jobs:
       - run: >-
           docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite:3.37.0
           azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+      # Also guarded by --minimum-expected-tests in the project file.
       - run: dotnet test --project tests/Earful.IntegrationTests -c Release

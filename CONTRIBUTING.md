@@ -48,6 +48,11 @@ dotnet test
 dotnet test --project tests/Earful.IntegrationTests   # needs the compose services
 ```
 
+`dotnet test` runs on Microsoft.Testing.Platform (`dotnet/global.json`). It passes options it does
+not know to the test app, which then runs nothing and fails ("Zero tests ran"); `--nologo` is one.
+Each test project sets `--minimum-expected-tests` in its `.csproj`, so a run with fewer tests fails:
+raise the number when you add tests, and lower it only with a reason in the commit message.
+
 ## How the repository is organised
 
 - `docs/contract.md` is the HTTP contract both servers implement; `contract/` holds its defaults
