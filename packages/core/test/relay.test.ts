@@ -133,7 +133,9 @@ describe("relayOnce", () => {
     const fast = new RecordingPublisher("fast");
     const { c, store } = await setup([slow, fast]);
     const pass = relayOnce({ store, publishers: [slow, fast], now: c.now });
-    await new Promise((r) => setTimeout(r, 10));
+    // The slow publish is still hanging (released only below), yet the fast one gets through.
+    const deadline = Date.now() + 5_000;
+    while (fast.events.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
     expect(fast.events).toHaveLength(1);
     release();
     expect((await pass).slow).toMatchObject({ delivered: 1 });
