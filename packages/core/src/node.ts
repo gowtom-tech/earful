@@ -40,7 +40,12 @@ export async function sendWebResponse(response: Response, res: ServerResponse): 
 export function toNodeListener(handler: FetchHandler) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      await sendWebResponse(await handler(toWebRequest(req)), res);
+      const response = await handler(toWebRequest(req));
+      // Answered before the whole body arrived (413 from Content-Length, 415, 429): the rest of it
+      // will never be read, so this connection cannot carry another request. Close it, or the next
+      // request a client sends on it waits behind bytes nobody reads.
+      if (!req.complete) res.setHeader("connection", "close");
+      await sendWebResponse(response, res);
     } catch {
       if (!res.headersSent) res.statusCode = 500;
       res.end();
