@@ -138,14 +138,20 @@ public sealed class FeedbackService
                     ? throw new InvalidOperationException("No file store is configured.")
                     : await _files.SaveAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The client went away mid-upload: no report will list what was written, so it goes.
+                await RemoveFilesAsync(id, valid.Files).ConfigureAwait(false);
+                throw;
+            }
+            catch (Exception ex)
             {
                 // The report matters more than its pictures: keep it, and say in the ping what was lost.
                 filesLost = true;
                 _logger.LogWarning(ex, "Feedback files could not be stored; keeping report {ReportId} without them", id);
 
                 // A store that failed partway may have kept some: none may outlive the report's record of them.
-                await RemoveFilesAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
+                await RemoveFilesAsync(id, valid.Files).ConfigureAwait(false);
             }
         }
 
@@ -171,7 +177,7 @@ public sealed class FeedbackService
         catch
         {
             if (stored.Count > 0)
-                await RemoveFilesAsync(id, valid.Files, cancellationToken).ConfigureAwait(false);
+                await RemoveFilesAsync(id, valid.Files).ConfigureAwait(false);
             throw;
         }
 
@@ -209,26 +215,36 @@ public sealed class FeedbackService
 
     /// <summary>
     /// Deletes whatever a report's files may have left in the store. The keys are fixed by the contract
-    /// (<c>{reportId}/{n}.{extension}</c>), so they are known even when saving failed partway. Best
-    /// effort: a failure here is logged and never replaces the error that caused it.
+    /// (<c>{reportId}/{n}.{extension}</c>), so they are known even when saving failed partway. It runs on
+    /// its own token with a time limit, not the request's: when the client disconnects, the request's
+    /// token is already cancelled and a store would refuse to delete anything. Best effort: a failure
+    /// here is logged and never replaces the error that caused it.
     /// </summary>
-    private async Task RemoveFilesAsync(Guid reportId, IReadOnlyList<AcceptedFile> files, CancellationToken cancellationToken)
+    /// <remarks>
+    /// If a report store throws after it actually committed the report, the files are deleted while the
+    /// saved report still lists them (docs/privacy.md). The service cannot tell the two cases apart.
+    /// </remarks>
+    private async Task RemoveFilesAsync(Guid reportId, IReadOnlyList<AcceptedFile> files)
     {
         if (_files is null || files.Count == 0)
             return;
+        using var timeout = new CancellationTokenSource(CleanupTimeout);
         try
         {
-            await _files.DeleteAsync([.. files.Select((f, i) => $"{reportId:D}/{i + 1}.{f.Extension}")], cancellationToken).ConfigureAwait(false);
+            await _files.DeleteAsync([.. files.Select((f, i) => $"{reportId:D}/{i + 1}.{f.Extension}")], timeout.Token).ConfigureAwait(false);
         }
         catch (NotSupportedException)
         {
             // This store cannot delete (IFileStore's default): nothing to clean up with.
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Feedback files could not be cleaned up ({ReportId})", reportId);
         }
     }
+
+    /// <summary>How long cleanup may take after a failed or abandoned submit.</summary>
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(10);
 
     private async Task DeliverAsync(FeedbackNotification notification, CancellationToken cancellationToken)
     {

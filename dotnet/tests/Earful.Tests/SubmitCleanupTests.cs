@@ -89,6 +89,62 @@ public class SubmitCleanupTests
         Assert.Equal(3, _files.Files.Count);
     }
 
+    [Fact]
+    public async Task A_client_that_disconnects_during_the_upload_leaves_no_files()
+    {
+        using var aborted = new CancellationTokenSource();
+        var files = new CancelAfterFirstFile(_files, aborted);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Service(_store, files).SubmitAsync(ThreePictures(), cancellationToken: aborted.Token));
+
+        Assert.Empty(_files.Files); // 1.png was written before the disconnect, then deleted
+        Assert.False(files.DeleteSawCancelledToken, "cleanup must not run on the request's cancelled token");
+        Assert.Empty(_store.Reports);
+    }
+
+    [Fact]
+    public async Task A_client_that_disconnects_while_the_report_is_saved_leaves_no_files()
+    {
+        using var aborted = new CancellationTokenSource();
+        var files = new DeleteThrows(_files, record: true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Service(new CancelsWhileSaving(aborted), files).SubmitAsync(ThreePictures(), cancellationToken: aborted.Token));
+
+        Assert.Equal(1, files.DeleteCalls);
+        Assert.Empty(_files.Files);
+        Assert.False(files.DeleteSawCancelledToken, "cleanup must not run on the request's cancelled token");
+    }
+
+    /// <summary>Saves the first file, then the client goes away: cancels the request and observes it.</summary>
+    private sealed class CancelAfterFirstFile(MemoryFileStore inner, CancellationTokenSource aborted) : IFileStore
+    {
+        public bool DeleteSawCancelledToken { get; private set; }
+
+        public async Task<IReadOnlyList<StoredFile>> SaveAsync(Guid reportId, IReadOnlyList<AcceptedFile> files, CancellationToken cancellationToken = default)
+        {
+            await inner.SaveAsync(reportId, [files[0]], cancellationToken);
+            await aborted.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("unreachable");
+        }
+
+        public Task DeleteAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default)
+        {
+            DeleteSawCancelledToken |= cancellationToken.IsCancellationRequested;
+            cancellationToken.ThrowIfCancellationRequested();
+            return inner.DeleteAsync(keys, cancellationToken);
+        }
+    }
+
+    /// <summary>A report store during whose save the client goes away.</summary>
+    private sealed class CancelsWhileSaving(CancellationTokenSource aborted) : IFeedbackStore
+    {
+        public async Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
+        {
+            await aborted.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
     /// <summary>Writes files one by one into <paramref name="inner"/> and throws on the <paramref name="failOn"/>-th.</summary>
     private sealed class FailsOnFile(MemoryFileStore inner, int failOn) : IFileStore
     {
@@ -111,10 +167,15 @@ public class SubmitCleanupTests
         public Task DeleteAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default) => inner.DeleteAsync(keys, cancellationToken);
     }
 
-    /// <summary>Saves through <paramref name="inner"/>; DeleteAsync records its keys, then throws.</summary>
-    private sealed class DeleteThrows(MemoryFileStore inner) : IFileStore
+    /// <summary>
+    /// Saves through <paramref name="inner"/>; DeleteAsync records its keys, then throws, or with
+    /// <paramref name="record"/> deletes through <paramref name="inner"/> (throwing if its token is cancelled).
+    /// </summary>
+    private sealed class DeleteThrows(MemoryFileStore inner, bool record = false) : IFileStore
     {
         public int DeleteCalls { get; private set; }
+
+        public bool DeleteSawCancelledToken { get; private set; }
 
         public List<IReadOnlyList<string>> DeletedKeys { get; } = [];
 
@@ -125,7 +186,11 @@ public class SubmitCleanupTests
         {
             DeleteCalls++;
             DeletedKeys.Add(keys);
-            throw new IOException("storage unreachable");
+            DeleteSawCancelledToken |= cancellationToken.IsCancellationRequested;
+            if (!record)
+                throw new IOException("storage unreachable");
+            cancellationToken.ThrowIfCancellationRequested();
+            return inner.DeleteAsync(keys, cancellationToken);
         }
     }
 
