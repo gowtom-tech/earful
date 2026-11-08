@@ -106,7 +106,7 @@ public static partial class FeedbackValidator
             }
 
             // Cut what follows the file's end, strip metadata, check the declared size: before anything decodes it.
-            var structure = StructuralSanitizer.Sanitize(kind, bytes, limits, attachments.DangerouslySkipDimensionLimits);
+            var structure = StructuralSanitizer.Sanitize(kind, bytes, limits, attachments.DangerouslySkipDimensionLimits, attachments.DangerouslyAllowMetadataTracks);
             if (structure.Error is { } problem)
             {
                 errors[key] = [Say(problem)];

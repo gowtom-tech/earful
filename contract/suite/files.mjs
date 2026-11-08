@@ -12,10 +12,10 @@ const REFUSED = {
 
 export const MiB = 1024 * 1024;
 
-const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 33, mp4: 36, quicktime: 36 };
+const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 51, mp4: 316, quicktime: 316 };
 
 /** A file of `kind` that is `size` bytes long (WebP sizes must be even: RIFF files always are). */
-export function sample(kind, wanted = 256) {
+export function sample(kind, wanted = 512) {
   const size = Math.floor(wanted);
   if (REFUSED[kind]) {
     const head = REFUSED[kind];
@@ -44,6 +44,7 @@ export function sample(kind, wanted = 256) {
       ascii("IDAT", 37);
       fill(41, size - 16);
       ascii("IEND", size - 8);
+      out.set([0xae, 0x42, 0x60, 0x82], size - 4);
       break;
     case "jpeg":
       out.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
@@ -80,22 +81,59 @@ export function sample(kind, wanted = 256) {
       ascii("webm", 8);
       out.set([0x18, 0x53, 0x80, 0x67, 0x01], 12);
       view.setUint32(20, size - 24);
-      out[24] = 0xec;
-      out[25] = 0x01;
-      view.setUint32(29, size - 33);
+      out.set([0x16, 0x54, 0xae, 0x6b, 0x8d, 0xae, 0x8b, 0x83, 0x81, 0x01, 0xe0, 0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01], 24);
+      out[42] = 0xec;
+      out[43] = 0x01;
+      view.setUint32(47, size - 51);
       break;
     case "mp4":
-    case "quicktime":
-      view.setUint32(0, 20);
-      ascii(kind === "mp4" ? "ftypisom" : "ftypqt  ", 4);
+    case "quicktime": {
+      const box = (at, length, type) => {
+        view.setUint32(at, length);
+        ascii(type, at + 4);
+      };
+      box(0, 20, "ftyp");
+      ascii(kind === "mp4" ? "isom" : "qt  ", 8);
       view.setUint32(12, 0x200);
       ascii("isom", 16);
-      view.setUint32(20, 8);
-      ascii("moov", 24);
-      view.setUint32(28, size - 28);
-      ascii("mdat", 32);
-      fill(36, size);
+      box(20, 287, "moov");
+      box(28, 279, "trak");
+      box(36, 92, "tkhd");
+      out[47] = 3;
+      for (const [at, v] of [
+        [84, 0x10000],
+        [100, 0x10000],
+        [116, 0x40000000],
+        [120, 0x10000],
+        [124, 0x10000],
+      ])
+        view.setUint32(at, v);
+      box(128, 179, "mdia");
+      box(136, 33, "hdlr");
+      ascii("vide", 152);
+      box(169, 138, "minf");
+      box(177, 130, "stbl");
+      box(185, 102, "stsd");
+      view.setUint32(197, 1);
+      box(201, 86, "avc1");
+      for (const [at, v] of [
+        [215, 1],
+        [233, 1],
+        [235, 1],
+        [249, 1],
+        [283, 0x18],
+        [285, 0xffff],
+      ])
+        view.setUint16(at, v);
+      view.setUint32(237, 0x480000);
+      view.setUint32(241, 0x480000);
+      box(287, 20, "stco");
+      view.setUint32(299, 1);
+      view.setUint32(303, 315);
+      box(307, size - 307, "mdat");
+      fill(315, size);
       break;
+    }
   }
   return out;
 }

@@ -200,4 +200,6 @@ export interface AttachmentOptions {
   dangerouslySkipDimensionLimits?: boolean;
   /** Keep and forward a file when the scanner fails or times out, instead of withholding it. */
   dangerouslyFailOpenOnScanError?: boolean;
+  /** Accept videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx): their GPS stays in the samples. */
+  dangerouslyAllowMetadataTracks?: boolean;
 }

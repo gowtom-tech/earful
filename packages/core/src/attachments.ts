@@ -29,6 +29,8 @@ export const DANGER_WARNINGS = {
     "earful: DANGER dangerouslySkipDimensionLimits is on. Pictures and videos declaring huge dimensions or thousands of frames are accepted, so a few kilobytes can make whatever decodes them (thumbnailers, chat clients, browsers) run out of memory. See docs/attachment-security.md.",
   dangerouslyFailOpenOnScanError:
     "earful: DANGER dangerouslyFailOpenOnScanError is on. When the virus scanner fails or times out, files are stored and forwarded unscanned. See docs/attachment-security.md.",
+  dangerouslyAllowMetadataTracks:
+    "earful: DANGER dangerouslyAllowMetadataTracks is on. Videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are accepted, and the GPS positions and sensor readings in their samples reach your storage and your chat. See docs/attachment-security.md.",
 } as const;
 
 /** Refuses settings that contradict each other, and logs an error for each dangerous one. */
@@ -68,6 +70,7 @@ export function createAttachmentPipeline(options: AttachmentOptions = {}, limits
       allowVideo: options.allowVideo ?? true,
       dangerouslyKeepOriginalFiles: options.dangerouslyKeepOriginalFiles ?? false,
       dangerouslySkipDimensionLimits: options.dangerouslySkipDimensionLimits ?? false,
+      dangerouslyAllowMetadataTracks: options.dangerouslyAllowMetadataTracks ?? false,
     },
 
     async process(files, reportId) {

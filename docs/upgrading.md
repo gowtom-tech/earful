@@ -19,11 +19,15 @@ are removed, and the declared dimensions are checked before anything decodes the
   only a JPEG's orientation is kept.
 - **New 400 errors** for files that were accepted before: `file.malformed` (damaged or incomplete),
   `file.dimensionsTooLarge` (over 10 000 pixels on a side or 40 megapixels), `file.tooManyFrames`
-  (over 1000 frames), and `file.videoNotAllowed` when you set `allowVideo: false`. If you translate
-  messages, add these keys. The widget shows them like any other file error.
+  (over 1000 frames), `file.metadataTrack` (a video with a GPS or sensor track; recent iPhone camera
+  videos can have one, screen recordings do not), and `file.videoNotAllowed` when you set
+  `allowVideo: false`. Videos must also declare their size (MP4 `tkhd` and sample entry, WebM
+  `PixelWidth`/`PixelHeight`), animation frames must fit their canvas, and a JPEG may have at most 100
+  scans. If you translate messages, add these keys. The widget shows them like any other file error.
 - **Tests that post fake files** (a PNG signature padded with zeros) are now refused as malformed.
   Use `sampleFile(kind, size)` from `@earful/core/testing` or `SampleFiles.Create(kind, size)`, which
-  now build structurally valid files.
+  now build structurally valid files (at least 316 bytes for MP4 and 51 for WebM; the default size
+  is 64 or that minimum).
 - **.NET:** `FeedbackValidator.Validate` and `ValidateFiles` take an optional `AttachmentOptions`;
   recompile code that calls them. The new hooks (`IFileSanitizer`, `IFileScanner`,
   `AddFileSanitizer`, `UseFileScanner`) are experimental: add `<NoWarn>$(NoWarn);EARFUL001</NoWarn>`

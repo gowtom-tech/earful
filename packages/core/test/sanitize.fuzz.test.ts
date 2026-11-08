@@ -4,7 +4,7 @@
  * long local run. Inputs that once broke a property are kept as corpus cases ("fuzz-*").
  */
 
-import { writeFileSync } from "node:fs";
+import { closeSync, openSync, writeSync } from "node:fs";
 import { corpus, type Kind } from "@earful/test-support/corpus";
 import { checkSanitizer, fc, fuzzBudget, mutate, mutation, toBase64 } from "@earful/test-support/fuzz";
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ import { sampleFile } from "../src/testing.js";
 const KINDS: Kind[] = ["png", "jpeg", "gif", "webp", "mp4", "webm"];
 
 function seedsOf(kind: Kind): Uint8Array[] {
-  const seeds: Uint8Array[] = [sampleFile(kind, 64), sampleFile(kind, 600)];
+  const seeds: Uint8Array[] = [sampleFile(kind), sampleFile(kind, 600)];
   for (const c of corpus()) {
     if (c.kind !== kind) continue;
     seeds.push(c.input);
@@ -76,7 +76,9 @@ describe("sanitizer fuzzing", () => {
     // EARFUL_FUZZ_DIFF=<file>: one JSON line per mutated input with the TypeScript result. The .NET
     // fuzz tests read the same variable and must produce exactly the same (CONTRIBUTING.md).
     const file = process.env.EARFUL_FUZZ_DIFF;
-    const lines: string[] = [];
+    // Written line by line: nested inputs reach hundreds of kilobytes each.
+    const fd = file ? openSync(file, "w") : null;
+    let lines = 0;
     const count = file ? fuzzBudget.runs : 50;
     for (const kind of KINDS) {
       const seeds = seedsOf(kind);
@@ -87,17 +89,17 @@ describe("sanitizer fuzzing", () => {
       for (const [index, mutations] of samples) {
         const input = mutate(kind, seeds[index] as Uint8Array, mutations);
         const result = sanitizeStructure(kind, input, DEFAULT_LIMITS);
-        lines.push(
-          JSON.stringify({
-            kind,
-            input: toBase64(input),
-            output: result.ok ? toBase64(result.bytes) : null,
-            error: result.ok ? null : result.error,
-          }),
-        );
+        const record = {
+          kind,
+          input: toBase64(input),
+          output: result.ok ? toBase64(result.bytes) : null,
+          error: result.ok ? null : result.error,
+        };
+        if (fd !== null) writeSync(fd, `${JSON.stringify(record)}\n`);
+        lines++;
       }
     }
-    if (file) writeFileSync(file, `${lines.join("\n")}\n`);
-    expect(lines.length).toBe(count * KINDS.length);
-  });
+    if (fd !== null) closeSync(fd);
+    expect(lines).toBe(count * KINDS.length);
+  }, 600_000);
 });

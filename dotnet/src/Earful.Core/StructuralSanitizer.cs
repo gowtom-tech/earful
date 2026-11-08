@@ -27,7 +27,7 @@ public static class StructuralSanitizer
     {
     }
 
-    private sealed record Parsed(byte[] Bytes, List<(long W, long H)> Sizes, int Frames);
+    private sealed record Parsed(byte[] Bytes, List<(long W, long H)> Sizes, int Frames, bool MetadataTrack = false);
 
     private static MalformedException Fail() => new();
 
@@ -53,7 +53,8 @@ public static class StructuralSanitizer
     /// <param name="bytes">The file as it arrived.</param>
     /// <param name="limits">MaxDimension, MaxPixels and MaxFrames are read from here.</param>
     /// <param name="skipDimensionLimits">Read but do not enforce the dimension and frame limits (dangerous).</param>
-    public static SanitizeOutcome Sanitize(FileKind kind, byte[] bytes, FeedbackLimits limits, bool skipDimensionLimits = false)
+    /// <param name="allowMetadataTracks">Accept MP4s with timed-metadata tracks (GPS, sensors; dangerous).</param>
+    public static SanitizeOutcome Sanitize(FileKind kind, byte[] bytes, FeedbackLimits limits, bool skipDimensionLimits = false, bool allowMetadataTracks = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(limits);
@@ -77,6 +78,8 @@ public static class StructuralSanitizer
             return new SanitizeOutcome(null, MessageKeys.FileMalformed, 0, 0, 0);
         }
 
+        if (parsed.MetadataTrack && !allowMetadataTracks)
+            return new SanitizeOutcome(null, MessageKeys.FileMetadataTrack, 0, 0, 0);
         if (!skipDimensionLimits)
         {
             foreach (var (w, h) in parsed.Sizes)
@@ -113,6 +116,61 @@ public static class StructuralSanitizer
     private static readonly HashSet<string> PngCritical = ["IHDR", "PLTE", "IDAT", "IEND"];
     private static readonly HashSet<string> PngKeep = ["tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"];
 
+    /// <summary>Chunks whose length the PNG specification fixes.</summary>
+    private static readonly Dictionary<string, long> PngFixedLength = new(StringComparer.Ordinal)
+    {
+        ["cHRM"] = 32,
+        ["gAMA"] = 4,
+        ["sRGB"] = 1,
+        ["cICP"] = 4,
+        ["mDCV"] = 24,
+        ["cLLI"] = 8,
+        ["pHYs"] = 9,
+        ["acTL"] = 8,
+        ["fcTL"] = 26,
+    };
+
+    private static readonly byte[] PngIend = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+
+    /// <summary>
+    /// Whether a kept ancillary chunk has exactly the length the specification gives it, so that
+    /// nothing else (a ZIP, a script) can ride inside it. Chunks that fail are dropped.
+    /// </summary>
+    private static bool PngChunkFits(byte[] b, string type, int data, long length, int colorType)
+    {
+        if (PngFixedLength.TryGetValue(type, out var fixedLength))
+            return length == fixedLength;
+        switch (type)
+        {
+            case "sBIT":
+                return length == colorType switch { 0 => 1, 2 => 3, 3 => 3, 4 => 2, 6 => 4, _ => -1 };
+            case "bKGD":
+                return length == colorType switch { 0 or 4 => 2, 2 or 6 => 6, 3 => 1, _ => -1 };
+            case "tRNS":
+                return colorType switch { 0 => length == 2, 2 => length == 6, 3 => length is >= 1 and <= 256, _ => false };
+            case "iCCP":
+                {
+                    // A 1-79 byte name, a NUL, compression method 0, then the compressed profile.
+                    var nul = -1;
+                    for (var i = 0; i < Math.Min(length, 80); i++)
+                    {
+                        if (b[data + i] == 0)
+                        {
+                            nul = i;
+                            break;
+                        }
+                    }
+
+                    return nul >= 1 && nul + 2 < length && b[data + nul + 1] == 0;
+                }
+
+            case "fdAT":
+                return length >= 4;
+            default:
+                return false;
+        }
+    }
+
     private static bool IsLetter(byte c) => c is >= 0x41 and <= 0x5A or >= 0x61 and <= 0x7A;
 
     private static Parsed ParsePng(byte[] b)
@@ -122,6 +180,7 @@ public static class StructuralSanitizer
         long width = 0, height = 0;
         bool seenHeader = false, seenData = false;
         var frames = 0;
+        var colorType = 0;
         while (true)
         {
             if (pos + 8 > b.Length)
@@ -148,6 +207,7 @@ public static class StructuralSanitizer
                 height = U32Be(b, p + 12);
                 if (width == 0 || height == 0)
                     throw Fail();
+                colorType = b[p + 17];
                 seenHeader = true;
             }
             else if (type == "IHDR")
@@ -158,7 +218,7 @@ public static class StructuralSanitizer
             var chunk = Slice(b, p, (int)end);
             if (type == "IEND")
             {
-                parts.Add(chunk);
+                parts.Add(PngIend); // always empty: nothing may follow the picture, not even inside IEND
                 break;
             }
 
@@ -172,10 +232,17 @@ public static class StructuralSanitizer
             {
                 throw Fail(); // an unknown critical chunk
             }
-            else if (PngKeep.Contains(type))
+            else if (PngKeep.Contains(type) && PngChunkFits(b, type, p + 8, length, colorType))
             {
                 if (type == "fcTL")
+                {
+                    // An animation frame must lie inside the canvas.
+                    long fw = U32Be(b, p + 12), fh = U32Be(b, p + 16), fx = U32Be(b, p + 20), fy = U32Be(b, p + 24);
+                    if (fw == 0 || fh == 0 || fx + fw > width || fy + fh > height)
+                        throw Fail();
                     frames++;
+                }
+
                 parts.Add(chunk);
             }
 
@@ -188,6 +255,9 @@ public static class StructuralSanitizer
     }
 
     // --- JPEG ---------------------------------------------------------------------------------
+
+    /// <summary>The most scans (SOS segments) a JPEG may have.</summary>
+    private const int MaxJpegScans = 100;
 
     private static bool IsStartOfFrame(int m) => m is >= 0xC0 and <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC;
 
@@ -237,6 +307,7 @@ public static class StructuralSanitizer
         var pos = 2;
         int width = 0, height = 0;
         bool seenFrame = false, seenScan = false;
+        var scans = 0;
         var orientation = 0;
         while (true)
         {
@@ -272,7 +343,9 @@ public static class StructuralSanitizer
             var segment = Slice(b, pos, end);
             if (marker == 0xE0)
             {
-                parts.Add(segment);
+                // Only a real JFIF header, rewritten without its thumbnail (an uncropped copy of the picture).
+                if (Is(b, payload, "JFIF\0"u8) && length >= 16)
+                    parts.Add(new ArraySegment<byte>([0xFF, 0xE0, 0x00, 0x10, .. b.AsSpan(payload, 12), 0, 0]));
             }
             else if (marker == 0xE1)
             {
@@ -286,7 +359,7 @@ public static class StructuralSanitizer
             }
             else if (marker == 0xEE)
             {
-                if (Is(b, payload, "Adobe"u8) && payload + 5 <= end)
+                if (Is(b, payload, "Adobe"u8) && length == 14)
                     parts.Add(segment);
             }
             else if (marker is >= 0xE3 and <= 0xEF or 0xFE)
@@ -313,6 +386,10 @@ public static class StructuralSanitizer
                 if (!seenFrame)
                     throw Fail();
                 seenScan = true;
+
+                // Each progressive scan costs a decoder a pass over the picture (libjpeg-turbo's CPU limit).
+                if (++scans > MaxJpegScans)
+                    throw Fail();
                 var i = end;
                 while (true)
                 {
@@ -388,7 +465,8 @@ public static class StructuralSanitizer
     {
         if (b.Length < 13)
             throw Fail();
-        var sizes = new List<(long W, long H)> { (U16Le(b, 6), U16Le(b, 8)) };
+        int canvasWidth = U16Le(b, 6), canvasHeight = U16Le(b, 8);
+        var sizes = new List<(long W, long H)> { (canvasWidth, canvasHeight) };
         int packed = b[10];
         var pos = 13 + ((packed & 0x80) != 0 ? 3 * (1 << ((packed & 7) + 1)) : 0);
         if (pos > b.Length)
@@ -410,7 +488,12 @@ public static class StructuralSanitizer
             {
                 if (pos + 10 > b.Length)
                     throw Fail();
-                sizes.Add((U16Le(b, pos + 5), U16Le(b, pos + 7)));
+                int fw = U16Le(b, pos + 5), fh = U16Le(b, pos + 7);
+
+                // A frame must lie inside the logical screen.
+                if (U16Le(b, pos + 1) + fw > canvasWidth || U16Le(b, pos + 3) + fh > canvasHeight)
+                    throw Fail();
+                sizes.Add((fw, fh));
                 int local = b[pos + 9];
                 var data = pos + 10 + ((local & 0x80) != 0 ? 3 * (1 << ((local & 7) + 1)) : 0) + 1;
                 if (data > b.Length)
@@ -520,7 +603,12 @@ public static class StructuralSanitizer
                 {
                     if (c.Size < 16)
                         throw Fail();
-                    sizes.Add((U24Le(b, c.Start + 6) + 1L, U24Le(b, c.Start + 9) + 1L));
+                    long fw = U24Le(b, c.Start + 6) + 1L, fh = U24Le(b, c.Start + 9) + 1L;
+
+                    // A frame (offsets in units of 2 pixels) must lie inside the canvas.
+                    if ((U24Le(b, c.Start) * 2L) + fw > sizes[0].W || (U24Le(b, c.Start + 3) * 2L) + fh > sizes[0].H)
+                        throw Fail();
+                    sizes.Add((fw, fh));
                     animationFrames++;
                 }
                 else if (c.Type == "VP8 ")
@@ -572,10 +660,35 @@ public static class StructuralSanitizer
     private static readonly HashSet<string> Mp4Top =
         ["ftyp", "moov", "mdat", "free", "skip", "wide", "moof", "mfra", "styp", "sidx", "ssix", "prft", "pdin", "emsg", "uuid", "meta", "udta"];
 
-    private static readonly HashSet<string> Mp4Neutralise = ["udta", "meta", "uuid", "XMP_", "©xyz"];
+    private static readonly HashSet<string> Mp4Neutralise = ["udta", "meta", "uuid", "XMP_", "©xyz", "wide", "emsg", "pdin", "sidx"];
     private static readonly HashSet<string> Mp4Containers = ["moov", "trak", "mdia", "minf", "dinf", "stbl", "edts", "mvex", "moof", "traf", "mfra"];
 
+    /// <summary>Containers nested deeper than this below the top level are refused (moov's children are level 1).</summary>
+    private const int MaxMp4Depth = 16;
+
+    /// <summary>Track handlers and sample entries that carry timed metadata: GoPro GPMF, Android camm, QuickTime mebx...</summary>
+    private static readonly HashSet<string> Mp4MetadataHandlers = ["meta", "camm"];
+
+    private static readonly HashSet<string> Mp4MetadataEntries = ["gpmd", "camm", "mebx", "mett", "metx", "urim"];
+
     private readonly record struct Box(string Type, int Start, int Header, int End);
+
+    private sealed class Track
+    {
+        public string Handler { get; set; } = "";
+
+        public (long W, long H)? Tkhd { get; set; }
+
+        public List<(string Type, long W, long H)> Entries { get; } = [];
+    }
+
+    private sealed class Mp4State
+    {
+        public List<Track> Tracks { get; } = [];
+
+        /// <summary>Every chunk offset from stco and co64.</summary>
+        public List<long> Offsets { get; } = [];
+    }
 
     private static Box? ReadBox(byte[] b, long pos, long limit)
     {
@@ -610,8 +723,22 @@ public static class StructuralSanitizer
         output.AsSpan(box.Start + box.Header, box.End - box.Start - box.Header).Clear();
     }
 
-    private static void WalkMp4Container(byte[] output, int start, int end, List<(long W, long H)> sizes)
+    /// <summary>Reads a full box's entry count and checks that that many entries of <paramref name="width"/> bytes fit.</summary>
+    private static (int First, long Count) FullBoxEntries(byte[] output, Box box, int width)
     {
+        var p = box.Start + box.Header;
+        if (p + 8 > box.End)
+            throw Fail();
+        long count = U32Be(output, p + 4);
+        if (count * width > box.End - p - 8)
+            throw Fail();
+        return (p + 8, count);
+    }
+
+    private static void WalkMp4Container(byte[] output, int start, int end, int level, Mp4State state, Track? track)
+    {
+        if (level > MaxMp4Depth)
+            throw Fail();
         var pos = start;
         while (pos < end)
         {
@@ -624,19 +751,63 @@ public static class StructuralSanitizer
             {
                 Neutralise(output, box, false);
             }
+            else if (box.Type == "trak")
+            {
+                var t = new Track();
+                state.Tracks.Add(t);
+                WalkMp4Container(output, box.Start + box.Header, box.End, level + 1, state, t);
+            }
             else if (Mp4Containers.Contains(box.Type))
             {
-                WalkMp4Container(output, box.Start + box.Header, box.End, sizes);
+                WalkMp4Container(output, box.Start + box.Header, box.End, level + 1, state, track);
             }
-            else if (box.Type == "tkhd")
+            else if (box.Type == "tkhd" && track is not null)
             {
                 var p = box.Start + box.Header;
-                var at = p < output.Length && output[p] == 1 ? p + 88 : p + 76;
+                if (p + 1 > box.End)
+                    throw Fail();
+                var at = output[p] == 1 ? p + 88 : p + 76;
                 if (at + 8 > box.End)
                     throw Fail();
-                long w = U32Be(output, at) >> 16, h = U32Be(output, at + 4) >> 16;
-                if (w > 0 && h > 0)
-                    sizes.Add((w, h));
+                track.Tkhd = (U32Be(output, at) >> 16, U32Be(output, at + 4) >> 16);
+            }
+            else if (box.Type == "hdlr" && track is not null)
+            {
+                var p = box.Start + box.Header;
+                if (p + 12 > box.End)
+                    throw Fail();
+                track.Handler = FourCc(output, p + 8);
+            }
+            else if (box.Type == "stsd" && track is not null)
+            {
+                var (first, count) = FullBoxEntries(output, box, 8);
+                var q = first;
+                for (long i = 0; i < count; i++)
+                {
+                    var entry = ReadBox(output, q, box.End) ?? throw Fail();
+
+                    // VisualSampleEntry: width and height at offset 24 of the payload (0 when too short to say).
+                    var visual = entry.End - entry.Start >= entry.Header + 28;
+                    track.Entries.Add((entry.Type,
+                        visual ? U16Be(output, entry.Start + entry.Header + 24) : 0,
+                        visual ? U16Be(output, entry.Start + entry.Header + 26) : 0));
+                    q = entry.End;
+                }
+            }
+            else if (box.Type == "stco")
+            {
+                var (first, count) = FullBoxEntries(output, box, 4);
+                for (long i = 0; i < count; i++)
+                    state.Offsets.Add(U32Be(output, first + (int)(i * 4)));
+            }
+            else if (box.Type == "co64")
+            {
+                var (first, count) = FullBoxEntries(output, box, 8);
+                for (long i = 0; i < count; i++)
+                {
+                    long high = U32Be(output, first + (int)(i * 8));
+                    state.Offsets.Add(high > 0x1FFFFF ? 9007199254740991L : (high * 0x100000000L) + U32Be(output, first + (int)(i * 8) + 4));
+                }
             }
 
             pos = box.End;
@@ -660,7 +831,7 @@ public static class StructuralSanitizer
         if (boxes.Count == 0 || boxes[0].Type != "ftyp" || !boxes.Any(x => x.Type == "moov"))
             throw Fail();
         var output = b.AsSpan(0, pos).ToArray();
-        var sizes = new List<(long W, long H)>();
+        var state = new Mp4State();
         foreach (var box in boxes)
         {
             if (Mp4Neutralise.Contains(box.Type))
@@ -668,10 +839,58 @@ public static class StructuralSanitizer
             else if (box.Type is "free" or "skip")
                 Neutralise(output, box, false);
             else if (Mp4Containers.Contains(box.Type))
-                WalkMp4Container(output, box.Start + box.Header, box.End, sizes);
+                WalkMp4Container(output, box.Start + box.Header, box.End, 1, state, null);
         }
 
-        return new Parsed(output, sizes, 1);
+        // An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof.
+        state.Offsets.Sort();
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            if (box.Type != "mdat" || (i > 0 && boxes[i - 1].Type == "moof"))
+                continue;
+            var dataStart = box.Start + box.Header;
+            int lo = 0, hi = state.Offsets.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) >>> 1;
+                if (state.Offsets[mid] < dataStart)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+
+            if (lo >= state.Offsets.Count || state.Offsets[lo] >= box.End)
+                Neutralise(output, box, true);
+        }
+
+        var sizes = new List<(long W, long H)>();
+        var videoTracks = 0;
+        var metadataTrack = false;
+        foreach (var t in state.Tracks)
+        {
+            if (Mp4MetadataHandlers.Contains(t.Handler) || t.Entries.Any(e => Mp4MetadataEntries.Contains(e.Type)))
+                metadataTrack = true;
+            if (t.Tkhd is { W: > 0, H: > 0 } tkhd)
+                sizes.Add(tkhd);
+            if (t.Handler != "vide")
+                continue;
+
+            // A video track must say how big it is, in tkhd and in its sample entry (what decoders use).
+            videoTracks++;
+            if (t.Tkhd is not { W: > 0, H: > 0 } || t.Entries.Count == 0)
+                throw Fail();
+            foreach (var e in t.Entries)
+            {
+                if (e.W == 0 || e.H == 0)
+                    throw Fail();
+                sizes.Add((e.W, e.H));
+            }
+        }
+
+        if (videoTracks == 0)
+            throw Fail();
+        return new Parsed(output, sizes, 1, metadataTrack);
     }
 
     // --- WebM ---------------------------------------------------------------------------------
@@ -684,7 +903,15 @@ public static class StructuralSanitizer
     private const long Attachments = 0x1941A469;
     private const long Void = 0xEC;
     private const long Crc32 = 0xBF;
-    private static readonly HashSet<long> SegmentChildren = [0x114D9B74, 0x1549A966, Tracks, Cluster, 0x1C53BB6B, Attachments, 0x1043A770, Tags, Void, Crc32];
+    private const long Info = 0x1549A966;
+    private const long Title = 0x7BA9;
+    private const long DateUtc = 0x4461;
+    private const long TrackEntry = 0xAE;
+    private const long TrackType = 0x83;
+    private const long Video = 0xE0;
+    private const long PixelWidth = 0xB0;
+    private const long PixelHeight = 0xBA;
+    private static readonly HashSet<long> SegmentChildren = [0x114D9B74, Info, Tracks, Cluster, 0x1C53BB6B, Attachments, 0x1043A770, Tags, Void, Crc32];
     private static readonly HashSet<long> ClusterChildren = [0xE7, 0xA7, 0xAB, 0xA3, 0xA0, 0xAF, 0x5854, Void, Crc32];
 
     /// <summary>An EBML element; <c>End</c> is null when its size is "unknown" (all ones).</summary>
@@ -724,6 +951,7 @@ public static class StructuralSanitizer
         return allOnes ? new Element(id, pos, data, null) : new Element(id, pos, data, data + value);
     }
 
+    /// <summary>Visits the children of a known-size element; any child that does not fit is malformed.</summary>
     private static void Children(byte[] b, Element parent, Action<Element> visit)
     {
         var end = parent.End!.Value;
@@ -738,35 +966,62 @@ public static class StructuralSanitizer
         }
     }
 
-    private static void WebmTrackSizes(byte[] b, Element tracks, List<(long W, long H)> sizes)
+    /// <summary>An EBML unsigned integer: at most 8 bytes, read without wrapping; above long.MaxValue it is clamped there.</summary>
+    private static long Uint(byte[] b, Element e)
     {
-        long Uint(Element e)
-        {
-            long v = 0;
-            for (var i = e.Data; i < e.End!.Value; i++)
-                v = (v * 256) + b[i];
-            return v;
-        }
+        if (e.End!.Value - e.Data > 8)
+            throw Fail();
+        ulong v = 0;
+        for (var i = e.Data; i < e.End.Value; i++)
+            v = (v << 8) | b[i];
+        return v > long.MaxValue ? long.MaxValue : (long)v;
+    }
 
+    /// <summary>
+    /// Reads every video track's PixelWidth and PixelHeight (a video track has TrackType 1 or a Video
+    /// element, and must have both, non-zero) and collects Void elements to zero. Returns how many
+    /// video tracks there are.
+    /// </summary>
+    private static int WebmTracks(byte[] b, Element tracks, List<(long W, long H)> sizes, List<Element> zero)
+    {
+        var videoTracks = 0;
         Children(b, tracks, entry =>
         {
-            if (entry.Id != 0xAE)
+            if (entry.Id == Void)
+                zero.Add(entry);
+            if (entry.Id != TrackEntry)
                 return;
-            Children(b, entry, video =>
+            long type = 0;
+            Element? video = null;
+            Children(b, entry, c =>
             {
-                if (video.Id != 0xE0)
-                    return;
-                long w = 0, h = 0;
-                Children(b, video, field =>
-                {
-                    if (field.Id == 0xB0)
-                        w = Uint(field);
-                    else if (field.Id == 0xBA)
-                        h = Uint(field);
-                });
-                sizes.Add((w, h));
+                if (c.Id == Void)
+                    zero.Add(c);
+                else if (c.Id == TrackType)
+                    type = Uint(b, c);
+                else if (c.Id == Video)
+                    video = c;
             });
+            if (type != 1 && video is null)
+                return;
+            videoTracks++;
+            if (video is not { } v)
+                throw Fail();
+            long w = 0, h = 0;
+            Children(b, v, field =>
+            {
+                if (field.Id == Void)
+                    zero.Add(field);
+                else if (field.Id == PixelWidth)
+                    w = Uint(b, field);
+                else if (field.Id == PixelHeight)
+                    h = Uint(b, field);
+            });
+            if (w == 0 || h == 0)
+                throw Fail();
+            sizes.Add((w, h));
         });
+        return videoTracks;
     }
 
     private static byte[] VoidElement(int length)
@@ -799,6 +1054,10 @@ public static class StructuralSanitizer
         var limit = known ? seg.End!.Value : b.Length;
         var sizes = new List<(long W, long H)>();
         var voided = new List<Element>();
+
+        // Elements whose content is zeroed, length kept: Void, Info Title and DateUTC.
+        var zero = new List<Element>();
+        var videoTracks = 0;
         var pos = seg.Data;
         var cut = limit;
         var stopped = false;
@@ -836,6 +1095,8 @@ public static class StructuralSanitizer
                         break;
                     if (c.End is not { } childEnd || childEnd > limit)
                         throw Fail();
+                    if (c.Id == Void)
+                        zero.Add(c);
                     q = childEnd;
                 }
 
@@ -847,17 +1108,46 @@ public static class StructuralSanitizer
             if (e.End.Value > limit)
                 throw Fail();
             if (e.Id is Tags or Attachments)
+            {
                 voided.Add(e);
-            if (e.Id == Tracks)
-                WebmTrackSizes(b, e, sizes);
+            }
+            else if (e.Id == Void)
+            {
+                zero.Add(e);
+            }
+            else if (e.Id == Tracks)
+            {
+                videoTracks += WebmTracks(b, e, sizes, zero);
+            }
+            else if (e.Id == Info)
+            {
+                Children(b, e, c =>
+                {
+                    if (c.Id is Title or DateUtc or Void)
+                        zero.Add(c);
+                });
+            }
+            else if (e.Id == Cluster)
+            {
+                Children(b, e, c =>
+                {
+                    if (c.Id == Void)
+                        zero.Add(c);
+                });
+            }
+
             pos = e.End.Value;
         }
 
         if (pos >= limit)
             cut = limit;
+        if (videoTracks == 0)
+            throw Fail();
         var output = b.AsSpan(0, (int)cut).ToArray();
+        foreach (var e in zero)
+            output.AsSpan((int)e.Data, (int)(e.End!.Value - e.Data)).Clear();
         foreach (var e in voided)
             VoidElement((int)(e.End!.Value - e.Start)).CopyTo(output, (int)e.Start);
-        return new Parsed(output, [.. sizes.Where(s => s.W > 0 && s.H > 0)], 1);
+        return new Parsed(output, sizes, 1);
     }
 }

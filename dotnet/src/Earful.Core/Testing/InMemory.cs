@@ -172,18 +172,24 @@ public static class SampleFiles
         FileKind.Jpeg => 45,
         FileKind.Gif => 26,
         FileKind.Webp => 30,
-        FileKind.Webm => 33,
-        FileKind.Mp4 => 36,
+        FileKind.Webm => 51,
+        FileKind.Mp4 => 316,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
     /// <summary>
-    /// A structurally valid file of <paramref name="kind"/>, exactly <paramref name="size"/> bytes long,
-    /// with nothing the sanitizer would change: a 1x1 picture (or an empty video). Not decodable.
+    /// A structurally valid file of <paramref name="kind"/>, exactly <paramref name="size"/> bytes long
+    /// (by default 64, or the kind's minimum when larger), with nothing the sanitizer would change: a
+    /// 1x1 picture or video. Not decodable.
     /// </summary>
-    public static byte[] Create(FileKind kind, int size = 64)
+    public static byte[] Create(FileKind kind, int? size = null)
     {
         var min = MinimumSize(kind);
+        return Build(kind, size ?? Math.Max(64, min), min);
+    }
+
+    private static byte[] Build(FileKind kind, int size, int min)
+    {
         if (size < min || (kind == FileKind.Gif && size == min + 1))
             throw new ArgumentOutOfRangeException(nameof(size), size, $"a {kind} sample needs at least {min} bytes");
         if (kind == FileKind.Webp && size % 2 == 1)
@@ -209,6 +215,7 @@ public static class SampleFiles
                 Ascii("IDAT", 37);
                 Fill(41, size - 16);
                 Ascii("IEND", size - 8);
+                Set(size - 4, 0xAE, 0x42, 0x60, 0x82);
                 break;
             case FileKind.Jpeg:
                 Set(0, 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00);
@@ -245,25 +252,57 @@ public static class SampleFiles
                 Fill(30, size);
                 break;
             case FileKind.Webm:
+                // EBML header, Segment, Tracks with one 1x1 video track, then a zeroed Void as padding.
                 Set(0, 0x1A, 0x45, 0xDF, 0xA3, 0x87, 0x42, 0x82, 0x84);
                 Ascii("webm", 8);
                 Set(12, 0x18, 0x53, 0x80, 0x67, 0x01);
                 Be32(20, size - 24);
-                b[24] = 0xEC;
-                b[25] = 0x01;
-                Be32(29, size - 33);
+                Set(24, 0x16, 0x54, 0xAE, 0x6B, 0x8D, 0xAE, 0x8B, 0x83, 0x81, 0x01, 0xE0, 0x86, 0xB0, 0x81, 0x01, 0xBA, 0x81, 0x01);
+                b[42] = 0xEC;
+                b[43] = 0x01;
+                Be32(47, size - 51);
                 break;
             case FileKind.Mp4:
-                Be32(0, 20);
-                Ascii("ftypisom", 4);
-                Be32(12, 0x200);
-                Ascii("isom", 16);
-                Be32(20, 8);
-                Ascii("moov", 24);
-                Be32(28, size - 28);
-                Ascii("mdat", 32);
-                Fill(36, size);
-                break;
+                {
+                    // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1, stco -> mdat), mdat.
+                    void Box(int at, int length, string type)
+                    {
+                        Be32(at, length);
+                        Ascii(type, at + 4);
+                    }
+
+                    void Be16(int at, int value) => System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(at), (ushort)value);
+                    Box(0, 20, "ftyp");
+                    Ascii("isom", 8);
+                    Be32(12, 0x200);
+                    Ascii("isom", 16);
+                    Box(20, 287, "moov");
+                    Box(28, 279, "trak");
+                    Box(36, 92, "tkhd");
+                    b[47] = 3; // flags: enabled, in movie
+                    foreach (var (at, v) in new[] { (84, 0x10000), (100, 0x10000), (116, 0x40000000), (120, 0x10000), (124, 0x10000) })
+                        Be32(at, v);
+                    Box(128, 179, "mdia");
+                    Box(136, 33, "hdlr");
+                    Ascii("vide", 152);
+                    Box(169, 138, "minf");
+                    Box(177, 130, "stbl");
+                    Box(185, 102, "stsd");
+                    Be32(197, 1);
+                    Box(201, 86, "avc1");
+
+                    // data reference index, width, height, frame count, depth, pre_defined
+                    foreach (var (at, v) in new[] { (215, 1), (233, 1), (235, 1), (249, 1), (283, 0x18), (285, 0xFFFF) })
+                        Be16(at, v);
+                    Be32(237, 0x480000);
+                    Be32(241, 0x480000);
+                    Box(287, 20, "stco");
+                    Be32(299, 1);
+                    Be32(303, 315);
+                    Box(307, size - 307, "mdat");
+                    Fill(315, size);
+                    break;
+                }
         }
 
         return b;

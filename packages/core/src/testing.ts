@@ -126,15 +126,15 @@ export class FixedScanner implements FileScanner {
 export const silentLogger = { info() {}, warn() {} };
 
 /** Sizes below which {@link sampleFile} cannot build a structurally valid file of that kind. */
-export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 33, mp4: 36 } as const;
+export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 51, mp4: 316 } as const;
 
 /**
- * A structurally valid file of `kind`, exactly `size` bytes long, with nothing the sanitizer would
- * change: a 1x1 picture (or an empty video) whose padding sits inside its pixel data. Not
- * decodable; for tests of everything except decoding. contract/suite/files.mjs and the .NET
- * `SampleFiles` build the same bytes.
+ * A structurally valid file of `kind`, exactly `size` bytes long (by default 64, or the kind's
+ * minimum when larger), with nothing the sanitizer would change: a 1x1 picture or video whose
+ * padding sits inside its pixel data. Not decodable; for tests of everything except decoding.
+ * contract/suite/files.mjs and the .NET `SampleFiles` build the same bytes.
  */
-export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size = 64): Uint8Array {
+export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Math.max(64, SAMPLE_MIN_SIZE[kind])): Uint8Array {
   const min = SAMPLE_MIN_SIZE[kind];
   if (size < min || (kind === "gif" && size === min + 1)) throw new RangeError(`a ${kind} sample needs at least ${min} bytes`);
   if (kind === "webp" && size % 2 === 1) throw new RangeError("a WebP (RIFF) file always has an even length");
@@ -155,6 +155,7 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size = 64): Uint8
       ascii("IDAT", 37);
       fill(41, size - 16);
       ascii("IEND", size - 8);
+      out.set([0xae, 0x42, 0x60, 0x82], size - 4);
       break;
     }
     case "jpeg": {
@@ -191,25 +192,64 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size = 64): Uint8
       break;
     }
     case "webm": {
+      // EBML header, Segment, Tracks with one 1x1 video track, then a zeroed Void as padding.
       out.set([0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84]);
       ascii("webm", 8);
       out.set([0x18, 0x53, 0x80, 0x67, 0x01], 12);
       view.setUint32(20, size - 24);
-      out[24] = 0xec;
-      out[25] = 0x01;
-      view.setUint32(29, size - 33);
+      out.set([0x16, 0x54, 0xae, 0x6b, 0x8d, 0xae, 0x8b, 0x83, 0x81, 0x01, 0xe0, 0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01], 24);
+      out[42] = 0xec;
+      out[43] = 0x01;
+      view.setUint32(47, size - 51);
       break;
     }
     case "mp4": {
-      view.setUint32(0, 20);
-      ascii("ftypisom", 4);
+      // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1, stco -> mdat), mdat.
+      const box = (at: number, length: number, type: string) => {
+        view.setUint32(at, length);
+        ascii(type, at + 4);
+      };
+      box(0, 20, "ftyp");
+      ascii("isom", 8);
       view.setUint32(12, 0x200);
       ascii("isom", 16);
-      view.setUint32(20, 8);
-      ascii("moov", 24);
-      view.setUint32(28, size - 28);
-      ascii("mdat", 32);
-      fill(36, size);
+      box(20, 287, "moov");
+      box(28, 279, "trak");
+      box(36, 92, "tkhd");
+      out[47] = 3; // flags: enabled, in movie
+      for (const [at, v] of [
+        [84, 0x10000],
+        [100, 0x10000],
+        [116, 0x40000000],
+        [120, 0x10000],
+        [124, 0x10000],
+      ] as const)
+        view.setUint32(at, v);
+      box(128, 179, "mdia");
+      box(136, 33, "hdlr");
+      ascii("vide", 152);
+      box(169, 138, "minf");
+      box(177, 130, "stbl");
+      box(185, 102, "stsd");
+      view.setUint32(197, 1);
+      box(201, 86, "avc1");
+      // data reference index, width, height, frame count, depth, pre_defined
+      for (const [at, v] of [
+        [215, 1],
+        [233, 1],
+        [235, 1],
+        [249, 1],
+        [283, 0x18],
+        [285, 0xffff],
+      ] as const)
+        view.setUint16(at, v);
+      view.setUint32(237, 0x480000);
+      view.setUint32(241, 0x480000);
+      box(287, 20, "stco");
+      view.setUint32(299, 1);
+      view.setUint32(303, 315);
+      box(307, size - 307, "mdat");
+      fill(315, size);
       break;
     }
   }

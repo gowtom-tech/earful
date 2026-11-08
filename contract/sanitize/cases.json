@@ -4,6 +4,7 @@
     "kind": "png",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A clean picture comes out byte for byte."
   },
   {
@@ -11,6 +12,7 @@
     "kind": "png",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A ZIP after IEND (polyglot) is cut off."
   },
   {
@@ -18,6 +20,7 @@
     "kind": "png",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "tEXt, zTXt, iTXt (XMP), eXIf (GPS), tIME and a private chunk are dropped; sRGB, gAMA and pHYs stay."
   },
   {
@@ -25,6 +28,7 @@
     "kind": "png",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "No IEND: an incomplete file is refused."
   },
   {
@@ -32,6 +36,7 @@
     "kind": "png",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A chunk claiming more bytes than the file has."
   },
   {
@@ -39,6 +44,7 @@
     "kind": "png",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "An unknown critical chunk (upper-case first letter)."
   },
   {
@@ -46,6 +52,7 @@
     "kind": "png",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "100000 x 100000 declared in 60 bytes."
   },
   {
@@ -53,6 +60,7 @@
     "kind": "png",
     "expect": "ok",
     "skipDimensionLimits": true,
+    "allowMetadataTracks": false,
     "note": "The same file with dangerouslySkipDimensionLimits."
   },
   {
@@ -60,6 +68,7 @@
     "kind": "png",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "9000 x 9000 fits each side but is 81 MP."
   },
   {
@@ -67,6 +76,7 @@
     "kind": "png",
     "expect": "file.tooManyFrames",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "An animated PNG with 1001 frames."
   },
   {
@@ -74,6 +84,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "JFIF, tables, frame, scan with restarts and stuffing: unchanged."
   },
   {
@@ -81,6 +92,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A phone photo: the EXIF with GPS goes; only the orientation (6) is written back."
   },
   {
@@ -88,6 +100,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Orientation 1 needs no EXIF at all."
   },
   {
@@ -95,6 +108,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A motion photo: the XMP and the MP4 after EOI are cut, the picture stays; orientation after APP0."
   },
   {
@@ -102,6 +116,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "ICC (APP2) and Adobe (APP14) stay; MPF (APP2), Photoshop (APP13), APP15 and COM go; fill bytes before EOI go."
   },
   {
@@ -109,6 +124,7 @@
     "kind": "jpeg",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Progressive: several scans with tables between them."
   },
   {
@@ -116,6 +132,7 @@
     "kind": "jpeg",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "No EOI."
   },
   {
@@ -123,6 +140,7 @@
     "kind": "jpeg",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A scan before any frame header."
   },
   {
@@ -130,6 +148,7 @@
     "kind": "jpeg",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A segment longer than the file."
   },
   {
@@ -137,6 +156,7 @@
     "kind": "jpeg",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "65000 x 65000 in the frame header."
   },
   {
@@ -144,6 +164,7 @@
     "kind": "gif",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Comment, plain-text and XMP extensions go; looping, graphic control and both frames stay; data after the trailer goes."
   },
   {
@@ -151,6 +172,7 @@
     "kind": "gif",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "No trailer."
   },
   {
@@ -158,6 +180,7 @@
     "kind": "gif",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A block that is neither image, extension nor trailer."
   },
   {
@@ -165,6 +188,7 @@
     "kind": "gif",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A 65535 x 65535 canvas."
   },
   {
@@ -172,6 +196,7 @@
     "kind": "gif",
     "expect": "file.tooManyFrames",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "1001 frames."
   },
   {
@@ -179,6 +204,7 @@
     "kind": "webp",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A simple lossy WebP: unchanged."
   },
   {
@@ -186,6 +212,7 @@
     "kind": "webp",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A simple lossless WebP: unchanged."
   },
   {
@@ -193,6 +220,7 @@
     "kind": "webp",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "EXIF, XMP and an unknown chunk go; the VP8X flags and the RIFF size are fixed; ICC stays."
   },
   {
@@ -200,6 +228,7 @@
     "kind": "webp",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "An animation keeps ANIM and its frames, loses its EXIF."
   },
   {
@@ -207,6 +236,7 @@
     "kind": "webp",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Bytes after the RIFF size are cut."
   },
   {
@@ -214,6 +244,7 @@
     "kind": "webp",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A RIFF size beyond the end of the file."
   },
   {
@@ -221,6 +252,7 @@
     "kind": "webp",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "VP8X with no picture data."
   },
   {
@@ -228,6 +260,7 @@
     "kind": "webp",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A 16384 x 16384 canvas over a tiny picture."
   },
   {
@@ -235,6 +268,7 @@
     "kind": "mp4",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "ftyp, moov, mdat with no metadata: unchanged."
   },
   {
@@ -242,13 +276,15 @@
     "kind": "mp4",
     "expect": "ok",
     "skipDimensionLimits": false,
-    "note": "An iPhone-style QuickTime brand: unchanged."
+    "allowMetadataTracks": false,
+    "note": "An iPhone-style QuickTime brand; the empty wide box becomes free."
   },
   {
     "name": "mp4-location",
     "kind": "mp4",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "udta (©xyz, XMP_) and Apple's meta location become zeroed free boxes of the same size; free box content is zeroed; the ZIP after the last box goes."
   },
   {
@@ -256,6 +292,7 @@
     "kind": "mp4",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A top-level XMP uuid box and a top-level udta are neutralised."
   },
   {
@@ -263,6 +300,7 @@
     "kind": "mp4",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "An mdat with a 64-bit size."
   },
   {
@@ -270,6 +308,7 @@
     "kind": "mp4",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "The mdat runs past the end of the file."
   },
   {
@@ -277,6 +316,7 @@
     "kind": "mp4",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "No movie header at all."
   },
   {
@@ -284,6 +324,7 @@
     "kind": "mp4",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A box inside moov that runs past moov."
   },
   {
@@ -291,6 +332,7 @@
     "kind": "mp4",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A 30000 x 30000 track."
   },
   {
@@ -298,6 +340,7 @@
     "kind": "webm",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A known-size Segment with Info, Tracks and a Cluster: unchanged."
   },
   {
@@ -305,6 +348,7 @@
     "kind": "webm",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Tags (location) become a Void of the same length; bytes after the Segment go."
   },
   {
@@ -312,6 +356,7 @@
     "kind": "webm",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "Attachments (files inside the video) become a Void."
   },
   {
@@ -319,6 +364,7 @@
     "kind": "webm",
     "expect": "ok",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "What browsers record: unknown-size Segment and Clusters; the ZIP after the last cluster goes."
   },
   {
@@ -326,6 +372,7 @@
     "kind": "webm",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A Segment size beyond the end of the file."
   },
   {
@@ -333,6 +380,7 @@
     "kind": "webm",
     "expect": "file.malformed",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A SimpleBlock in an unknown-size Cluster that runs past the end."
   },
   {
@@ -340,6 +388,263 @@
     "kind": "webm",
     "expect": "file.dimensionsTooLarge",
     "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
     "note": "A 20000 x 20000 video track."
+  },
+  {
+    "name": "png-zip-in-phys",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A pHYs chunk of the wrong length (it holds a ZIP) is dropped."
+  },
+  {
+    "name": "png-chunk-lengths",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Kept chunks need their exact length for the colour type: gAMA 5, sRGB 2, tRNS 7 (RGB) go; cHRM 32, bKGD 6 stay."
+  },
+  {
+    "name": "png-iend-data",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Data inside IEND is dropped: IEND is always written empty."
+  },
+  {
+    "name": "png-fctl-outside",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An APNG frame that does not fit the canvas."
+  },
+  {
+    "name": "jpeg-jfif-thumbnail",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A JFIF thumbnail (an uncropped copy of the picture) is dropped; APP0 is rewritten without it."
+  },
+  {
+    "name": "jpeg-jfxx",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A JFXX extension (another thumbnail) and a non-JFIF APP0 are dropped."
+  },
+  {
+    "name": "jpeg-adobe-length",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An Adobe APP14 that is not exactly 12 bytes long is dropped."
+  },
+  {
+    "name": "jpeg-100-scans",
+    "kind": "jpeg",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "100 scans is the most accepted."
+  },
+  {
+    "name": "jpeg-101-scans",
+    "kind": "jpeg",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "101 scans: refused (progressive scans cost decoders CPU each)."
+  },
+  {
+    "name": "gif-frame-outside",
+    "kind": "gif",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A frame at (1, 0) that is as wide as the canvas: it does not fit."
+  },
+  {
+    "name": "webp-anmf-outside",
+    "kind": "webp",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An animation frame placed past the canvas edge."
+  },
+  {
+    "name": "webm-void-payload",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Void elements keep their length but lose their content, in the Segment and in Clusters."
+  },
+  {
+    "name": "webm-info-title-date",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Info Title and DateUTC are zeroed (length kept); the muxer names stay."
+  },
+  {
+    "name": "webm-pixelwidth-8-bytes",
+    "kind": "webm",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An 8-byte PixelWidth of all ones is a huge width, never a negative one."
+  },
+  {
+    "name": "webm-pixelwidth-9-bytes",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An unsigned integer longer than 8 bytes."
+  },
+  {
+    "name": "webm-no-pixelwidth",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track without a width."
+  },
+  {
+    "name": "webm-zero-size",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track of 0 x 16."
+  },
+  {
+    "name": "webm-audio-only",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "No video track at all."
+  },
+  {
+    "name": "mp4-gpmd",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A GoPro GPMF (gpmd) track."
+  },
+  {
+    "name": "mp4-gpmd-allowed",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": true,
+    "note": "The same file with dangerouslyAllowMetadataTracks."
+  },
+  {
+    "name": "mp4-camm",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An Android camera-motion (camm) track."
+  },
+  {
+    "name": "mp4-mebx",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A QuickTime metadata (mebx) sample entry."
+  },
+  {
+    "name": "mp4-meta-handler",
+    "kind": "mp4",
+    "expect": "file.metadataTrack",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Any track whose handler is meta."
+  },
+  {
+    "name": "mp4-tkhd-zero",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track declaring 0 x 0 in tkhd."
+  },
+  {
+    "name": "mp4-stsd-zero",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video sample entry declaring 0 x 0."
+  },
+  {
+    "name": "mp4-stsd-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A small tkhd over a 30000 x 30000 sample entry: decoders use the entry."
+  },
+  {
+    "name": "mp4-audio-only",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "No video track."
+  },
+  {
+    "name": "mp4-side-boxes",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "wide, emsg, pdin and sidx become zeroed free boxes of the same size."
+  },
+  {
+    "name": "mp4-unreferenced-mdat",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A second mdat that no chunk offset points into is zeroed and renamed free."
+  },
+  {
+    "name": "mp4-fragmented",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An mdat right after a moof belongs to that fragment and is kept."
+  },
+  {
+    "name": "mp4-nesting-16",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Boxes nested 16 levels below the top: accepted."
+  },
+  {
+    "name": "mp4-nesting-17",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "17 levels: refused, the same in every implementation, before any stack runs out."
   }
 ]

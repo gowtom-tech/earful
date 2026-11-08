@@ -35,6 +35,8 @@ export interface FilePolicy {
   dangerouslyKeepOriginalFiles?: boolean;
   /** Do not enforce maxDimension, maxPixels and maxFrames. Dangerous. */
   dangerouslySkipDimensionLimits?: boolean;
+  /** Accept MP4s whose timed-metadata tracks carry GPS or sensor data. Dangerous. */
+  dangerouslyAllowMetadataTracks?: boolean;
 }
 
 export interface ValidationOptions {
@@ -92,7 +94,10 @@ export function validateFiles(
       return;
     }
     // Cut what follows the file's end, strip metadata, check the declared size: before anything decodes it.
-    const structure = sanitizeStructure(kind, bytes, limits, { skipDimensionLimits: policy.dangerouslySkipDimensionLimits });
+    const structure = sanitizeStructure(kind, bytes, limits, {
+      skipDimensionLimits: policy.dangerouslySkipDimensionLimits,
+      allowMetadataTracks: policy.dangerouslyAllowMetadataTracks,
+    });
     if (!structure.ok) {
       errors[key] = [say(structure.error)];
       return;

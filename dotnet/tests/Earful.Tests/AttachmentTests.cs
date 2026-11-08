@@ -153,6 +153,7 @@ public class AttachmentTests
         { "keep", AttachmentWarnings.KeepOriginalFiles },
         { "skip", AttachmentWarnings.SkipDimensionLimits },
         { "failopen", AttachmentWarnings.FailOpenOnScanError },
+        { "metadata", AttachmentWarnings.AllowMetadataTracks },
     };
 
     [Theory]
@@ -164,6 +165,7 @@ public class AttachmentTests
             o.DangerouslyKeepOriginalFiles = setting == "keep";
             o.DangerouslySkipDimensionLimits = setting == "skip";
             o.DangerouslyFailOpenOnScanError = setting == "failopen";
+            o.DangerouslyAllowMetadataTracks = setting == "metadata";
         }, scanner: setting == "failopen" ? new FixedScanner(ScanVerdict.Clean) : null);
         var error = Assert.Single(_logger.Lines, l => l.Level == LogLevel.Error);
         Assert.Equal(warning, error.Message);
@@ -186,7 +188,7 @@ public class AttachmentTests
             dir = dir.Parent;
         Assert.NotNull(dir);
         var ts = File.ReadAllText(Path.Combine(dir.FullName, "packages", "core", "src", "attachments.ts"));
-        foreach (var warning in new[] { AttachmentWarnings.KeepOriginalFiles, AttachmentWarnings.SkipDimensionLimits, AttachmentWarnings.FailOpenOnScanError })
+        foreach (var warning in new[] { AttachmentWarnings.KeepOriginalFiles, AttachmentWarnings.SkipDimensionLimits, AttachmentWarnings.FailOpenOnScanError, AttachmentWarnings.AllowMetadataTracks })
             Assert.Contains(warning, ts.Replace("\n", " ", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 

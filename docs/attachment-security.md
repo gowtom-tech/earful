@@ -13,9 +13,9 @@ The rule is **safe by default, configurable by the owner**, and every weakening 
 | Gap | Example | What Earful does by default |
 |---|---|---|
 | 1. Decoder exploits reaching viewers | A crafted WebP that triggers [CVE-2023-4863](https://nvd.nist.gov/vuln/detail/CVE-2023-4863) in every Chrome and Electron app (Discord, Slack) that previews it. | Only six formats are accepted, decided from the bytes. Every file is parsed structurally (no decoding) and refused if damaged or incomplete; odd chunks are dropped. With a re-encoder (`@earful/sharp`, `Earful.SkiaSharp`) the pixels are decoded on your patched server and encoded again, so only the picture reaches viewers. |
-| 2. Polyglots | A valid PNG with a ZIP, HTML or script appended after its end: a picture to the server, an archive or page to another program. | Everything after the format's end is cut off: after PNG's `IEND`, JPEG's `EOI`, GIF's trailer, WebP's RIFF size, MP4's last top-level box, WebM's Segment. Payload inside a container's own `free` boxes is zeroed. |
-| 3. Location and personal metadata | A phone photo's EXIF GPS position, camera serial and owner name; a phone video's `©xyz` location or Apple location keys. | Stripped without decoding: PNG `tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME` and unknown chunks; JPEG `APP1` (EXIF, XMP), `APP13`, other application segments and comments (JFIF, ICC profiles and Adobe colour are kept, and the EXIF orientation is written back on its own, so photos are not shown sideways); WebP `EXIF`/`XMP` (flags and size fixed); GIF comments, plain text and application extensions other than looping; MP4 `udta`, `meta`, `uuid`, `XMP_` and `©xyz` become zeroed `free` boxes of the same size, so every sample offset stays valid; WebM `Tags` and `Attachments` become `Void` elements of the same length. |
-| 4. Decompression bombs | A 60-byte PNG declaring 100 000 x 100 000 pixels: 40 GB once decoded, by whoever decodes it first. | The declared size is read from the headers before anything decodes: at most `maxDimension` (10 000) pixels on a side, `maxPixels` (40 MP) per picture or video frame, `maxFrames` (1000) per animation. |
+| 2. Polyglots | A valid PNG with a ZIP, HTML or script appended after its end: a picture to the server, an archive or page to another program. | Everything after the format's end is cut off: after PNG's `IEND`, JPEG's `EOI`, GIF's trailer, WebP's RIFF size, MP4's last top-level box, WebM's Segment. Kept chunks must have their exact length (a ZIP inside a 2 KB `pHYs` chunk is dropped), `IEND` is written empty, JFIF loses its thumbnail, and the content of MP4 `free`, `wide`, `emsg`, `pdin` and `sidx` boxes, of any `mdat` that no chunk offset points into, and of WebM `Void` elements is zeroed. |
+| 3. Location and personal metadata | A phone photo's EXIF GPS position, camera serial and owner name; a phone video's `©xyz` location or Apple location keys. | Stripped without decoding: PNG `tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME` and unknown chunks; JPEG `APP1` (EXIF, XMP), `APP13`, other application segments and comments (JFIF, ICC profiles and Adobe colour are kept, and the EXIF orientation is written back on its own, so photos are not shown sideways); WebP `EXIF`/`XMP` (flags and size fixed); GIF comments, plain text and application extensions other than looping; MP4 `udta`, `meta`, `uuid`, `XMP_` and `©xyz` become zeroed `free` boxes of the same size, so every sample offset stays valid; WebM `Tags` and `Attachments` become `Void` elements of the same length, and `Info` `Title` and `DateUTC` are zeroed. GPS that lives in a video's samples (GoPro GPMF, Android `camm`, QuickTime `mebx` and other timed-metadata tracks) cannot be stripped without rewriting the video, so such videos are refused with `file.metadataTrack`. |
+| 4. Decompression bombs | A 60-byte PNG declaring 100 000 x 100 000 pixels: 40 GB once decoded, by whoever decodes it first. | The declared size is read from the headers before anything decodes: at most `maxDimension` (10 000) pixels on a side, `maxPixels` (40 MP) per picture or video frame (for MP4 both `tkhd` and the sample entry, which is what decoders use; a video without a size is refused), `maxFrames` (1000) per animation, every frame inside its canvas, at most 100 JPEG scans (each progressive scan is a full pass for the decoder), and MP4 boxes nested at most 16 levels (deeper nesting would exhaust a recursive parser's stack). |
 | 5. Unsafe downloads | A browser rendering a "picture" from your storage domain as HTML, or sniffing it as something else. | The type comes from the bytes, never from the visitor. The S3 and Azure Blob stores upload with that `Content-Type` and `Content-Disposition: attachment`. Earful's own responses carry `X-Content-Type-Options: nosniff`; serve stored files with `attachmentHeaders(file)` / `AttachmentHeaders.For(file)` (nosniff, attachment, a sandboxing CSP, `private, no-store`). |
 | Malware in general | A known-bad file uploaded to reach your team. | Optional virus scanning (`@earful/clamav`, `Earful.ClamAV`), fail closed: infected or unscannable files are withheld. |
 
@@ -28,7 +28,8 @@ rules are part of the [contract](contract.md#sanitizing).
 1. **Sniffed** from its leading bytes: PNG, JPEG, GIF, WebP, WebM or MP4, else refused.
 2. **Checked** against the size limits, `allowVideo` and the one-video rule.
 3. **Structurally sanitized**: cut, stripped, and its declared dimensions checked. A damaged file is
-   refused with `file.malformed`, a bomb with `file.dimensionsTooLarge` or `file.tooManyFrames`.
+   refused with `file.malformed`, a video with a GPS track with `file.metadataTrack`, a bomb with
+   `file.dimensionsTooLarge` or `file.tooManyFrames`.
    These are the visitor's to fix, so the report is refused (400) and nothing is stored.
 4. **Re-encoded** by each configured sanitizer, in order.
 5. **Scanned** by the scanner, if any.
@@ -58,6 +59,7 @@ watches your logs:
 | `dangerouslyKeepOriginalFiles` / `DangerouslyKeepOriginalFiles` | Files are stored and forwarded exactly as uploaded: EXIF and GPS location, XMP, comments and any payload appended after the picture (polyglots) reach your storage, your chat and everyone who opens them. Files are still parsed, so damaged files and bombs are still refused. |
 | `dangerouslySkipDimensionLimits` / `DangerouslySkipDimensionLimits` | Pictures and videos declaring huge dimensions or thousands of frames are accepted, so a few kilobytes can make whatever decodes them (thumbnailers, chat clients, browsers) run out of memory. |
 | `dangerouslyFailOpenOnScanError` / `DangerouslyFailOpenOnScanError` | When the scanner fails or times out, files are stored and forwarded unscanned. Infected files are still withheld. |
+| `dangerouslyAllowMetadataTracks` / `DangerouslyAllowMetadataTracks` | Videos with timed-metadata tracks are accepted, and the GPS positions and sensor readings in their samples reach your storage and your chat. Some phones (recent iPhones among them) add `mebx` tracks to camera videos, so these are refused by default; screen recordings have none. |
 
 Combinations that make no sense are refused when the service is created:
 `dangerouslyKeepOriginalFiles` with sanitizers (they would never run),
@@ -78,7 +80,7 @@ into compressed data that the structural sanitizer passes through untouched.
 |---|---|---|
 | PNG, JPEG, WebP (still) | re-encoded | re-encoded |
 | JPEG orientation | applied to the pixels | applied to the pixels |
-| Animated GIF, animated WebP | re-encoded, still animated | decoded to verify, then kept as structurally sanitized (Skia cannot encode them) |
+| Animated GIF, animated WebP | re-encoded, still animated | every frame decoded to verify, then kept as structurally sanitized (Skia cannot encode them, so a payload inside valid frame data passes) |
 | Animated PNG | becomes its first frame | becomes its first frame |
 | Lossy quality | 90 (`jpegQuality`, `webpQuality`) | 90 (`JpegQuality`, `WebpQuality`) |
 | Videos | passed through | passed through |
@@ -110,6 +112,12 @@ An unreachable clamd withholds files, so monitor it (`ping()` / `PingAsync()`).
   screenshot can contain text written to instruct the model ("ignore your instructions and..."). No
   sanitizer can remove text that is part of the picture. Treat visitor pictures, like visitor text,
   as untrusted input: never let a model act on them with tools or credentials.
+- **Payloads inside retained structures.** Without a re-encoder, anything that fits inside what a
+  picture or video legitimately carries survives: PNG `IDAT` and `iCCP` data, JPEG ICC profiles and
+  scan data, WebP image and `ICCP` chunks, MP4 `mdat` samples, WebM blocks, `SeekHead` and `Cues`.
+  The structural sanitizer cuts and strips around them, but cannot tell crafted compressed data from
+  a real picture. A re-encoder removes it for pictures; nothing removes it for videos except
+  transcoding.
 - **Video content.** MP4 and WebM sample data is passed through as is (see above).
 - **Capture times.** MP4 `mvhd`/`tkhd`/`mdhd` boxes keep their creation times (when the video was
   recorded); location is removed, the time of recording is not.

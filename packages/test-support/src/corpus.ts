@@ -8,7 +8,7 @@
 import { deflateSync } from "node:zlib";
 
 export type Kind = "png" | "jpeg" | "gif" | "webp" | "webm" | "mp4";
-export type Expect = "ok" | "file.malformed" | "file.dimensionsTooLarge" | "file.tooManyFrames";
+export type Expect = "ok" | "file.malformed" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.metadataTrack";
 
 export interface CorpusCase {
   name: string;
@@ -16,6 +16,8 @@ export interface CorpusCase {
   expect: Expect;
   /** Run with dimension limits off (dangerouslySkipDimensionLimits). */
   skipDimensionLimits?: boolean;
+  /** Run with metadata tracks allowed (dangerouslyAllowMetadataTracks). */
+  allowMetadataTracks?: boolean;
   /** What the case shows. */
   note: string;
   input: Uint8Array;
@@ -176,17 +178,55 @@ const ftyp = (brand = "isom") => box("ftyp", enc(brand), be32(0x200), enc("isomi
 const mvhd = () => fullBox("mvhd", 0, filler(96, 9));
 const tkhd = (w: number, h: number) =>
   fullBox("tkhd", 0, filler(20, 1), filler(8, 2).fill(0), [0, 0, 0, 0, 0, 0, 0, 0], filler(36, 3), be32(w * 65536), be32(h * 65536));
-const trak = (w: number, h: number) =>
+/** A VisualSampleEntry (ISO 14496-12 12.1.3): width and height at offset 24 of its payload. */
+const visualEntry = (type: string, w: number, h: number) =>
+  box(
+    type,
+    new Uint8Array(6),
+    be16(1),
+    new Uint8Array(16),
+    be16(w),
+    be16(h),
+    be32(0x480000),
+    be32(0x480000),
+    be32(0),
+    be16(1),
+    new Uint8Array(32),
+    be16(0x18),
+    be16(0xffff),
+  );
+/** A track; the stco entry is pointed at the file's mdat by `mp4()`. */
+const trak = (w: number, h: number, handler = "vide", entry = visualEntry("avc1", w, h), header = tkhd(w, h)) =>
   box(
     "trak",
-    tkhd(w, h),
+    header,
     box(
       "mdia",
       fullBox("mdhd", 0, filler(20, 4)),
-      fullBox("hdlr", 0, be32(0), enc("vide"), filler(12, 0).fill(0), enc("VideoHandler\0")),
-      box("minf", box("stbl", fullBox("stsd", 0, be32(1), box("avc1", filler(78, 5))), fullBox("stco", 0, be32(1), be32(48)))),
+      fullBox("hdlr", 0, be32(0), enc(handler), filler(12, 0).fill(0), enc("Handler\0")),
+      box("minf", box("stbl", fullBox("stsd", 0, be32(1), entry), fullBox("stco", 0, be32(1), be32(0)))),
     ),
   );
+/** Concatenates an MP4 and points every stco entry at the first mdat's data, as a muxer would. */
+const mp4 = (...parts: (Uint8Array | number[])[]) => {
+  const file = cat(...parts);
+  const view = new DataView(file.buffer);
+  let data = -1;
+  for (let p = 0; p + 8 <= file.length; ) {
+    const size = view.getUint32(p);
+    const type = String.fromCharCode(...file.subarray(p + 4, p + 8));
+    if (type === "mdat") {
+      data = p + (size === 1 ? 16 : 8);
+      break;
+    }
+    if (size < 8) break;
+    p += size;
+  }
+  for (let i = 0; data >= 0 && i + 16 <= file.length; i++) {
+    if (file[i] === 0x73 && String.fromCharCode(...file.subarray(i, i + 4)) === "stco") view.setUint32(i + 12, data);
+  }
+  return file;
+};
 const XYZ = box("©xyz", be16(18), be16(0x15c7), enc("+53.3498-006.2603/"));
 const appleMeta = fullBox(
   "meta",
@@ -243,6 +283,11 @@ const tracks = (w: number, h: number) =>
       el([0xe0], el([0xb0], be16(w)), el([0xba], be16(h))),
     ),
   );
+/** Tracks holding one video track with the given Video element children. */
+const tracksWith = (...video: Uint8Array[]) =>
+  el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], [1]), el([0x83], [1]), el([0xe0], ...video)));
+const SEGMENT_ID = [0x18, 0x53, 0x80, 0x67];
+const CLUSTER_ID = [0x1f, 0x43, 0xb6, 0x75];
 const simpleBlock = (n: number) => el([0xa3], [0x81, 0, n, 0x80], filler(30, n));
 const clusterChildren = (t: number) => cat(el([0xe7], [t]), simpleBlock(1), simpleBlock(2));
 const TAGS = el(
@@ -567,21 +612,21 @@ export function corpus(): CorpusCase[] {
     kind: "mp4",
     expect: "ok",
     note: "ftyp, moov, mdat with no metadata: unchanged.",
-    input: cat(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(64)),
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(64)),
   });
   add({
     name: "mp4-quicktime",
     kind: "mp4",
     expect: "ok",
-    note: "An iPhone-style QuickTime brand: unchanged.",
-    input: cat(ftyp("qt  "), box("moov", mvhd(), trak(640, 360)), box("wide"), mdat(64)),
+    note: "An iPhone-style QuickTime brand; the empty wide box becomes free.",
+    input: mp4(ftyp("qt  "), box("moov", mvhd(), trak(640, 360)), box("wide"), mdat(64)),
   });
   add({
     name: "mp4-location",
     kind: "mp4",
     expect: "ok",
     note: "udta (©xyz, XMP_) and Apple's meta location become zeroed free boxes of the same size; free box content is zeroed; the ZIP after the last box goes.",
-    input: cat(ftyp(), movie(), box("free", enc("leftover encoder notes")), mdat(64), ZIP),
+    input: mp4(ftyp(), movie(), box("free", enc("leftover encoder notes")), mdat(64), ZIP),
   });
   add({
     name: "mp4-uuid-xmp",
@@ -601,10 +646,10 @@ export function corpus(): CorpusCase[] {
     kind: "mp4",
     expect: "ok",
     note: "An mdat with a 64-bit size.",
-    input: cat(ftyp(), box("moov", mvhd(), trak(640, 360)), [0, 0, 0, 1], enc("mdat"), [0, 0, 0, 0, 0, 0, 0, 16 + 40], filler(40, 3)),
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360)), [0, 0, 0, 1], enc("mdat"), [0, 0, 0, 0, 0, 0, 0, 16 + 40], filler(40, 3)),
   });
   {
-    const whole = cat(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(200));
+    const whole = mp4(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(200));
     add({
       name: "mp4-truncated",
       kind: "mp4",
@@ -613,20 +658,20 @@ export function corpus(): CorpusCase[] {
       input: whole.subarray(0, whole.length - 50),
     });
   }
-  add({ name: "mp4-no-moov", kind: "mp4", expect: "file.malformed", note: "No movie header at all.", input: cat(ftyp(), mdat(64)) });
+  add({ name: "mp4-no-moov", kind: "mp4", expect: "file.malformed", note: "No movie header at all.", input: mp4(ftyp(), mdat(64)) });
   add({
     name: "mp4-bad-child",
     kind: "mp4",
     expect: "file.malformed",
     note: "A box inside moov that runs past moov.",
-    input: cat(ftyp(), box("moov", mvhd(), cat(be32(5000), enc("trak"), filler(10))), mdat(16)),
+    input: mp4(ftyp(), box("moov", mvhd(), cat(be32(5000), enc("trak"), filler(10))), mdat(16)),
   });
   add({
     name: "mp4-header-bomb",
     kind: "mp4",
     expect: "file.dimensionsTooLarge",
     note: "A 30000 x 30000 track.",
-    input: cat(ftyp(), box("moov", mvhd(), trak(30000, 30000)), mdat(64)),
+    input: mp4(ftyp(), box("moov", mvhd(), trak(30000, 30000)), mdat(64)),
   });
 
   // WebM
@@ -695,6 +740,334 @@ export function corpus(): CorpusCase[] {
     note: "A 20000 x 20000 video track.",
     input: cat(EBML, el([0x18, 0x53, 0x80, 0x67], INFO, tracks(20000, 20000))),
   });
+
+  // Found by review: payloads hidden in kept structures, metadata tracks, nesting, missing sizes.
+  {
+    // A ZIP whose comment covers the 12-byte IEND, stored in a pHYs chunk before it: unzip still
+    // finds it, so pHYs (and every fixed-size chunk) must have its exact length to be kept.
+    const zip = Uint8Array.from(ZIP);
+    new DataView(zip.buffer).setUint16(zip.length - 2, 12, true);
+    add({
+      name: "png-zip-in-phys",
+      kind: "png",
+      expect: "ok",
+      note: "A pHYs chunk of the wrong length (it holds a ZIP) is dropped.",
+      input: png(ihdr(4, 3), idat(4, 3), chunk("pHYs", zip), chunk("IEND")),
+    });
+  }
+  add({
+    name: "png-chunk-lengths",
+    kind: "png",
+    expect: "ok",
+    note: "Kept chunks need their exact length for the colour type: gAMA 5, sRGB 2, tRNS 7 (RGB) go; cHRM 32, bKGD 6 stay.",
+    input: png(
+      ihdr(4, 3),
+      chunk("cHRM", filler(32, 1)),
+      chunk("gAMA", filler(5, 2)),
+      chunk("sRGB", [0, 0]),
+      chunk("tRNS", filler(7, 3)),
+      chunk("bKGD", filler(6, 4)),
+      idat(4, 3),
+      chunk("IEND"),
+    ),
+  });
+  add({
+    name: "png-iend-data",
+    kind: "png",
+    expect: "ok",
+    note: "Data inside IEND is dropped: IEND is always written empty.",
+    input: png(ihdr(4, 3), idat(4, 3), chunk("IEND", enc("<html>payload</html>"))),
+  });
+  add({
+    name: "png-fctl-outside",
+    kind: "png",
+    expect: "file.malformed",
+    note: "An APNG frame that does not fit the canvas.",
+    input: png(
+      ihdr(4, 3),
+      chunk("acTL", [...be32(1), ...be32(0)]),
+      chunk("fcTL", [...be32(0), ...be32(4), ...be32(3), ...be32(1), ...be32(0), 0, 1, 0, 10, 0, 0]),
+      idat(4, 3),
+      chunk("IEND"),
+    ),
+  });
+  add({
+    name: "jpeg-jfif-thumbnail",
+    kind: "jpeg",
+    expect: "ok",
+    note: "A JFIF thumbnail (an uncropped copy of the picture) is dropped; APP0 is rewritten without it.",
+    input: cat([0xff, 0xd8], segment(0xe0, cat(enc("JFIF\0"), [1, 2, 1, 0, 72, 0, 72, 2, 1], filler(6, 9))), jpegBody()),
+  });
+  add({
+    name: "jpeg-jfxx",
+    kind: "jpeg",
+    expect: "ok",
+    note: "A JFXX extension (another thumbnail) and a non-JFIF APP0 are dropped.",
+    input: cat(
+      [0xff, 0xd8],
+      APP0,
+      segment(0xe0, cat(enc("JFXX\0"), [0x10], filler(40, 2))),
+      segment(0xe0, enc("AVI1 payload")),
+      jpegBody(),
+    ),
+  });
+  add({
+    name: "jpeg-adobe-length",
+    kind: "jpeg",
+    expect: "ok",
+    note: "An Adobe APP14 that is not exactly 12 bytes long is dropped.",
+    input: cat([0xff, 0xd8], APP0, segment(0xee, cat(enc("Adobe"), [0, 100, 0, 0, 0, 0, 1], enc("PK hidden"))), jpegBody()),
+  });
+  {
+    const scans = (n: number) => {
+      const parts: Uint8Array[] = [];
+      for (let i = 0; i < n; i++) parts.push(SOS, filler(8, i));
+      return cat(...parts);
+    };
+    add({
+      name: "jpeg-100-scans",
+      kind: "jpeg",
+      expect: "ok",
+      note: "100 scans is the most accepted.",
+      input: cat([0xff, 0xd8], APP0, DQT, sof(0xc2, 16, 8), DHT, scans(100), EOI),
+    });
+    add({
+      name: "jpeg-101-scans",
+      kind: "jpeg",
+      expect: "file.malformed",
+      note: "101 scans: refused (progressive scans cost decoders CPU each).",
+      input: cat([0xff, 0xd8], APP0, DQT, sof(0xc2, 16, 8), DHT, scans(101), EOI),
+    });
+  }
+  add({
+    name: "gif-frame-outside",
+    kind: "gif",
+    expect: "file.malformed",
+    note: "A frame at (1, 0) that is as wide as the canvas: it does not fit.",
+    input: cat(gifHeader(2, 2), [0x2c, 1, 0, 0, 0, ...le16(2), ...le16(2), 0], [2, 2, 0x4c, 0x01, 0], [0x3b]),
+  });
+  add({
+    name: "webp-anmf-outside",
+    kind: "webp",
+    expect: "file.malformed",
+    note: "An animation frame placed past the canvas edge.",
+    input: riff(
+      vp8x(0x02, 16, 8),
+      riffChunk("ANIM", [0, 0, 0, 0, 0, 0]),
+      riffChunk("ANMF", cat([4, 0, 0, 0, 0, 0, ...le24(15), ...le24(7), 100, 0, 0, 0], vp8(16, 8, 10))),
+    ),
+  });
+  {
+    const payload = enc("<html><script>alert(1)</script>PAYLOAD</html>");
+    add({
+      name: "webm-void-payload",
+      kind: "webm",
+      expect: "ok",
+      note: "Void elements keep their length but lose their content, in the Segment and in Clusters.",
+      input: cat(
+        EBML,
+        elUnknown(
+          SEGMENT_ID,
+          tracks(640, 480),
+          el([0xec], payload),
+          elUnknown(CLUSTER_ID, el([0xe7], [0]), el([0xec], payload), simpleBlock(1)),
+        ),
+      ),
+    });
+  }
+  add({
+    name: "webm-info-title-date",
+    kind: "webm",
+    expect: "ok",
+    note: "Info Title and DateUTC are zeroed (length kept); the muxer names stay.",
+    input: cat(
+      EBML,
+      el(
+        SEGMENT_ID,
+        el(
+          [0x15, 0x49, 0xa9, 0x66],
+          el([0x2a, 0xd7, 0xb1], [0x0f, 0x42, 0x40]),
+          el([0x7b, 0xa9], enc("Holiday at 1 Main St")),
+          el([0x44, 0x61], filler(8, 1)),
+          el([0x4d, 0x80], enc("Chrome")),
+        ),
+        tracks(640, 480),
+      ),
+    ),
+  });
+  add({
+    name: "webm-pixelwidth-8-bytes",
+    kind: "webm",
+    expect: "file.dimensionsTooLarge",
+    note: "An 8-byte PixelWidth of all ones is a huge width, never a negative one.",
+    input: cat(EBML, elUnknown(SEGMENT_ID, tracksWith(el([0xb0], new Uint8Array(8).fill(0xff)), el([0xba], [16])))),
+  });
+  add({
+    name: "webm-pixelwidth-9-bytes",
+    kind: "webm",
+    expect: "file.malformed",
+    note: "An unsigned integer longer than 8 bytes.",
+    input: cat(EBML, elUnknown(SEGMENT_ID, tracksWith(el([0xb0], new Uint8Array(9).fill(0x01)), el([0xba], [16])))),
+  });
+  add({
+    name: "webm-no-pixelwidth",
+    kind: "webm",
+    expect: "file.malformed",
+    note: "A video track without a width.",
+    input: cat(EBML, elUnknown(SEGMENT_ID, tracksWith(el([0xba], [16])))),
+  });
+  add({
+    name: "webm-zero-size",
+    kind: "webm",
+    expect: "file.malformed",
+    note: "A video track of 0 x 16.",
+    input: cat(EBML, elUnknown(SEGMENT_ID, tracksWith(el([0xb0], [0]), el([0xba], [16])))),
+  });
+  add({
+    name: "webm-audio-only",
+    kind: "webm",
+    expect: "file.malformed",
+    note: "No video track at all.",
+    input: cat(
+      EBML,
+      elUnknown(
+        SEGMENT_ID,
+        el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], [1]), el([0x83], [2]), el([0xe1], el([0xb5], be32(0x473b8000))))),
+      ),
+    ),
+  });
+  // MP4 timed metadata: GPS and sensor data live in mdat samples, so these are refused.
+  const gpsTrack = (handler: string, entry: string) => trak(0, 0, handler, box(entry, new Uint8Array(6), be16(1)), tkhd(0, 0));
+  add({
+    name: "mp4-gpmd",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "A GoPro GPMF (gpmd) track.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "gpmd")), mdat(64)),
+  });
+  add({
+    name: "mp4-gpmd-allowed",
+    kind: "mp4",
+    expect: "ok",
+    allowMetadataTracks: true,
+    note: "The same file with dangerouslyAllowMetadataTracks.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "gpmd")), mdat(64)),
+  });
+  add({
+    name: "mp4-camm",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "An Android camera-motion (camm) track.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("camm", "camm")), mdat(64)),
+  });
+  add({
+    name: "mp4-mebx",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "A QuickTime metadata (mebx) sample entry.",
+    input: mp4(ftyp("qt  "), box("moov", mvhd(), trak(640, 360), gpsTrack("mdta", "mebx")), mdat(64)),
+  });
+  add({
+    name: "mp4-meta-handler",
+    kind: "mp4",
+    expect: "file.metadataTrack",
+    note: "Any track whose handler is meta.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360), gpsTrack("meta", "mett")), mdat(64)),
+  });
+  add({
+    name: "mp4-tkhd-zero",
+    kind: "mp4",
+    expect: "file.malformed",
+    note: "A video track declaring 0 x 0 in tkhd.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(0, 0))), mdat(64)),
+  });
+  add({
+    name: "mp4-stsd-zero",
+    kind: "mp4",
+    expect: "file.malformed",
+    note: "A video sample entry declaring 0 x 0.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360, "vide", visualEntry("avc1", 0, 0))), mdat(64)),
+  });
+  add({
+    name: "mp4-stsd-bomb",
+    kind: "mp4",
+    expect: "file.dimensionsTooLarge",
+    note: "A small tkhd over a 30000 x 30000 sample entry: decoders use the entry.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360, "vide", visualEntry("avc1", 30000, 30000))), mdat(64)),
+  });
+  add({
+    name: "mp4-audio-only",
+    kind: "mp4",
+    expect: "file.malformed",
+    note: "No video track.",
+    input: mp4(
+      ftyp(),
+      box("moov", mvhd(), trak(0, 0, "soun", box("mp4a", new Uint8Array(6), be16(1), new Uint8Array(20)), tkhd(0, 0))),
+      mdat(64),
+    ),
+  });
+  add({
+    name: "mp4-side-boxes",
+    kind: "mp4",
+    expect: "ok",
+    note: "wide, emsg, pdin and sidx become zeroed free boxes of the same size.",
+    input: mp4(
+      ftyp(),
+      box("pdin", enc("payload-1")),
+      box("moov", mvhd(), trak(640, 360)),
+      box("sidx", enc("payload-2")),
+      box("emsg", enc("payload-3")),
+      box("wide"),
+      mdat(64),
+    ),
+  });
+  add({
+    name: "mp4-unreferenced-mdat",
+    kind: "mp4",
+    expect: "ok",
+    note: "A second mdat that no chunk offset points into is zeroed and renamed free.",
+    input: mp4(ftyp(), box("moov", mvhd(), trak(640, 360)), mdat(64), box("mdat", cat(enc("<html>"), ZIP))),
+  });
+  add({
+    name: "mp4-fragmented",
+    kind: "mp4",
+    expect: "ok",
+    note: "An mdat right after a moof belongs to that fragment and is kept.",
+    input: mp4(
+      ftyp("iso5"),
+      box("moov", mvhd(), trak(640, 360), box("mvex", fullBox("trex", 0, filler(20, 1)))),
+      mdat(32),
+      box("moof", fullBox("mfhd", 0, be32(1))),
+      mdat(48),
+    ),
+  });
+  {
+    // Containers nested inside a video track's edit list: 16 levels below moov is the most allowed.
+    const nest = (levels: number) => {
+      let inner: Uint8Array = fullBox("elst", 0, be32(0));
+      for (let i = 0; i < levels; i++) inner = box("edts", inner);
+      return inner;
+    };
+    const deepTrak = (levels: number) => {
+      const t = trak(640, 360);
+      return box("trak", t.subarray(8), nest(levels));
+    };
+    // moov (level 1) > trak (2) > edts... : 14 edts reach level 16.
+    add({
+      name: "mp4-nesting-16",
+      kind: "mp4",
+      expect: "ok",
+      note: "Boxes nested 16 levels below the top: accepted.",
+      input: mp4(ftyp(), box("moov", mvhd(), deepTrak(14)), mdat(64)),
+    });
+    add({
+      name: "mp4-nesting-17",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "17 levels: refused, the same in every implementation, before any stack runs out.",
+      input: mp4(ftyp(), box("moov", mvhd(), deepTrak(15)), mdat(64)),
+    });
+  }
 
   return cases;
 }

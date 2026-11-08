@@ -22,21 +22,32 @@ interface ManifestEntry {
   kind: FileKind;
   expect: string;
   skipDimensionLimits: boolean;
+  allowMetadataTracks: boolean;
   note: string;
 }
 
-const run = (kind: FileKind, input: Uint8Array, skipDimensionLimits: boolean) =>
-  sanitizeStructure(kind, input, DEFAULT_LIMITS, { skipDimensionLimits });
+const run = (kind: FileKind, input: Uint8Array, c: { skipDimensionLimits?: boolean; allowMetadataTracks?: boolean }) =>
+  sanitizeStructure(kind, input, DEFAULT_LIMITS, {
+    skipDimensionLimits: c.skipDimensionLimits ?? false,
+    allowMetadataTracks: c.allowMetadataTracks ?? false,
+  });
 
 if (update) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const manifest: ManifestEntry[] = [];
   for (const c of cases) {
-    const result = run(c.kind, c.input, c.skipDimensionLimits ?? false);
+    const result = run(c.kind, c.input, c);
     writeFileSync(new URL(`${c.name}.input`, dir), c.input);
     if (result.ok) writeFileSync(new URL(`${c.name}.output`, dir), result.bytes);
-    manifest.push({ name: c.name, kind: c.kind, expect: c.expect, skipDimensionLimits: c.skipDimensionLimits ?? false, note: c.note });
+    manifest.push({
+      name: c.name,
+      kind: c.kind,
+      expect: c.expect,
+      skipDimensionLimits: c.skipDimensionLimits ?? false,
+      allowMetadataTracks: c.allowMetadataTracks ?? false,
+      note: c.note,
+    });
   }
   writeFileSync(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`);
 }
@@ -62,14 +73,14 @@ describe("sanitizer golden files", () => {
       expect(Buffer.from(readFileSync(new URL(`${c.name}.input`, dir))).equals(Buffer.from(c.input)), "checked-in input is current").toBe(
         true,
       );
-      const result = run(c.kind, c.input, c.skipDimensionLimits ?? false);
+      const result = run(c.kind, c.input, c);
       if (c.expect === "ok") {
         expect(result.ok ? "ok" : result.error).toBe("ok");
         if (!result.ok) return;
         const golden = readFileSync(new URL(`${c.name}.output`, dir));
         expect(Buffer.from(result.bytes).equals(golden), "output equals the golden file").toBe(true);
         // Sanitizing is idempotent: a sanitized file passes through unchanged.
-        const again = run(c.kind, result.bytes, c.skipDimensionLimits ?? false);
+        const again = run(c.kind, result.bytes, c);
         expect(again.ok && Buffer.from(again.bytes).equals(golden), "sanitizing twice changes nothing").toBe(true);
       } else {
         expect(result.ok ? "ok" : result.error).toBe(c.expect);

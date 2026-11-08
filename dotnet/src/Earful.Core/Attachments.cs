@@ -24,6 +24,9 @@ public sealed class AttachmentOptions
 
     /// <summary>Keep and forward a file when the scanner fails or times out, instead of withholding it.</summary>
     public bool DangerouslyFailOpenOnScanError { get; set; }
+
+    /// <summary>Accept videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx): their GPS stays in the samples.</summary>
+    public bool DangerouslyAllowMetadataTracks { get; set; }
 }
 
 /// <summary>The startup errors for each dangerous setting: what it turns off, and what that risks.</summary>
@@ -36,6 +39,10 @@ public static class AttachmentWarnings
     /// <summary>Logged when <see cref="AttachmentOptions.DangerouslySkipDimensionLimits"/> is on.</summary>
     public const string SkipDimensionLimits =
         "earful: DANGER dangerouslySkipDimensionLimits is on. Pictures and videos declaring huge dimensions or thousands of frames are accepted, so a few kilobytes can make whatever decodes them (thumbnailers, chat clients, browsers) run out of memory. See docs/attachment-security.md.";
+
+    /// <summary>Logged when <see cref="AttachmentOptions.DangerouslyAllowMetadataTracks"/> is on.</summary>
+    public const string AllowMetadataTracks =
+        "earful: DANGER dangerouslyAllowMetadataTracks is on. Videos with timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are accepted, and the GPS positions and sensor readings in their samples reach your storage and your chat. See docs/attachment-security.md.";
 
     /// <summary>Logged when <see cref="AttachmentOptions.DangerouslyFailOpenOnScanError"/> is on.</summary>
     public const string FailOpenOnScanError =
@@ -118,6 +125,8 @@ internal sealed class AttachmentPipeline
             Log.Danger(logger, AttachmentWarnings.SkipDimensionLimits);
         if (options.DangerouslyFailOpenOnScanError)
             Log.Danger(logger, AttachmentWarnings.FailOpenOnScanError);
+        if (options.DangerouslyAllowMetadataTracks)
+            Log.Danger(logger, AttachmentWarnings.AllowMetadataTracks);
     }
 
     public async Task<(IReadOnlyList<AcceptedFile> Kept, Withheld Withheld)> ProcessAsync(

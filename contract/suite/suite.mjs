@@ -178,7 +178,7 @@ test("every accepted kind is recognised", async (c) => {
   ];
   for (const [kind, contentType, ext] of kinds) {
     const id = await accepted(await c.postForm({ message: kind }, [{ bytes: sample(kind) }]));
-    equal((await c.inspect(id)).report.files, [{ key: `${id}/1.${ext}`, contentType, size: 256 }], `${kind} stored`);
+    equal((await c.inspect(id)).report.files, [{ key: `${id}/1.${ext}`, contentType, size: 512 }], `${kind} stored`);
   }
 });
 

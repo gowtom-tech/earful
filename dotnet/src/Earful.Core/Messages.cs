@@ -19,6 +19,7 @@ public static class MessageKeys
     public const string FileTooManyVideos = "file.tooManyVideos";
     public const string FileVideoNotAllowed = "file.videoNotAllowed";
     public const string FileMalformed = "file.malformed";
+    public const string FileMetadataTrack = "file.metadataTrack";
     public const string FileDimensionsTooLarge = "file.dimensionsTooLarge";
     public const string FileTooManyFrames = "file.tooManyFrames";
     public const string RequestTooLarge = "request.tooLarge";
@@ -46,6 +47,7 @@ public static partial class FeedbackMessages
         [MessageKeys.FileTooManyVideos] = "Only one video per report.",
         [MessageKeys.FileVideoNotAllowed] = "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
         [MessageKeys.FileMalformed] = "That file is damaged or incomplete.",
+        [MessageKeys.FileMetadataTrack] = "Videos with a location or sensor track (GoPro, some phones) can't be attached. Please send a screen recording instead.",
         [MessageKeys.FileDimensionsTooLarge] = "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
         [MessageKeys.FileTooManyFrames] = "Animations can have up to {maxFrames} frames.",
         [MessageKeys.RequestTooLarge] = "That report is too large to send.",

@@ -21,7 +21,7 @@ const ZIP_LENGTH = ZIP.length;
 
 describe("sampleFile", () => {
   it.each(Object.keys(SAMPLE_MIN_SIZE) as (keyof typeof SAMPLE_MIN_SIZE)[])("builds %s files the sanitizer leaves alone", (kind) => {
-    for (const size of [SAMPLE_MIN_SIZE[kind], 64, 256, 1000, 70_000]) {
+    for (const size of [SAMPLE_MIN_SIZE[kind], 64, 256, 1000, 70_000].filter((n) => n >= SAMPLE_MIN_SIZE[kind])) {
       const bytes = sampleFile(kind, size);
       expect(bytes.length).toBe(size);
       const result = sanitizeStructure(kind, bytes, DEFAULT_LIMITS);
@@ -194,5 +194,78 @@ describe("limits", () => {
   it("still cuts and strips when the limits are skipped", () => {
     const result = sanitizeStructure("png", input("png-header-bomb").input, DEFAULT_LIMITS, { skipDimensionLimits: true });
     expect(result).toMatchObject({ ok: true, width: 100000, height: 100000 });
+  });
+});
+
+describe("security review findings", () => {
+  const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+  /** ftyp + moov holding `depth` nested empty trak boxes: the review's stack-overflow file. */
+  const deeplyNested = (depth: number) => {
+    const total = 8 + depth * 8;
+    const out = new Uint8Array(20 + total);
+    out.set([0, 0, 0, 20, ...new TextEncoder().encode("ftypisom"), 0, 0, 0, 0, ...new TextEncoder().encode("isom")]);
+    out.set([...be32(total), ...new TextEncoder().encode("moov")], 20);
+    for (let i = 0; i < depth; i++) out.set([...be32(total - 8 - i * 8), ...new TextEncoder().encode("trak")], 28 + i * 8);
+    return out;
+  };
+
+  it("refuses 100 000 nested boxes as malformed, without exhausting the stack", () => {
+    for (const depth of [17, 1000, 100_000]) {
+      expect(sanitizeStructure("mp4", deeplyNested(depth), DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.malformed" });
+    }
+  });
+
+  it("drops a pHYs chunk carrying a ZIP, so nothing unzips from the result", () => {
+    const out = text(sanitized("png-zip-in-phys").bytes);
+    expect(out).not.toContain("pHYs");
+    expect(out).not.toContain("PK");
+  });
+
+  it("keeps only chunks of their exact length", () => {
+    const out = text(sanitized("png-chunk-lengths").bytes);
+    expect(out).toContain("cHRM");
+    expect(out).toContain("bKGD");
+    for (const gone of ["gAMA", "sRGB", "tRNS"]) expect(out).not.toContain(gone);
+  });
+
+  it("writes IEND empty", () => {
+    const { bytes } = sanitized("png-iend-data");
+    expect([...bytes.subarray(-12)]).toEqual([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+    expect(text(bytes)).not.toContain("html");
+  });
+
+  it("rewrites JFIF without its thumbnail and drops JFXX and other APP0s", () => {
+    const thumb = sanitized("jpeg-jfif-thumbnail").bytes;
+    expect([...thumb.subarray(0, 22)]).toEqual([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 2, 1, 0, 72, 0, 72, 0, 0, 0xff, 0xdb,
+    ]);
+    const out = text(sanitized("jpeg-jfxx").bytes);
+    expect(out).not.toContain("JFXX");
+    expect(out).not.toContain("AVI1");
+    expect(text(sanitized("jpeg-adobe-length").bytes)).not.toContain("Adobe");
+  });
+
+  it("zeroes Void contents and the Info Title and DateUTC", () => {
+    expect(text(sanitized("webm-void-payload").bytes)).not.toContain("script");
+    const info = sanitized("webm-info-title-date");
+    expect(text(info.bytes)).not.toContain("Main St");
+    expect(text(info.bytes)).toContain("Chrome");
+    expect(info.bytes.length).toBe(input("webm-info-title-date").input.length);
+  });
+
+  it("neutralises side boxes and mdats nothing points into, keeping referenced and fragment mdats", () => {
+    const side = text(sanitized("mp4-side-boxes").bytes);
+    for (const gone of ["pdin", "sidx", "emsg", "wide", "payload"]) expect(side).not.toContain(gone);
+    const unreferenced = sanitized("mp4-unreferenced-mdat").bytes;
+    expect(text(unreferenced)).not.toContain("html");
+    expect(text(unreferenced)).not.toContain("PK");
+    expect(text(unreferenced).split("mdat").length - 1).toBe(1);
+    expect(Buffer.from(sanitized("mp4-fragmented").bytes).equals(Buffer.from(input("mp4-fragmented").input))).toBe(true);
+  });
+
+  it("allows metadata tracks only when asked", () => {
+    const gpmd = input("mp4-gpmd").input;
+    expect(sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.metadataTrack" });
+    expect(sanitizeStructure("mp4", gpmd, DEFAULT_LIMITS, { allowMetadataTracks: true }).ok).toBe(true);
   });
 });

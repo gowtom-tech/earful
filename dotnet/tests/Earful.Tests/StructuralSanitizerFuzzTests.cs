@@ -47,7 +47,7 @@ public class StructuralSanitizerFuzzTests
 
     private static List<byte[]> SeedsOf(FileKind kind)
     {
-        var seeds = new List<byte[]> { SampleFiles.Create(kind, 64), SampleFiles.Create(kind, 600) };
+        var seeds = new List<byte[]> { SampleFiles.Create(kind), SampleFiles.Create(kind, 600) };
         using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(ContractDir(), "cases.json")));
         foreach (var c in json.RootElement.EnumerateArray())
         {
@@ -142,7 +142,7 @@ public class StructuralSanitizerFuzzTests
                 return all.Count > 1 ? all.Skip(1).ToList() : all;
             }
 
-            switch (random.Next(9))
+            switch (random.Next(10))
             {
                 case 0:
                     {
@@ -209,6 +209,15 @@ public class StructuralSanitizerFuzzTests
                         break;
                     }
 
+                case 8:
+                    {
+                        var depths = new[] { 100, 1000, 20_000, 100_000 };
+                        var depth = random.Next(2) == 0 ? random.Next(1, 25) : depths[random.Next(depths.Length)];
+                        var list = Pieces();
+                        b = [.. Nest(kind, [.. b], list[random.Next(list.Count)], depth)];
+                        break;
+                    }
+
                 default:
                     {
                         var bytes = new byte[random.Next(1, 13)];
@@ -220,6 +229,68 @@ public class StructuralSanitizerFuzzTests
         }
 
         return [.. b];
+    }
+
+    // Containers every walker descends into (udta and meta are neutralised, not walked).
+    private static readonly string[] Mp4Chain = ["trak", "mdia", "minf", "stbl", "edts", "dinf", "mvex", "traf"];
+
+    /// <summary>
+    /// Deep nesting with consistent sizes, as in the TypeScript fuzzer: containers appended inside moov
+    /// (MP4), nested TrackEntry elements at the end of the file (WebM), or the piece repeated.
+    /// </summary>
+    private static byte[] Nest(FileKind kind, byte[] b, (int Start, int End) piece, int depth)
+    {
+        if (kind == FileKind.Mp4)
+        {
+            for (long p = 0; p + 8 <= b.Length;)
+            {
+                long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan((int)p));
+                if (size < 8)
+                    break;
+                if (b.AsSpan((int)p + 4, 4).SequenceEqual("moov"u8) && p + size <= b.Length)
+                {
+                    var chain = new byte[depth * 8];
+                    for (var i = 0; i < depth; i++)
+                    {
+                        BinaryPrimitives.WriteUInt32BigEndian(chain.AsSpan(i * 8), (uint)((depth - i) * 8));
+                        System.Text.Encoding.ASCII.GetBytes(Mp4Chain[i % Mp4Chain.Length]).CopyTo(chain, (i * 8) + 4);
+                    }
+
+                    byte[] output = [.. b.AsSpan(0, (int)(p + size)), .. chain, .. b.AsSpan((int)(p + size))];
+                    BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan((int)p), (uint)(size + chain.Length));
+                    return output;
+                }
+
+                p += size;
+            }
+
+            return b;
+        }
+
+        if (kind == FileKind.Webm)
+        {
+            var chain = new byte[4 + 8 + (depth * 9)];
+            byte[] head = [0x16, 0x54, 0xAE, 0x6B, 0x01];
+            head.CopyTo(chain, 0);
+            BinaryPrimitives.WriteUInt32BigEndian(chain.AsSpan(8), (uint)(depth * 9));
+            for (var i = 0; i < depth; i++)
+            {
+                chain[12 + (i * 9)] = 0xAE;
+                chain[13 + (i * 9)] = 0x01;
+                BinaryPrimitives.WriteUInt32BigEndian(chain.AsSpan(17 + (i * 9)), (uint)((depth - i - 1) * 9));
+            }
+
+            return [.. b, .. chain];
+        }
+
+        var length = Math.Max(1, piece.End - piece.Start);
+        var copies = Math.Min(depth, Math.Max(1, 200_000 / length));
+        var result = new List<byte>(b.Length + (copies * length));
+        result.AddRange(b.AsSpan(0, piece.End).ToArray());
+        for (var i = 0; i < copies; i++)
+            result.AddRange(b.AsSpan(piece.Start, piece.End - piece.Start).ToArray());
+        result.AddRange(b.AsSpan(piece.End).ToArray());
+        return [.. result];
     }
 
     /// <summary>The properties; throws with the input in base64 on the first violation.</summary>
@@ -248,7 +319,7 @@ public class StructuralSanitizerFuzzTests
         Assert.True(allocated < (64L * input.Length) + (256 * 1024), Fail($"allocated {allocated} bytes for {input.Length}"));
         if (outcome.Bytes is not { } output)
         {
-            Assert.Contains(outcome.Error, new[] { MessageKeys.FileMalformed, MessageKeys.FileDimensionsTooLarge, MessageKeys.FileTooManyFrames });
+            Assert.Contains(outcome.Error, new[] { MessageKeys.FileMalformed, MessageKeys.FileMetadataTrack, MessageKeys.FileDimensionsTooLarge, MessageKeys.FileTooManyFrames });
             return;
         }
 

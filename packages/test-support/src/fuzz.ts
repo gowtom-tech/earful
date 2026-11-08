@@ -34,7 +34,8 @@ export type Mutation =
   | { op: "duplicate"; segment: number; to: number }
   | { op: "swap"; a: number; b: number }
   | { op: "drop"; segment: number }
-  | { op: "insert"; at: number; bytes: number[] };
+  | { op: "insert"; at: number; bytes: number[] }
+  | { op: "nest"; segment: number; depth: number };
 
 /** One mutation. Positions are taken modulo the input's length, so they shrink towards the start. */
 export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
@@ -56,7 +57,62 @@ export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
     at: fc.nat(),
     bytes: fc.array(fc.integer({ min: 0, max: 255 }), { minLength: 1, maxLength: 12 }),
   }),
+  fc.record({
+    op: fc.constant("nest" as const),
+    segment: fc.nat(),
+    depth: fc.oneof(fc.integer({ min: 1, max: 24 }), fc.constantFrom(100, 1000, 20_000, 100_000)),
+  }),
 );
+
+// Containers every walker descends into (udta and meta are neutralised, not walked).
+const MP4_CHAIN = ["trak", "mdia", "minf", "stbl", "edts", "dinf", "mvex", "traf"];
+
+/**
+ * Deep nesting with consistent sizes: `depth` containers inside each other, appended inside moov
+ * (MP4) or at the end of an unknown-size Segment (WebM), so a parser has to walk all of them.
+ * Other kinds get the piece repeated `depth` times (bounded), which stresses the linear walks.
+ */
+function nest(kind: Kind, b: Uint8Array, piece: readonly [number, number], depth: number): Uint8Array {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (kind === "mp4") {
+    for (let p = 0; p + 8 <= b.length; ) {
+      const size = view.getUint32(p);
+      if (size < 8) break;
+      if (String.fromCharCode(...b.subarray(p + 4, p + 8)) === "moov" && p + size <= b.length) {
+        const chain = new Uint8Array(depth * 8);
+        const chainView = new DataView(chain.buffer);
+        for (let i = 0; i < depth; i++) {
+          chainView.setUint32(i * 8, (depth - i) * 8);
+          chain.set(
+            [...(MP4_CHAIN[i % MP4_CHAIN.length] as string)].map((c) => c.charCodeAt(0)),
+            i * 8 + 4,
+          );
+        }
+        const out = cat(b.subarray(0, p + size), chain, b.subarray(p + size));
+        new DataView(out.buffer).setUint32(p, size + chain.length);
+        return out;
+      }
+      p += size;
+    }
+    return b;
+  }
+  if (kind === "webm") {
+    // TrackEntry elements nested in a Tracks element, each with an 8-byte size.
+    const chain = new Uint8Array(4 + 8 + depth * 9);
+    chain.set([0x16, 0x54, 0xae, 0x6b, 0x01], 0);
+    const cv = new DataView(chain.buffer);
+    cv.setUint32(8, depth * 9);
+    for (let i = 0; i < depth; i++) {
+      chain[12 + i * 9] = 0xae;
+      chain[13 + i * 9] = 0x01;
+      cv.setUint32(17 + i * 9, (depth - i - 1) * 9);
+    }
+    return cat(b, chain);
+  }
+  const [s, e] = piece;
+  const copies = Math.min(depth, Math.max(1, Math.floor(200_000 / Math.max(1, e - s))));
+  return cat(b.subarray(0, e), ...Array.from({ length: copies }, () => b.subarray(s, e)), b.subarray(e));
+}
 
 const u32be = (b: Uint8Array, i: number) =>
   (((b[i] ?? 0) << 24) | ((b[i + 1] ?? 0) << 16) | ((b[i + 2] ?? 0) << 8) | (b[i + 3] ?? 0)) >>> 0;
@@ -132,7 +188,7 @@ const PROTECTED: Record<Kind, number> = { png: 8, jpeg: 3, gif: 6, webp: 12, mp4
 
 /** Applies the mutations in order, never touching the sniffed signature or the first piece. */
 export function mutate(kind: Kind, seed: Uint8Array, mutations: readonly Mutation[]): Uint8Array {
-  let b = Uint8Array.from(seed);
+  let b: Uint8Array = Uint8Array.from(seed);
   const docType = kind === "webm" ? Buffer.from(b.subarray(0, 64)).indexOf("webm") : -1;
   const lo = docType >= 0 ? docType + 4 : PROTECTED[kind];
   for (const m of mutations) {
@@ -194,6 +250,11 @@ export function mutate(kind: Kind, seed: Uint8Array, mutations: readonly Mutatio
         b = cat(b.subarray(0, p), Uint8Array.from(m.bytes), b.subarray(p));
         break;
       }
+      case "nest": {
+        const list = pieces();
+        b = nest(kind, b, list[m.segment % list.length] as readonly [number, number], m.depth);
+        break;
+      }
     }
   }
   return b;
@@ -208,7 +269,7 @@ export const fuzzBudget = {
 };
 
 /** Errors the sanitizer may answer with; anything else (a throw included) is a bug. */
-export const DOCUMENTED_ERRORS = new Set(["file.malformed", "file.dimensionsTooLarge", "file.tooManyFrames"]);
+export const DOCUMENTED_ERRORS = new Set(["file.malformed", "file.metadataTrack", "file.dimensionsTooLarge", "file.tooManyFrames"]);
 /** The most a sanitized file may grow: the 36-byte orientation EXIF, a WebP pad byte. */
 export const GROWTH_BOUND = 64;
 /** Far above any honest parse of these inputs (they are under 100 KB); a hang or a blow-up crosses it. */

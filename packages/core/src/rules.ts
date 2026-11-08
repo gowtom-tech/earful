@@ -59,6 +59,7 @@ export type MessageKey =
   | "file.tooManyVideos"
   | "file.videoNotAllowed"
   | "file.malformed"
+  | "file.metadataTrack"
   | "file.dimensionsTooLarge"
   | "file.tooManyFrames"
   | "request.tooLarge"
@@ -82,6 +83,8 @@ export const DEFAULT_MESSAGES: Readonly<Messages> = Object.freeze({
   "file.tooManyVideos": "Only one video per report.",
   "file.videoNotAllowed": "Only pictures (PNG, JPEG, WebP, GIF) can be attached.",
   "file.malformed": "That file is damaged or incomplete.",
+  "file.metadataTrack":
+    "Videos with a location or sensor track (GoPro, some phones) can't be attached. Please send a screen recording instead.",
   "file.dimensionsTooLarge": "Pictures and videos can be up to {maxDimension} pixels on a side and {maxMegapixels} megapixels.",
   "file.tooManyFrames": "Animations can have up to {maxFrames} frames.",
   "request.tooLarge": "That report is too large to send.",

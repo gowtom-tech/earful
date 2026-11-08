@@ -68,8 +68,9 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   `services.AddHttpClient("DiscordNotifier").RemoveAllResilienceHandlers()`. Keep `NotifyTimeout`
   above `Timeout` so an upload fails by its own timeout first.
 - `AddEarful(o => o.Attachments...)`: `AllowVideo` (default true), `ScanTimeout` (default 30 s), and
-  the dangerous overrides `DangerouslyKeepOriginalFiles`, `DangerouslySkipDimensionLimits` and
-  `DangerouslyFailOpenOnScanError`, each logged as an error at startup. Every attachment is
+  the dangerous overrides `DangerouslyKeepOriginalFiles`, `DangerouslySkipDimensionLimits`,
+  `DangerouslyFailOpenOnScanError` and `DangerouslyAllowMetadataTracks`, each logged as an error at
+  startup. Every attachment is
   structurally sanitized by default (EXIF/GPS removed, trailing data cut, header bombs refused); see
   [docs/attachment-security.md](../docs/attachment-security.md). The limits `MaxDimension` (10 000),
   `MaxPixels` (40 MP) and `MaxFrames` (1000) are on `FeedbackLimits`.
