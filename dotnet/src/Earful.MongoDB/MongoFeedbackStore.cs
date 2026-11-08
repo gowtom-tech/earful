@@ -15,14 +15,22 @@ public sealed class MongoFeedbackStoreOptions
     public string CollectionName { get; set; } = "feedback_reports";
 }
 
+#pragma warning disable EARFUL001 // because: the store implements the experimental event outbox; its stable triage members are unchanged
+
 /// <summary>
 /// Reports as documents in one collection, in the same shape the TypeScript adapter writes, so both
 /// languages can share it: <c>_id</c> is the id as a string, field names are camelCase, dates are
-/// BSON dates. Uses nothing Cosmos DB's MongoDB API lacks (no transactions, a plain compound index).
+/// BSON dates. Uses nothing Cosmos DB's MongoDB API lacks (no transactions, plain indexes).
 /// The documents are built by hand, so the host's own class-map conventions never change them.
+/// It is also an event outbox (experimental): deliveries are embedded in the report's own document,
+/// so a report or status change and its events are one atomic write.
 /// </summary>
-public sealed class MongoFeedbackStore : ITriageStore
+public sealed class MongoFeedbackStore : IOutboxStore
 {
+    private static readonly DateTime Epoch = DateTime.UnixEpoch;
+    private static readonly ProjectionDefinition<BsonDocument> WithoutOutbox =
+        Builders<BsonDocument>.Projection.Exclude("outbox").Exclude("statusChangeCount");
+
     private readonly IMongoCollection<BsonDocument> _collection;
 
     /// <summary>Creates the store over <paramref name="database"/>.</summary>
@@ -33,12 +41,17 @@ public sealed class MongoFeedbackStore : ITriageStore
     }
 
     /// <summary>The (status, createdAt desc) index triage listing uses. Idempotent.</summary>
+    /// <remarks>Also the outbox's single-field indexes (Cosmos DB takes no compound index over arrays).</remarks>
     public Task EnsureIndexesAsync(CancellationToken cancellationToken = default) =>
-        _collection.Indexes.CreateOneAsync(
-            new CreateIndexModel<BsonDocument>(
-                Builders<BsonDocument>.IndexKeys.Ascending("status").Descending("createdAt"),
-                new CreateIndexOptions { Name = "status_createdAt" }),
-            cancellationToken: cancellationToken);
+        _collection.Indexes.CreateManyAsync(
+            [
+                new CreateIndexModel<BsonDocument>(
+                    Builders<BsonDocument>.IndexKeys.Ascending("status").Descending("createdAt"),
+                    new CreateIndexOptions { Name = "status_createdAt" }),
+                new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("outbox.nextAttemptAt"), new CreateIndexOptions { Name = "outbox_nextAttemptAt" }),
+                new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("outbox.state"), new CreateIndexOptions { Name = "outbox_state" }),
+            ],
+            cancellationToken);
 
     /// <inheritdoc />
     public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
@@ -51,7 +64,7 @@ public sealed class MongoFeedbackStore : ITriageStore
     public async Task<IReadOnlyList<FeedbackReport>> ListAsync(string? status = null, int limit = 50, CancellationToken cancellationToken = default)
     {
         var filter = status is null ? Builders<BsonDocument>.Filter.Empty : Builders<BsonDocument>.Filter.Eq("status", status);
-        var documents = await _collection.Find(filter).Sort(Builders<BsonDocument>.Sort.Descending("createdAt")).Limit(limit)
+        var documents = await _collection.Find(filter).Project(WithoutOutbox).Sort(Builders<BsonDocument>.Sort.Descending("createdAt")).Limit(limit)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. documents.Select(FromDocument)];
     }
@@ -63,7 +76,7 @@ public sealed class MongoFeedbackStore : ITriageStore
         if (prefix is null)
             return null;
         var filter = Builders<BsonDocument>.Filter.Regex("_id", new BsonRegularExpression("^" + Regex.Escape(prefix)));
-        var matches = await _collection.Find(filter).Limit(2).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var matches = await _collection.Find(filter).Project(WithoutOutbox).Limit(2).ToListAsync(cancellationToken).ConfigureAwait(false);
         return matches.Count == 1 ? FromDocument(matches[0]) : null;
     }
 
@@ -97,8 +110,250 @@ public sealed class MongoFeedbackStore : ITriageStore
             .Set("userAgent", BsonNull.Value)
             .Set("files", new BsonArray());
         await _collection.UpdateManyAsync(Builders<BsonDocument>.Filter.In("_id", ids), update, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        // Events still in the outbox lose the same fields. Each payload is set by position, so a
+        // relay marking a delivery at the same moment is not overwritten.
+        foreach (var document in documents)
+        {
+            if (!document.TryGetValue("outbox", out var outbox) || !outbox.IsBsonArray || outbox.AsBsonArray.Count == 0)
+                continue;
+            var set = new BsonDocument();
+            for (var i = 0; i < outbox.AsBsonArray.Count; i++)
+                set[$"outbox.{i}.payload"] = ReportEvents.Anonymize(outbox[i]["payload"].AsString);
+            await _collection.UpdateOneAsync(new BsonDocument("_id", document["_id"]), new BsonDocument("$set", set), cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return new AnonymizeResult(documents.Count, keys);
     }
+
+    /// <inheritdoc />
+    public Task SaveWithEventsAsync(FeedbackReport report, IReadOnlyList<OutboxEntry> entries, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(entries);
+        var document = ToDocument(report);
+        document["outbox"] = new BsonArray(entries.Select(ToDelivery));
+        return _collection.InsertOneAsync(document, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Optimistic: reads the status and change count, then updates only if neither moved, so the
+    /// previous status and the sequence are exact.
+    /// </summary>
+    public async Task<bool> SetStatusWithEventsAsync(
+        Guid id, string status, string? resolution, Func<StatusChange, IReadOnlyList<OutboxEntry>> entries, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (!FeedbackStatus.IsValid(status))
+            throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+        var key = id.ToString("D");
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var current = await _collection.Find(new BsonDocument("_id", key))
+                .Project(Builders<BsonDocument>.Projection.Include("status").Include("statusChangeCount"))
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (current is null)
+                return false;
+            var previous = Text(current, "status") ?? FeedbackStatus.New;
+            var count = current.TryGetValue("statusChangeCount", out var c) && c.IsNumeric ? c.ToInt32() : 0;
+            var changedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var written = entries(new StatusChange(id, previous, status, resolution, changedAt, count + 1));
+            var set = new BsonDocument
+            {
+                ["status"] = status,
+                ["resolution"] = Nullable(resolution),
+                ["resolvedAt"] = status == FeedbackStatus.New ? BsonNull.Value : changedAt.UtcDateTime,
+            };
+            var update = new BsonDocument("$set", set);
+            if (written.Count > 0)
+            {
+                set["statusChangeCount"] = count + 1;
+                update["$push"] = new BsonDocument("outbox", new BsonDocument("$each", new BsonArray(written.Select(ToDelivery))));
+            }
+
+            var filter = new BsonDocument
+            {
+                ["_id"] = key,
+                ["status"] = previous,
+                ["statusChangeCount"] = count == 0 ? BsonNull.Value : count,
+            };
+            var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (result.MatchedCount == 1)
+                return true;
+        }
+
+        throw new InvalidOperationException($"The status of report {id} kept changing underneath; try again.");
+    }
+
+    private static BsonDocument Due(string publisher, DateTime now, string prefix = "") => new()
+    {
+        [prefix + "publisher"] = publisher,
+        [prefix + "state"] = "pending",
+        [prefix + "nextAttemptAt"] = new BsonDocument("$lte", now),
+        [prefix + "lockedUntil"] = new BsonDocument("$lte", now),
+    };
+
+    /// <summary>
+    /// One conditional findOneAndUpdate per document, so two relays never lease the same delivery.
+    /// Every due delivery in a document is leased together, so a claim can return a little more
+    /// than <paramref name="limit"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(
+        string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default)
+    {
+        var at = now.UtcDateTime;
+        var lockedUntil = (now + lease).UtcDateTime;
+        var claimed = new List<ClaimedDelivery>();
+        while (claimed.Count < limit)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            var update = new BsonDocument
+            {
+                ["$set"] = new BsonDocument { ["outbox.$[d].lockedUntil"] = lockedUntil, ["outbox.$[d].lease"] = token },
+                ["$inc"] = new BsonDocument("outbox.$[d].attempts", 1),
+            };
+            var options = new FindOneAndUpdateOptions<BsonDocument>
+            {
+                ArrayFilters = [new BsonDocumentArrayFilterDefinition<BsonDocument>(Due(publisher, at, "d."))],
+                Sort = new BsonDocument("outbox.nextAttemptAt", 1),
+                Projection = new BsonDocument("outbox", 1),
+                ReturnDocument = ReturnDocument.After,
+            };
+            var document = await _collection.FindOneAndUpdateAsync<BsonDocument>(
+                new BsonDocument("outbox", new BsonDocument("$elemMatch", Due(publisher, at))), update, options, cancellationToken).ConfigureAwait(false);
+            if (document is null)
+                break;
+            var reportId = Guid.Parse(document["_id"].AsString);
+            foreach (var d in document["outbox"].AsBsonArray.Select(v => v.AsBsonDocument))
+            {
+                if (!d.TryGetValue("lease", out var l) || !l.IsString || l.AsString != token)
+                    continue;
+                claimed.Add(new ClaimedDelivery(
+                    new OutboxEntry(d["eventId"].AsString, d["publisher"].AsString, d["type"].AsString, reportId, d["payload"].AsString,
+                        new DateTimeOffset(d["createdAt"].ToUniversalTime(), TimeSpan.Zero)),
+                    d["attempts"].ToInt32()));
+            }
+        }
+
+        return claimed;
+    }
+
+    private Task<UpdateResult> MarkAsync(string eventId, string publisher, bool onlyPending, BsonDocument set, CancellationToken cancellationToken)
+    {
+        var match = new BsonDocument { ["eventId"] = eventId, ["publisher"] = publisher };
+        if (onlyPending)
+            match["state"] = "pending";
+        var filter = new BsonDocument { ["_id"] = eventId[..eventId.IndexOf(':', StringComparison.Ordinal)], ["outbox"] = new BsonDocument("$elemMatch", match) };
+        var prefixed = new BsonDocument(set.Select(e => new BsonElement("outbox.$." + e.Name, e.Value)));
+        return _collection.UpdateOneAsync(filter, new BsonDocument("$set", prefixed), cancellationToken: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, onlyPending: false, new BsonDocument
+        {
+            ["state"] = "delivered",
+            ["deliveredAt"] = at.UtcDateTime,
+            ["nextAttemptAt"] = BsonNull.Value,
+            ["lockedUntil"] = Epoch,
+            ["lastError"] = BsonNull.Value,
+        }, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, onlyPending: true, new BsonDocument
+        {
+            ["nextAttemptAt"] = nextAttemptAt.UtcDateTime,
+            ["lockedUntil"] = Epoch,
+            ["lastError"] = lastError,
+        }, cancellationToken);
+
+    /// <inheritdoc />
+    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, onlyPending: true, new BsonDocument
+        {
+            ["state"] = "dead",
+            ["deadAt"] = at.UtcDateTime,
+            ["nextAttemptAt"] = BsonNull.Value,
+            ["lockedUntil"] = Epoch,
+            ["lastError"] = lastError,
+        }, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var match = new BsonDocument("state", "dead");
+        if (filter.Publisher is not null)
+            match["publisher"] = filter.Publisher;
+        if (filter.EventId is not null)
+            match["eventId"] = filter.EventId;
+        var query = new BsonDocument("outbox", new BsonDocument("$elemMatch", match));
+        if (filter.EventId is not null)
+            query["_id"] = filter.EventId[..filter.EventId.IndexOf(':', StringComparison.Ordinal)];
+        var documents = await _collection.Find(query).Project(new BsonDocument("outbox", 1)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var count = documents.Sum(d => d["outbox"].AsBsonArray.Count(e => match.All(m => e.AsBsonDocument.TryGetValue(m.Name, out var v) && v == m.Value)));
+        if (count == 0)
+            return 0;
+        var update = new BsonDocument("$set", new BsonDocument
+        {
+            ["outbox.$[d].state"] = "pending",
+            ["outbox.$[d].attempts"] = 0,
+            ["outbox.$[d].nextAttemptAt"] = now.UtcDateTime,
+            ["outbox.$[d].lockedUntil"] = Epoch,
+            ["outbox.$[d].deadAt"] = BsonNull.Value,
+        });
+        var arrayFilter = new BsonDocument(match.Select(m => new BsonElement("d." + m.Name, m.Value)));
+        await _collection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.In("_id", documents.Select(d => d["_id"])),
+            update,
+            new UpdateOptions { ArrayFilters = [new BsonDocumentArrayFilterDefinition<BsonDocument>(arrayFilter)] },
+            cancellationToken).ConfigureAwait(false);
+        return count;
+    }
+
+    /// <inheritdoc />
+    public async Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default)
+    {
+        var waiting = new BsonDocument("$in", new BsonArray { "pending", "dead" });
+        BsonDocument[] pipeline =
+        [
+            new("$match", new BsonDocument("outbox.state", waiting)),
+            new("$unwind", "$outbox"),
+            new("$match", new BsonDocument { ["outbox.publisher"] = publisher, ["outbox.state"] = waiting }),
+            new("$group", new BsonDocument
+            {
+                ["_id"] = "$outbox.state",
+                ["n"] = new BsonDocument("$sum", 1),
+                ["oldest"] = new BsonDocument("$min", "$outbox.createdAt"),
+            }),
+        ];
+        var groups = await _collection.Aggregate<BsonDocument>(pipeline, cancellationToken: cancellationToken).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var pending = groups.FirstOrDefault(g => g["_id"] == "pending");
+        var dead = groups.FirstOrDefault(g => g["_id"] == "dead");
+        return new OutboxStats(
+            pending?["n"].ToInt64() ?? 0,
+            dead?["n"].ToInt64() ?? 0,
+            pending is not null && pending["oldest"].IsValidDateTime ? new DateTimeOffset(pending["oldest"].ToUniversalTime(), TimeSpan.Zero) : null);
+    }
+
+    internal static BsonDocument ToDelivery(OutboxEntry e) => new()
+    {
+        ["eventId"] = e.EventId,
+        ["publisher"] = e.Publisher,
+        ["type"] = e.Type,
+        ["payload"] = e.Payload,
+        ["state"] = "pending",
+        ["attempts"] = 0,
+        ["nextAttemptAt"] = e.CreatedAt.UtcDateTime,
+        ["lockedUntil"] = Epoch,
+        ["lease"] = BsonNull.Value,
+        ["createdAt"] = e.CreatedAt.UtcDateTime,
+        ["deliveredAt"] = BsonNull.Value,
+        ["deadAt"] = BsonNull.Value,
+        ["lastError"] = BsonNull.Value,
+    };
 
     private static BsonValue Nullable(string? value) => value is null ? BsonNull.Value : value;
 
@@ -140,6 +395,8 @@ public sealed class MongoFeedbackStore : ITriageStore
         Resolution = Text(d, "resolution"),
     };
 }
+
+#pragma warning restore EARFUL001
 
 /// <summary>
 /// Creates the triage index at startup. Best effort: writes do not need it, so any failure, including

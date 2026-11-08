@@ -11,6 +11,9 @@ internal static class Services
 
     public static string Mongo => Environment.GetEnvironmentVariable("EARFUL_MONGO") ?? "mongodb://localhost:27217";
 
+    /// <summary>MongoDB 4.2: the wire version (8) Azure Cosmos DB for MongoDB speaks.</summary>
+    public static string Mongo42 => Environment.GetEnvironmentVariable("EARFUL_MONGO42") ?? "mongodb://localhost:27242";
+
     /// <summary>Azurite's well-known development account, on a non-default port.</summary>
     public static string AzureBlob =>
         Environment.GetEnvironmentVariable("EARFUL_AZURE_BLOB")

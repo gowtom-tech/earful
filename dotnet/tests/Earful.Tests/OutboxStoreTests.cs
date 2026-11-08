@@ -2,6 +2,7 @@ using System.Text.Json;
 
 namespace Earful.Tests;
 
+
 /// <summary>
 /// The same outbox behaviour, checked against every store (memory here, MongoDB and PostgreSQL in
 /// Earful.IntegrationTests, which links this file). Mirrors packages/test-support/src/outbox.ts.

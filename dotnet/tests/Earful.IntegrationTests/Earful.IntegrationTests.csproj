@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- dotnet test fails if fewer tests run than this (see Earful.Tests.csproj). -->
     <TestingPlatformCommandLineArguments>--minimum-expected-tests 18</TestingPlatformCommandLineArguments>
+    <!-- The outbox tests use the experimental events API on purpose (docs/versioning.md). -->
     <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
@@ -17,6 +18,10 @@
     <ProjectReference Include="../../src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One outbox behaviour for every store: the same file as the memory store's unit tests. -->
+    <Compile Include="../Earful.Tests/OutboxStoreTests.cs" Link="OutboxStoreTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
