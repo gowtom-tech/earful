@@ -12,6 +12,13 @@ import { DEFAULT_LIMITS, type Limits, sanitizeStructure, sniffFile } from "@earf
 import fc from "fast-check";
 import type { Kind } from "./corpus.js";
 
+/**
+ * Long runs (EARFUL_FUZZ_RUNS above the default) also try the heaviest inputs: 100 000-level nests
+ * and 400 KB amplified files. The default run in `pnpm test` keeps to smaller ones, so it stays a
+ * few seconds and does not starve the tests around it; targeted tests cover those shapes at full size.
+ */
+const HEAVY = Number(process.env.EARFUL_FUZZ_RUNS ?? 1500) > 1500;
+
 const cat = (...parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
@@ -74,7 +81,7 @@ export const mutation: fc.Arbitrary<Mutation> = fc.oneof(
   fc.record({
     op: fc.constant("nest" as const),
     segment: fc.nat(),
-    depth: fc.oneof(fc.integer({ min: 1, max: 24 }), fc.constantFrom(100, 1000, 20_000, 100_000)),
+    depth: fc.oneof(fc.integer({ min: 1, max: 24 }), HEAVY ? fc.constantFrom(100, 1000, 20_000, 100_000) : fc.constantFrom(100, 1000)),
   }),
 );
 
@@ -193,7 +200,8 @@ function amplify(kind: Kind, b: Uint8Array, piece: readonly [number, number], ta
   const put = (at: number, v: number) => {
     if (at >= 0 && at + 4 <= out.length) view.setUint32(at, v >>> 0);
   };
-  if (kind === "mp4" && field === 2) return amplifiedTracks(out, 4 + (target % 13), Math.min(400_000, Math.max(1000, value)));
+  if (kind === "mp4" && field === 2)
+    return amplifiedTracks(out, 4 + (target % 13), Math.min(HEAVY ? 400_000 : 20_000, Math.max(1000, value)));
   if (kind === "mp4") {
     const sites: [string, number][] = [];
     for (let i = 4; i + 4 <= out.length; i++) {

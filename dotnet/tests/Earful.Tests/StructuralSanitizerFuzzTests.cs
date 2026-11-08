@@ -19,6 +19,10 @@ public class StructuralSanitizerFuzzTests
 
     private static readonly int Seed = int.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_SEED") ?? "20261108", System.Globalization.CultureInfo.InvariantCulture);
     private static readonly int Runs = int.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_RUNS") ?? "1500", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Long runs also try the heaviest inputs (100 000-level nests, 400 KB amplified files); the default
+    // run keeps to smaller ones so dotnet test stays quick. Targeted tests cover those shapes at full size.
+    private static readonly bool Heavy = Runs > 1500;
     private static readonly TimeSpan TimeBox = TimeSpan.FromSeconds(double.Parse(Environment.GetEnvironmentVariable("EARFUL_FUZZ_SECONDS") ?? "4", System.Globalization.CultureInfo.InvariantCulture));
 
     private static readonly uint[] EdgeValues = [0, 1, 2, 3, 7, 8, 9, 16, 0xFF, 0x100, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFF0, 0xFFFFFFFF];
@@ -227,7 +231,7 @@ public class StructuralSanitizerFuzzTests
 
                 case 8:
                     {
-                        var depths = new[] { 100, 1000, 20_000, 100_000 };
+                        var depths = Heavy ? new[] { 100, 1000, 20_000, 100_000 } : new[] { 100, 1000 };
                         var depth = random.Next(2) == 0 ? random.Next(1, 25) : depths[random.Next(depths.Length)];
                         var list = Pieces();
                         b = [.. Nest(kind, [.. b], list[random.Next(list.Count)], depth)];
@@ -361,7 +365,7 @@ public class StructuralSanitizerFuzzTests
     private static byte[] Amplify(FileKind kind, byte[] b, (int Start, int End) piece, int target, uint value, int field)
     {
         if (kind == FileKind.Mp4 && field == 2)
-            return AmplifiedTracks(b, 4 + (target % 13), (int)Math.Min(400_000u, Math.Max(1000u, value)));
+            return AmplifiedTracks(b, 4 + (target % 13), (int)Math.Min(Heavy ? 400_000u : 20_000u, Math.Max(1000u, value)));
         var output = (byte[])b.Clone();
         void Put(int at, uint v)
         {
