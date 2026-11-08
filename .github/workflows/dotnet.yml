@@ -61,7 +61,7 @@ jobs:
       - run: ./tests/run-contract.sh
 
   adapters:
-    name: Adapter tests (PostgreSQL, MongoDB, Azurite)
+    name: Adapter tests (PostgreSQL, MongoDB, Azurite, ClamAV)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -77,6 +77,12 @@ jobs:
       mongo:
         image: mongo:8
         ports: ["27217:27017"]
+      # Ships its signatures; the job waits for its health check while clamd loads them.
+      clamav:
+        image: clamav/clamav-debian:1.4.3
+        env: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
+        ports: ["33310:3310"]
+        options: --health-cmd "clamdcheck.sh" --health-interval 10s --health-start-period 120s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
