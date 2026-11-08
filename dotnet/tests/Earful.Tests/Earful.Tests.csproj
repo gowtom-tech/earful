@@ -21,6 +21,7 @@
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <ProjectReference Include="../../src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
+    <ProjectReference Include="../../src/Earful.Webhook/Earful.Webhook.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

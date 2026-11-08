@@ -8,6 +8,7 @@
     <Project Path="src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <Project Path="src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <Project Path="src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
+    <Project Path="src/Earful.Webhook/Earful.Webhook.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Earful.ContractHost/Earful.ContractHost.csproj" />
