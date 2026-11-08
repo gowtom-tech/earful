@@ -266,8 +266,10 @@ Decisions behind the current design, so changes to them are deliberate:
     locally, with the reason in a comment.
 12. **No signed file URLs yet.** A signed link has to be made when the event is sent, not when it is
     written, yet the outbox sends stored bytes unchanged (and signatures, golden files and
-    idempotency rely on that). Options for later: a separate short-lived "file links" request the
-    consumer makes, or a per-publisher hook that adds links at send time outside the signed body.
+    idempotency rely on that). The likely way in: the relay adds the URL just before each send, in a
+    field outside the stored bytes (an AMQP application property, an SQS message attribute, a
+    webhook header), so every attempt carries a fresh link and the stored event never changes.
+    Another: a short-lived "file links" request the consumer makes.
 13. **`{category}` in addresses** becomes `none` for events that have no category, rather than
     adding the category to status changes.
 14. **Brokers in tests** run from `docker-compose.test.yml` (`scripts/start-brokers.sh`): RabbitMQ
