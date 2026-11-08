@@ -120,6 +120,21 @@ Implement `FileStore.save(reportId, files)`, returning `{ key, contentType, size
 order, with keys `{reportId}/{n}.{extension}` (n from 1). Storage must be private. `read` and
 `delete` are optional but needed for triage tools and account deletion.
 
+## A file sanitizer or a scanner
+
+Both are experimental (`@experimental`, `[Experimental("EARFUL001")]`) and run on every file after
+Earful's own structural sanitizer ([attachment security](attachment-security.md)).
+
+- `FileSanitizer.sanitize(file, { limits })` returns the file to keep, **of the same kind** (Earful
+  re-sniffs it and withholds it otherwise). Throw when you cannot: the file is then withheld, never
+  passed on unsanitized. A decoder must honour `limits.maxPixels` itself, as a second line behind the
+  header check. `@earful/sharp` and `Earful.SkiaSharp` are complete examples.
+- `FileScanner.scan(file, signal)` answers `clean`, `infected` or `error`, and should not throw
+  (a throw counts as `error`). Honour the signal: Earful gives each scan a time limit. Earful fails
+  closed, so never answer `clean` when you could not scan. `@earful/clamav` and `Earful.ClamAV` are
+  complete examples.
+- Test against real files and, for a scanner, the real service (EICAR for antivirus).
+
 ## Tests
 
 Every store runs the shared conformance suite, so all stores behave the same:

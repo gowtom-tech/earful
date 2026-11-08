@@ -46,6 +46,12 @@ No third-party service sees your users' reports unless you choose to notify one.
 
 Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
 
+Attachments are made safe before anyone sees them: every file is cut to its format's end
+(polyglots), stripped of EXIF, GPS and other metadata, and refused if damaged or if it declares more
+pixels than the limits (decompression bombs). Re-encoding (`@earful/sharp`, `Earful.SkiaSharp`) and
+virus scanning (`@earful/clamav`, `Earful.ClamAV`) plug in on top. See
+[docs/attachment-security.md](docs/attachment-security.md).
+
 ## Quick start (Next.js, PostgreSQL, Discord)
 
 ```sh
@@ -166,6 +172,7 @@ See [dotnet/README.md](dotnet/README.md).
 | `storeUserAgent` | `false` | |
 | `limits` | contract defaults | `maxFiles: 0` turns attachments off. |
 | `messages` | English | Translate any validation message by key. |
+| `attachments` | safe | `allowVideo`, `sanitizers`, `scanner`; the `dangerously*` overrides are in [attachment security](docs/attachment-security.md). |
 | `dispatcher` | in-process queue | `inlineDispatcher` waits for delivery; `scheduledDispatcher(after)` for serverless. |
 
 Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `setStatus(id,
@@ -185,7 +192,9 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/discord`](packages/discord) | `DiscordNotifier` |
 | [`@earful/slack`](packages/slack) | `SlackNotifier` (an example of a small notifier) |
 | [`@earful/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
-| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord` |
+| [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
+| [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV` |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 
@@ -196,7 +205,7 @@ pnpm install
 pnpm test              # unit, widget and the contract suite against the TypeScript server
 pnpm typecheck && pnpm lint
 docker compose -f docker-compose.test.yml up -d
-pnpm test:adapters     # PostgreSQL, MongoDB, S3 and Azure Blob against real services
+pnpm test:adapters     # PostgreSQL, MongoDB, S3, Azure Blob and ClamAV against real services
 pnpm build && npx playwright test   # the widget in Chromium, real tab capture included
 cd dotnet && dotnet test && ./tests/run-contract.sh
 ```

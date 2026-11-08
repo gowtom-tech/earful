@@ -56,9 +56,42 @@ The type of each file is decided **only from its leading bytes**. The part's dec
 Everything else (Matroska `.mkv`, HEIC, AVIF, M4A, SVG, PDF, text) is refused.
 
 Limits: pictures up to `maxImageBytes` (3 MiB), one video up to `maxVideoBytes` (8 MiB),
-`maxTotalFileBytes` (9.5 MiB) in all, which keeps a report under Discord's 10 MiB per message.
-**One refused file refuses the whole report**, so a report never arrives with only some of its
-pictures.
+`maxTotalFileBytes` (9.5 MiB) in all, which keeps a report under Discord's 10 MiB per message. The
+byte limits apply to the files as uploaded. A server may refuse videos altogether
+(`file.videoNotAllowed`). **One refused file refuses the whole report**, so a report never arrives
+with only some of its pictures.
+
+Each file is checked in this order, and the first failure is its error: empty (`file.empty`), kind
+(`file.unsupported`), videos allowed (`file.videoNotAllowed`), size (`file.imageTooLarge`,
+`file.videoTooLarge`), one video (`file.tooManyVideos`), then the structure (below:
+`file.malformed`, `file.dimensionsTooLarge`, `file.tooManyFrames`).
+
+## Sanitizing
+
+Every accepted file is **structurally sanitized** before it is stored or sent anywhere: parsed just
+far enough to cut what follows its end, drop metadata and read its declared dimensions, without
+decoding any pixels. What is stored and sent is the sanitized file (its `size` is the sanitized
+size). The output is deterministic, and every implementation produces the same bytes: the golden
+files in [`contract/sanitize`](../contract/sanitize) (`cases.json`, `cases/*.input`,
+`cases/*.output`) are the reference, built from a corpus crafted in code
+(`packages/test-support/src/corpus.ts`). A file that cannot be walked as described is
+`file.malformed`.
+
+| Kind | Walk and cut | Kept | Dropped or neutralised |
+|---|---|---|---|
+| PNG | Chunks from offset 8 (length must be at most 2^31-1, type four ASCII letters, chunk within the file); the first is `IHDR` of length 13 with non-zero size; cut after `IEND`. At least one `IDAT`. An unknown critical chunk is malformed. | `IHDR PLTE IDAT IEND tRNS cHRM gAMA iCCP sBIT sRGB cICP mDCV cLLI bKGD pHYs acTL fcTL fdAT` | Every other ancillary chunk (`tEXt zTXt iTXt eXIf tIME` and private ones). Frames: the number of `fcTL`, at least 1. |
+| JPEG | Segments from offset 2; `FF` fill bytes are skipped; `RSTn`/`TEM` are standalone; after `SOS` the entropy data runs to the first `FF` not followed by `00` or `D0-D7`; cut after `EOI`. Exactly one `SOFn` (non-zero size) before the first `SOS`; at least one `SOS`. Any other marker is malformed. | `APP0`, `APP2` starting `ICC_PROFILE\0`, `APP14` starting `Adobe`, `SOFn`, `DHT DAC DQT DNL DRI DHP EXP`, scans | `APP1` (EXIF, XMP), other `APP2`, `APP3-APP13`, `APP15`, `COM`, fill bytes. If the first EXIF `APP1` holds IFD0 Orientation (SHORT, count 1) of 2 to 8, a 36-byte big-endian EXIF `APP1` with only that tag is written after SOI and after a leading `APP0`. |
+| GIF | Header, logical screen and global colour table, then blocks: `2C` image (descriptor, local table, LZW size, sub-blocks), `21` extension (sub-blocks), `3B` trailer; cut after it. At least one image. | Images, graphic control (`F9`), application extensions `NETSCAPE2.0` and `ANIMEXTS1.0` | Comments (`FE`), plain text (`01`), other extensions (XMP). Frames: images. |
+| WebP | Cut to `8 + RIFF size` (at least 4, within the file). Chunks of fourcc, little-endian size, data, pad byte (a missing final pad byte is tolerated and written back). The first chunk is `VP8 ` (key frame, start code `9D 01 2A`, non-zero size), `VP8L` (signature `2F`) or `VP8X` (at least 10 bytes). | Simple: the first chunk only. Extended: `VP8X ICCP ANIM ANMF ALPH VP8  VP8L`; at least one picture or frame. | Everything else (`EXIF`, `XMP `, unknown). VP8X flags `0x08` (EXIF) and `0x04` (XMP) cleared; RIFF size rewritten. Sizes: the canvas, each `ANMF` frame and each picture; frames: `ANMF` count, at least 1. |
+| MP4 | Top-level boxes from offset 0 while their type is one of `ftyp moov mdat free skip wide moof mfra styp sidx ssix prft pdin emsg uuid meta udta` (size 1 means a 64-bit size, 0 means to the end); cut before the first box that is not, or before fewer than 8 trailing bytes. A known box that runs past the end is malformed. The first box is `ftyp`; a `moov` is required. | All other boxes, byte for byte | `udta meta uuid XMP_ ©xyz` anywhere in the top level or the containers `moov trak mdia minf dinf stbl edts mvex moof traf mfra` are renamed `free` and their content zeroed, size unchanged; existing `free`/`skip` content is zeroed. Sizes: every `tkhd` width and height (16.16, integer part) above zero. |
+| WebM | EBML header (known size), then a `Segment`. A known-size Segment is cut at its end and must hold only Segment children (`SeekHead Info Tracks Cluster Cues Attachments Chapters Tags Void CRC-32`). An unknown-size Segment ends at the first element that is not one; an unknown-size `Cluster` ends at the first element that is not a Cluster child. | All other elements, byte for byte | `Tags` and `Attachments` are replaced by a `Void` element of the same total length (8-byte size when it fits, zeroed content). Sizes: each video track's `PixelWidth` and `PixelHeight`. |
+
+Then the limits: any declared size wider or taller than `maxDimension` (10 000) or with more than
+`maxPixels` (40 000 000) pixels is `file.dimensionsTooLarge`; more than `maxFrames` (1000) frames is
+`file.tooManyFrames`.
+
+A server may, by its owner's explicit choice, keep the uploaded bytes or skip the limits; see
+[attachment security](attachment-security.md).
 
 Files are stored under server-chosen names, `{reportId}/{n}.{ext}` with `n` counting from 1, in
 private storage. The visitor's file names are never used anywhere.
@@ -72,6 +105,8 @@ private storage. The visitor's file names are never used anywhere.
 | `413 Content Too Large`      | the body is over `maxRequestBytes` (10 MiB) | problem details, `errors.request`                                        |
 | `415 Unsupported Media Type` | neither multipart nor JSON                  | problem details, `errors.request`                                        |
 | `429 Too Many Requests`      | over the rate limit                         | problem details, `errors.request`, and a `Retry-After` header in seconds |
+
+Every response carries `X-Content-Type-Options: nosniff`.
 
 Error bodies are `application/problem+json`, shaped like ASP.NET Core's validation problem so that
 a .NET server produces them without custom code:
@@ -101,13 +136,17 @@ one decimal, with a trailing `.0` dropped (`3`, `9.5`).
 
 The order is part of the contract, because it is what makes the system trustworthy:
 
-1. Every field and file is validated. Nothing is kept unless all of it is valid.
-2. The files are stored. **If storing them fails, the report is still accepted**: it is stored
+1. Every field and file is validated, and every file structurally sanitized. Nothing is kept unless
+   all of it is valid.
+2. Any configured sanitizers (for example re-encoders) and the scanner run. A file that fails them is
+   **withheld**: not stored and not sent, while the report is still accepted, and the notification
+   says so ("1 file withheld (failed scan)").
+3. The files are stored. **If storing them fails, the report is still accepted**: it is stored
    without them, and the notification carries the files and says they could not be stored. Any of
    its files the store did keep are deleted (by their fixed keys), so none outlive the record.
-3. The report is stored. If this fails the server answers `500`, its stored files are deleted, and
+4. The report is stored. If this fails the server answers `500`, its stored files are deleted, and
    no notification is sent: nobody is told about a report that was not kept.
-4. Notifications are dispatched **after** the report is stored, off the request where the platform
+5. Notifications are dispatched **after** the report is stored, off the request where the platform
    allows it. A failing, slow or missing notifier never changes the response.
 
 Notifications never contain the reply email, only whether one was given. Visitor text never goes
@@ -126,6 +165,7 @@ routes exist only in the test host, never in the libraries.
 | `POST /feedback-limited`          | a rate limit of 2 requests, no refill                         |
 | `POST /feedback-failing-files`    | a file store that always throws                               |
 | `POST /feedback-failing-notifier` | a notifier that always throws                                 |
+| `POST /feedback-infected`         | a scanner that reports every file infected                    |
 | `GET /__contract/reports/{id}`    | `{ "report": {...}, "notifications": [...] }`, 404 if unknown |
 | `POST /__contract/reset`          | forgets everything, resets rate limits                        |
 

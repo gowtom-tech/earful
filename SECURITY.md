@@ -41,8 +41,11 @@ disclosure date with you. Please give us that time before talking about it in pu
 
 Anything that would let a visitor or a third party: read other people's reports or files; make a
 notifier ping people or render attacker-controlled markup; store a file type other than the allowed
-pictures and videos; bypass size or rate limits enough to exhaust a server; or learn a reply email
-from a notification.
+pictures and videos; get metadata (EXIF, GPS, location boxes) or data appended after a file's end
+past the sanitizer, or a file declaring more than the dimension limits past the checks
+([docs/attachment-security.md](docs/attachment-security.md)); get a file that failed the virus scan
+stored or forwarded without a `dangerously*` setting; bypass size or rate limits enough to exhaust a
+server; or learn a reply email from a notification.
 
 Out of scope: problems that need an attacker who already controls the host application or its
 configuration, and denial of service by sheer traffic volume against a server with rate limiting

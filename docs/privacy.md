@@ -12,7 +12,7 @@ All of it in **your** infrastructure, through the stores you configure.
 | Category, message | report store | Message trimmed, at most 2000 characters. |
 | Reply email | report store only | Optional, typed by the visitor, never filled in from an account. **Never given to any notifier.** |
 | Page | report store, notifications | Path only: query string and fragment are dropped (they often hold tokens and search terms). |
-| Screenshots, recordings | file store (private), notifications | Optional. Server-chosen names; the visitor's file names are discarded. |
+| Screenshots, recordings | file store (private), notifications | Optional. Server-chosen names; the visitor's file names are discarded. **EXIF, GPS and other metadata are removed** before storing (see below). |
 | Reporter id | report store | Only if the host's `identify` supplies one, from its own session. Used to honour account deletion. |
 | Reporter label | notifications only | Only if the host supplies one (e.g. a username). Not stored. |
 | User agent | report store | **Off** unless the host sets `storeUserAgent`. |
@@ -24,8 +24,11 @@ All of it in **your** infrastructure, through the stores you configure.
 Only what your notifiers send, and only after the report is stored:
 
 - **Discord / Slack / email**: title, category, message, page, short ref, "reply possible" yes/no,
-  the reporter label if you supply one, and (Discord and email) the attached files. Discord and Slack
+  the reporter label if you supply one, and (Discord and email) the attached files, sanitized as
+  described below. Discord and Slack
   are US companies; list them in your privacy notice as your team's notification channel.
+- **A virus scanner**, if you configure one: `@earful/clamav` / `Earful.ClamAV` send each file to the
+  `clamd` you run, normally in your own infrastructure.
 - Nothing else. The widget talks only to the endpoint you give it.
 
 ## Defaults that protect you
@@ -35,6 +38,12 @@ Only what your notifiers send, and only after the report is stored:
   attachment`, so a file opened from storage downloads instead of rendering. Never make the bucket or
   container public: screenshots show whatever was on the visitor's screen.
 - **Bytes decide file types.** SVG, HTML and PDF are refused, so a "picture" can never carry script.
+- **No location in pictures or videos.** Phone photos carry EXIF with the GPS position, the camera
+  and sometimes the owner's name; phone videos carry their location. Earful strips all of it before a
+  file is stored or reaches a notifier (only a JPEG's orientation is kept), and cuts off anything
+  hidden after a file's end. The time a video was recorded stays in its headers. Details, and the one
+  setting that turns this off (`dangerouslyKeepOriginalFiles`), are in
+  [attachment security](attachment-security.md).
 - **No mention injection.** Visitor text goes only into the Discord embed and Slack text is escaped.
 - **Bounded.** 10 MiB per request, 3 files, a rate limit by default, a capped notification queue that
   drops files (not reports) under memory pressure.

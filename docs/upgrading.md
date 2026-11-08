@@ -8,9 +8,39 @@ have to do, with before-and-after code. The policy that decides what can change,
 Adding a section is part of any pull request that makes a breaking change or removes a deprecated
 API (see the pull request checklist).
 
-## Unreleased
+## Unreleased: attachments are sanitized by default
 
-Nothing to do yet.
+Every attachment is now structurally sanitized: trailing data is cut, EXIF/GPS and other metadata
+are removed, and the declared dimensions are checked before anything decodes the file
+([attachment security](attachment-security.md)). What changes for you:
+
+- **Stored and forwarded files are no longer the uploaded bytes.** A stored file's `size` is the
+  sanitized size. If you relied on EXIF (for example the capture date of a phone photo), it is gone;
+  only a JPEG's orientation is kept.
+- **New 400 errors** for files that were accepted before: `file.malformed` (damaged or incomplete),
+  `file.dimensionsTooLarge` (over 10 000 pixels on a side or 40 megapixels), `file.tooManyFrames`
+  (over 1000 frames), and `file.videoNotAllowed` when you set `allowVideo: false`. If you translate
+  messages, add these keys. The widget shows them like any other file error.
+- **Tests that post fake files** (a PNG signature padded with zeros) are now refused as malformed.
+  Use `sampleFile(kind, size)` from `@earful/core/testing` or `SampleFiles.Create(kind, size)`, which
+  now build structurally valid files.
+- **.NET:** `FeedbackValidator.Validate` and `ValidateFiles` take an optional `AttachmentOptions`;
+  recompile code that calls them. The new hooks (`IFileSanitizer`, `IFileScanner`,
+  `AddFileSanitizer`, `UseFileScanner`) are experimental: add `<NoWarn>$(NoWarn);EARFUL001</NoWarn>`
+  to use them.
+
+To keep the old behaviour (not recommended; it logs an error at every startup):
+
+```ts
+createFeedbackHandler({ store, attachments: { dangerouslyKeepOriginalFiles: true } });
+```
+
+```csharp
+builder.Services.AddEarful(o => o.Attachments.DangerouslyKeepOriginalFiles = true);
+```
+
+Damaged files and header bombs are still refused with that setting; add
+`dangerouslySkipDimensionLimits` only if you have a reason to accept bombs.
 
 ## From the working name (feedback-relay) to Earful 0.1
 

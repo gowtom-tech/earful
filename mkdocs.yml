@@ -46,6 +46,7 @@ nav:
   - Using Earful:
       - HTTP contract: contract.md
       - Privacy: privacy.md
+      - Attachment security: attachment-security.md
       - Versioning and support: versioning.md
       - Upgrading: upgrading.md
   - Adapters:

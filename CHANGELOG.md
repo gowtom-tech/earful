@@ -12,3 +12,9 @@ Release Please from conventional commits. This file records repository-wide mile
 - TypeScript: core, widget, React wrapper; PostgreSQL, MongoDB, S3, Azure Blob stores; Discord,
   Slack and email notifiers.
 - .NET: core, ASP.NET Core endpoint; MongoDB, PostgreSQL, Azure Blob stores; Discord notifier.
+- Attachment hardening, in both servers and byte-identical: every file is cut to its format's end,
+  stripped of EXIF/GPS and other metadata, and refused when damaged or declaring huge dimensions
+  (contract `Sanitizing`, golden files in `contract/sanitize`). Experimental sanitizer and scanner
+  hooks with re-encoders (`@earful/sharp`, `Earful.SkiaSharp`) and ClamAV scanners
+  (`@earful/clamav`, `Earful.ClamAV`); fail-closed scanning; `dangerously*` overrides that log an
+  error at startup. Breaking: see docs/upgrading.md.

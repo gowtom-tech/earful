@@ -196,6 +196,13 @@ test("data after a file's end is cut off before storing (polyglots)", async (c) 
   equal(notifications[0].files[0].size, 300, "sent without the tail");
 });
 
+test("every response is marked nosniff", async (c) => {
+  const ok = await c.postJson({ message: "hi" });
+  equal(ok.headers.get("x-content-type-options"), "nosniff", "202");
+  const refused = await c.postJson({ message: "" });
+  equal(refused.headers.get("x-content-type-options"), "nosniff", "400");
+});
+
 // --- refused reports ------------------------------------------------------------------------
 
 test("400: damaged or incomplete files", async (c) => {
