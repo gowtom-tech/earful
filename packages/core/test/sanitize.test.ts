@@ -1,4 +1,5 @@
-import { corpus, ZIP } from "@earful/test-support/corpus";
+import { getHeapStatistics } from "node:v8";
+import { corpus, manyParts, ZIP } from "@earful/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/rules.js";
 import { sanitizeStructure } from "../src/sanitize.js";
@@ -400,5 +401,22 @@ describe("declared sample counts never drive memory or time", () => {
     expect(ms).toBeLessThan(1000);
     // Copies of the file (output, sorted runs) at most: nothing per declared sample.
     expect(grew).toBeLessThan(3 * bytes.length + 64 * 1024 * 1024);
+  });
+});
+
+describe("pictures made of millions of tiny parts", () => {
+  const MiB = 1024 * 1024;
+  it.each(["jpeg", "gif", "webp", "png"] as const)("a 3 MiB %s keeps heap growth under 8x its size and stays fast", (kind) => {
+    const bytes = manyParts(kind, 3 * MiB);
+    // Committed heap (it grows to the peak and does not shrink at once) plus array buffers.
+    const memory = () => getHeapStatistics().total_heap_size + process.memoryUsage().arrayBuffers;
+    const before = memory();
+    const started = performance.now();
+    const result = sanitizeStructure(kind, bytes, DEFAULT_LIMITS);
+    const ms = performance.now() - started;
+    const grew = memory() - before;
+    expect(result.ok ? "ok" : result.error).toBe("ok");
+    expect(grew, `heap grew ${Math.round(grew / MiB)} MiB`).toBeLessThan(8 * bytes.length);
+    expect(ms).toBeLessThan(2000);
   });
 });

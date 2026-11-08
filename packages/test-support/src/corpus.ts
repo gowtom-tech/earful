@@ -1338,3 +1338,34 @@ export function corpus(): CorpusCase[] {
 
   return cases;
 }
+
+/**
+ * Pictures of about `bytes` bytes made of the smallest parts a parser keeps, the security review's
+ * heap blow-up inputs: a JPEG of restart markers, a GIF of empty graphic-control extensions, a
+ * WebP of empty ALPH chunks, and a PNG of empty IDAT chunks between dropped ones.
+ */
+export function manyParts(kind: "jpeg" | "gif" | "webp" | "png", bytes: number): Uint8Array {
+  const repeat = (unit: number[], count: number) => {
+    const out = new Uint8Array(unit.length * count);
+    for (let i = 0; i < count; i++) out.set(unit, i * unit.length);
+    return out;
+  };
+  if (kind === "jpeg") {
+    const head = [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0];
+    const tail = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9];
+    return cat(head, repeat([0xff, 0xd0], Math.floor(bytes / 2)), tail);
+  }
+  if (kind === "gif") {
+    const head = [...enc("GIF89a"), 1, 0, 1, 0, 0, 0, 0];
+    const tail = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b];
+    return cat(head, repeat([0x21, 0xf9, 0], Math.floor(bytes / 3)), tail);
+  }
+  if (kind === "png") {
+    // IDAT (kept) and tEXt (dropped) alternate, each empty: the kept parts are never adjacent.
+    const idatEmpty = [...be32(0), ...enc("IDAT"), ...be32(crc32(enc("IDAT")))];
+    const textEmpty = [...be32(0), ...enc("tEXt"), ...be32(crc32(enc("tEXt")))];
+    return png(ihdr(1, 1), idat(1, 1), repeat([...idatEmpty, ...textEmpty], Math.floor(bytes / 24)), chunk("IEND"));
+  }
+  const alph = [...enc("ALPH"), 0, 0, 0, 0];
+  return riff(vp8x(0x10, 1, 1), repeat(alph, Math.floor(bytes / 8)), vp8l(1, 1));
+}
