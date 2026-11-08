@@ -26,6 +26,7 @@ No third-party service sees your users' reports unless you choose to notify one.
 | Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
 | File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
 | Notifiers | Discord, Slack, email (bring your own sender) |
+| Events (experimental) | Durable report events for task queues and agents: a transactional outbox, at-least-once relay, signed webhooks ([docs/events.md](docs/events.md)) |
 
 ## What it guarantees
 
@@ -195,6 +196,7 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
 | [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
 | [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
+| [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
 | [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV` |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).

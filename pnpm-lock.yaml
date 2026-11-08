@@ -195,6 +195,15 @@ importers:
         specifier: ^24.19.2
         version: 24.19.2
 
+  packages/webhook:
+    devDependencies:
+      '@earful/core':
+        specifier: workspace:*
+        version: link:../core
+      '@earful/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+
   packages/widget:
     dependencies:
       '@earful/core':

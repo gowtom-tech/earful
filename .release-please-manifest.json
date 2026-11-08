@@ -11,5 +11,6 @@
   "packages/email": "0.1.0",
   "packages/sharp": "0.1.0",
   "packages/clamav": "0.1.0",
+  "packages/webhook": "0.1.0",
   "dotnet": "0.1.0"
 }

@@ -31,6 +31,7 @@
     "packages/email": { "release-type": "node", "component": "email" },
     "packages/sharp": { "release-type": "node", "component": "sharp" },
     "packages/clamav": { "release-type": "node", "component": "clamav" },
+    "packages/webhook": { "release-type": "node", "component": "webhook" },
     "dotnet": { "release-type": "simple", "component": "dotnet", "extra-files": [{ "type": "xml", "path": "Directory.Build.props", "xpath": "//Project/PropertyGroup/Version" }] }
   }
 }
