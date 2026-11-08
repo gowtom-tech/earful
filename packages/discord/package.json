@@ -1,6 +1,6 @@
 {
   "name": "@earful/discord",
-  "version": "0.1.1-algo.4",
+  "version": "0.1.1-algo.5",
   "description": "Discord webhook notifier for earful: one embed per report, screenshots attached, optional fixed @everyone ping.",
   "license": "MIT",
   "type": "module",

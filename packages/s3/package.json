@@ -1,6 +1,6 @@
 {
   "name": "@earful/s3",
-  "version": "0.1.1-algo.4",
+  "version": "0.1.1-algo.5",
   "description": "S3-compatible private file storage for Earful (AWS S3, Cloudflare R2, MinIO, Backblaze B2...).",
   "license": "MIT",
   "type": "module",
