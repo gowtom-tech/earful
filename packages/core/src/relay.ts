@@ -1,0 +1,234 @@
+/**
+ * Relaying events: from the outbox to each publisher, at least once, with backoff, leases and
+ * dead-lettering.
+ *
+ * @experimental The whole events API may change in any minor release (docs/versioning.md).
+ */
+import { requireOutboxStore } from "./outbox.js";
+import type { ClaimedDelivery, EventPublisher, FeedbackStore, Logger, OutboxStats, OutboxStore } from "./types.js";
+
+/** Settings of `relayOnce`. @experimental */
+export interface RelayOptions {
+  /** A store with an outbox (the one `withEvents` returned, or the raw store). */
+  store: FeedbackStore;
+  /** The same list given to `withEvents`. */
+  publishers: readonly EventPublisher[];
+  /** Deliveries leased per publisher per pass. Default 20. */
+  batchSize?: number;
+  /** Attempts before a delivery is dead. Default 10 (about a day of backoff). */
+  maxAttempts?: number;
+  /** How long a lease lasts. Must be longer than `publishTimeoutMs`. Default 120 000. */
+  leaseMs?: number;
+  /** Per-publish time limit. Default 30 000. */
+  publishTimeoutMs?: number;
+  /** First retry delay; doubles each attempt, with jitter. Default 180 000 (3 minutes). */
+  backoffBaseMs?: number;
+  /** Longest retry delay. Default 43 200 000 (12 hours). */
+  backoffMaxMs?: number;
+  logger?: Logger;
+  /** For tests. */
+  now?: () => Date;
+  /** For tests: 0 <= random() < 1. */
+  random?: () => number;
+}
+
+/** What one pass did for one publisher. @experimental */
+export interface PublisherPass {
+  claimed: number;
+  delivered: number;
+  failed: number;
+  dead: number;
+}
+
+/** What one pass did, by publisher name. @experimental */
+export type RelayPass = Record<string, PublisherPass>;
+
+/**
+ * The delay before the next attempt: `base * 2^(attempts-1)`, capped at `max`, then scaled by a
+ * random factor in [0.5, 1) so that a burst of failures does not retry in lockstep.
+ *
+ * @experimental
+ */
+export function backoffDelay(attempts: number, baseMs: number, maxMs: number, random: () => number = Math.random): number {
+  const exponential = Math.min(maxMs, baseMs * 2 ** Math.max(0, attempts - 1));
+  return Math.round(exponential * (0.5 + random() / 2));
+}
+
+interface Resolved {
+  store: OutboxStore;
+  publishers: readonly EventPublisher[];
+  batchSize: number;
+  maxAttempts: number;
+  leaseMs: number;
+  publishTimeoutMs: number;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+  logger: Logger;
+  now: () => Date;
+  random: () => number;
+}
+
+function resolve(options: RelayOptions): Resolved {
+  const store = requireOutboxStore(options.store, options.publishers);
+  const r: Resolved = {
+    store,
+    publishers: options.publishers,
+    batchSize: options.batchSize ?? 20,
+    maxAttempts: options.maxAttempts ?? 10,
+    leaseMs: options.leaseMs ?? 120_000,
+    publishTimeoutMs: options.publishTimeoutMs ?? 30_000,
+    backoffBaseMs: options.backoffBaseMs ?? 180_000,
+    backoffMaxMs: options.backoffMaxMs ?? 43_200_000,
+    logger: options.logger ?? console,
+    now: options.now ?? (() => new Date()),
+    random: options.random ?? Math.random,
+  };
+  if (r.publishTimeoutMs >= r.leaseMs)
+    throw new Error("earful: leaseMs must be longer than publishTimeoutMs, or a slow publish is sent twice.");
+  if (r.maxAttempts < 1 || r.batchSize < 1) throw new Error("earful: maxAttempts and batchSize must be at least 1.");
+  return r;
+}
+
+async function passFor(r: Resolved, publisher: EventPublisher, signal?: AbortSignal): Promise<PublisherPass> {
+  const pass: PublisherPass = { claimed: 0, delivered: 0, failed: 0, dead: 0 };
+  let claimed: ClaimedDelivery[];
+  try {
+    claimed = await r.store.claimPending(publisher.name, r.batchSize, r.now(), r.leaseMs);
+  } catch (error) {
+    r.logger.warn("earful: could not read the event outbox", { publisher: publisher.name, error: String(error) });
+    return pass;
+  }
+  pass.claimed = claimed.length;
+  for (const delivery of claimed) {
+    if (signal?.aborted) {
+      // Stopping: hand the rest back now rather than leave them leased until the lease runs out.
+      await r.store.markFailed(delivery.eventId, publisher.name, "the relay stopped before sending it", r.now()).catch(() => {});
+      continue;
+    }
+    const ref = { publisher: publisher.name, eventId: delivery.eventId, attempts: delivery.attempts };
+    try {
+      await publisher.publish(
+        { id: delivery.eventId, type: delivery.type, reportId: delivery.reportId, json: delivery.payload },
+        AbortSignal.timeout(r.publishTimeoutMs),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      try {
+        if (delivery.attempts >= r.maxAttempts) {
+          await r.store.markDead(delivery.eventId, publisher.name, message, r.now());
+          pass.dead += 1;
+          (r.logger.error ?? r.logger.warn).call(r.logger, "earful: gave up on an event; re-drive it once the target is fixed", {
+            ...ref,
+            error: message,
+          });
+        } else {
+          const next = new Date(r.now().getTime() + backoffDelay(delivery.attempts, r.backoffBaseMs, r.backoffMaxMs, r.random));
+          await r.store.markFailed(delivery.eventId, publisher.name, message, next);
+          pass.failed += 1;
+          r.logger.warn("earful: event delivery failed; will retry", { ...ref, error: message, nextAttemptAt: next.toISOString() });
+        }
+      } catch (markError) {
+        r.logger.warn("earful: could not record a failed delivery; it is retried when its lease runs out", {
+          ...ref,
+          error: String(markError),
+        });
+      }
+      continue;
+    }
+    try {
+      await r.store.markDelivered(delivery.eventId, publisher.name, r.now());
+      pass.delivered += 1;
+    } catch (error) {
+      // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
+      r.logger.warn("earful: delivered an event but could not record it; it will be sent again", { ...ref, error: String(error) });
+    }
+  }
+  return pass;
+}
+
+async function runPass(r: Resolved, signal?: AbortSignal): Promise<RelayPass> {
+  // Each publisher on its own: a slow or failing one never holds up the others.
+  const passes = await Promise.all(r.publishers.map((p) => passFor(r, p, signal)));
+  return Object.fromEntries(r.publishers.map((p, i) => [p.name, passes[i]!]));
+}
+
+async function statsOf(r: Resolved): Promise<Record<string, OutboxStats>> {
+  const all = await Promise.all(r.publishers.map((p) => r.store.outboxStats(p.name)));
+  return Object.fromEntries(r.publishers.map((p, i) => [p.name, all[i]!]));
+}
+
+/**
+ * One pass over the outbox: leases due deliveries for each publisher, publishes them and records
+ * the outcome. For serverless hosts: run it from a cron job, or after a request. Throws at once when
+ * the store has no outbox.
+ *
+ * @experimental
+ */
+export function relayOnce(options: RelayOptions): Promise<RelayPass> {
+  return runPass(resolve(options));
+}
+
+/** Settings of `startEventRelay`. @experimental */
+export interface EventRelayOptions extends RelayOptions {
+  /** Pause between passes when there was nothing more to do. Default 5 000. */
+  intervalMs?: number;
+  /** Called after every pass with what is waiting per publisher, e.g. to set metrics. */
+  onStats?: (stats: Record<string, OutboxStats>) => void;
+}
+
+/** A running relay. @experimental */
+export interface EventRelay {
+  /** Stops after the publish in progress, and hands back what it had leased but not sent. */
+  stop(): Promise<void>;
+  /** Runs one pass now, alongside the loop. */
+  relayOnce(): Promise<RelayPass>;
+  /** Pending count, dead count and oldest pending time per publisher (for metrics and alerts). */
+  stats(): Promise<Record<string, OutboxStats>>;
+}
+
+/**
+ * Relays events in the background until `stop()`. Throws at once when publishers are configured but
+ * the store has no outbox. With no publishers it does nothing.
+ *
+ * @experimental
+ */
+export function startEventRelay(options: EventRelayOptions): EventRelay {
+  if (options.publishers.length === 0) {
+    return { stop: async () => {}, relayOnce: async () => ({}), stats: async () => ({}) };
+  }
+  const r = resolve(options);
+  const intervalMs = options.intervalMs ?? 5_000;
+  const stopping = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: Promise<void> = Promise.resolve();
+
+  const tick = async () => {
+    let busy = false;
+    try {
+      const pass = await runPass(r, stopping.signal);
+      busy = Object.values(pass).some((p) => p.claimed === r.batchSize);
+      if (options.onStats) options.onStats(await statsOf(r));
+    } catch (error) {
+      r.logger.warn("earful: event relay pass failed", { error: String(error) });
+    }
+    if (!stopping.signal.aborted) schedule(busy ? 0 : intervalMs);
+  };
+  const schedule = (ms: number) => {
+    timer = setTimeout(() => {
+      running = tick();
+    }, ms);
+    // A relay alone must not keep a process alive.
+    timer.unref?.();
+  };
+  schedule(0);
+
+  return {
+    async stop() {
+      stopping.abort();
+      if (timer) clearTimeout(timer);
+      await running;
+    },
+    relayOnce: () => runPass(r),
+    stats: () => statsOf(r),
+  };
+}

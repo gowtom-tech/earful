@@ -6,9 +6,37 @@ export {
   type NotificationQueueOptions,
   scheduledDispatcher,
 } from "./dispatch.js";
+export {
+  anonymizeEventJson,
+  EVENT_SCHEMAS,
+  type EventBuildOptions,
+  type EventFile,
+  eventId,
+  REPORT_CREATED,
+  REPORT_STATUS_CHANGED,
+  type ReportCreatedData,
+  type ReportEvent,
+  type ReportEventType,
+  type ReportStatusChangedData,
+  reportCreatedEvent,
+  reportStatusChangedEvent,
+  type StatusChange,
+  serializeEvent,
+} from "./events.js";
 export { notificationFields, renderText, toIdPrefix } from "./format.js";
 export { attachmentHeaders, createFeedbackHandler, type FeedbackHandler, type FeedbackHandlerOptions, problem } from "./http.js";
+export { type EventsOptions, isOutboxStore, withEvents } from "./outbox.js";
 export { type TokenBucketOptions, TokenBucketRateLimiter } from "./rate-limit.js";
+export {
+  backoffDelay,
+  type EventRelay,
+  type EventRelayOptions,
+  type PublisherPass,
+  type RelayOptions,
+  type RelayPass,
+  relayOnce,
+  startEventRelay,
+} from "./relay.js";
 export * from "./rules.js";
 export { type SanitizeError, type SanitizeOptions, type SanitizeResult, sanitizeStructure } from "./sanitize.js";
 export {

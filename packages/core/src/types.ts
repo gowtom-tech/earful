@@ -2,6 +2,8 @@
  * The extension points. A storage or notification adapter implements one of these small
  * interfaces and nothing else; see docs/adapters.md.
  */
+
+import type { StatusChange } from "./events.js";
 import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
@@ -138,7 +140,7 @@ export interface RateLimiter {
 export interface Logger {
   info(message: string, data?: Record<string, unknown>): void;
   warn(message: string, data?: Record<string, unknown>): void;
-  /** For dangerous settings and withheld files. Falls back to `warn` when absent. */
+  /** For dangerous settings, withheld files and events given up on. Falls back to `warn` when absent. */
   error?(message: string, data?: Record<string, unknown>): void;
 }
 
@@ -202,4 +204,102 @@ export interface AttachmentOptions {
   dangerouslyFailOpenOnScanError?: boolean;
   /** Keep the samples of video timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) instead of zeroing them: their GPS stays. */
   dangerouslyAllowMetadataTracks?: boolean;
+}
+
+/**
+ * An event on its way to one publisher. `json` is the exact CloudEvent to send (sign these bytes);
+ * `id` is its stable idempotency key.
+ *
+ * @experimental
+ */
+export interface OutboxEvent {
+  id: string;
+  type: string;
+  /** The report id (the CloudEvents `subject`). */
+  reportId: string;
+  json: string;
+}
+
+/**
+ * Sends events somewhere durable (a webhook, a queue). Unlike a `Notifier` it **throws** when the
+ * event was not accepted, so the relay retries it. Consumers get each event at least once: they
+ * must treat `event.id` as an idempotency key.
+ *
+ * @experimental
+ */
+export interface EventPublisher {
+  /** Stable: deliveries are recorded under it. Renaming a publisher strands its pending events. */
+  readonly name: string;
+  /** Carry the reply email in this publisher's events. Default false (docs/events.md#privacy). */
+  readonly includeContactEmail?: boolean;
+  publish(event: OutboxEvent, signal: AbortSignal): Promise<void>;
+}
+
+/** One delivery to write: an event for one publisher. @experimental */
+export interface OutboxEntry {
+  eventId: string;
+  publisher: string;
+  type: string;
+  reportId: string;
+  /** The serialised CloudEvent. */
+  payload: string;
+  createdAt: Date;
+}
+
+/** A delivery the relay has leased. @experimental */
+export interface ClaimedDelivery extends OutboxEntry {
+  /** Attempts so far, counting this one. */
+  attempts: number;
+}
+
+/** What is waiting for one publisher. @experimental */
+export interface OutboxStats {
+  pending: number;
+  dead: number;
+  /** When the oldest pending delivery was written; null when nothing is pending. */
+  oldestPendingAt: Date | null;
+}
+
+/** Which dead deliveries to send again. @experimental */
+export interface RedriveFilter {
+  publisher?: string;
+  eventId?: string;
+}
+
+/**
+ * The transactional outbox: deliveries are written **in the same write** as the report or status
+ * change they describe, so an event exists exactly when its change does. One delivery per (event,
+ * publisher), so one failing target never blocks or duplicates the others. The MongoDB, PostgreSQL
+ * and memory stores implement it.
+ *
+ * @experimental
+ */
+export interface OutboxStore extends TriageStore {
+  /** Saves the report and its deliveries atomically; throws (storing neither) when it cannot. */
+  saveWithEvents(report: FeedbackReport, entries: readonly OutboxEntry[]): Promise<void>;
+  /**
+   * Sets the status and writes the deliveries `entries` returns, atomically. `entries` is called
+   * with the change as the store sees it (previous status, next sequence) and may return none.
+   * False when there is no such report.
+   */
+  setStatusWithEvents(
+    id: string,
+    status: FeedbackStatus,
+    resolution: string | null,
+    entries: (change: StatusChange) => readonly OutboxEntry[],
+  ): Promise<boolean>;
+  /**
+   * Leases up to `limit` pending deliveries for `publisher` that are due at `now`, until
+   * `now + leaseMs`, and counts the attempt. A leased delivery is not handed out again until the
+   * lease runs out, so several relays can share a store.
+   */
+  claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]>;
+  markDelivered(eventId: string, publisher: string, at: Date): Promise<void>;
+  /** Releases the lease and schedules the next attempt. */
+  markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void>;
+  /** Gives up: the delivery stays, dead, until it is re-driven. */
+  markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void>;
+  /** Makes matching dead deliveries pending again, due at `now`, with their attempts reset. Returns how many. */
+  redrive(filter: RedriveFilter, now: Date): Promise<number>;
+  outboxStats(publisher: string): Promise<OutboxStats>;
 }

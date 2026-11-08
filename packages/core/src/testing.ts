@@ -2,9 +2,12 @@
  * In-memory adapters for tests and local development. Not for production: everything is lost on
  * restart.
  */
+import { anonymizeEventJson, type StatusChange } from "./events.js";
 import { toIdPrefix } from "./format.js";
 import type {
   AcceptedFile,
+  ClaimedDelivery,
+  EventPublisher,
   FeedbackNotification,
   FeedbackReport,
   FeedbackStatus,
@@ -12,17 +15,140 @@ import type {
   FileStore,
   ListOptions,
   Notifier,
+  OutboxEntry,
+  OutboxEvent,
+  OutboxStats,
+  OutboxStore,
+  RedriveFilter,
   ScanVerdict,
   StoredFile,
-  TriageStore,
 } from "./types.js";
 
-export class MemoryFeedbackStore implements TriageStore {
+/** A delivery in the memory outbox. @experimental */
+export interface MemoryDelivery extends OutboxEntry {
+  state: "pending" | "delivered" | "dead";
+  attempts: number;
+  nextAttemptAt: Date;
+  lockedUntil: Date;
+  deliveredAt: Date | null;
+  deadAt: Date | null;
+  lastError: string | null;
+}
+
+/** Reports, and their outbox, in memory. Implements every store capability, the outbox included. */
+export class MemoryFeedbackStore implements OutboxStore {
   readonly reports = new Map<string, FeedbackReport>();
+  /** Every delivery, by `${eventId} ${publisher}`. @experimental */
+  readonly outbox = new Map<string, MemoryDelivery>();
+  private readonly statusChanges = new Map<string, number>();
 
   async save(report: FeedbackReport): Promise<void> {
     if (this.reports.has(report.id)) throw new Error(`A report with id ${report.id} already exists.`);
     this.reports.set(report.id, structuredClone(report));
+  }
+
+  /** @experimental */
+  async saveWithEvents(report: FeedbackReport, entries: readonly OutboxEntry[]): Promise<void> {
+    await this.save(report);
+    for (const entry of entries) this.addDelivery(entry);
+  }
+
+  /** @experimental */
+  async setStatusWithEvents(
+    id: string,
+    status: FeedbackStatus,
+    resolution: string | null,
+    entries: (change: StatusChange) => readonly OutboxEntry[],
+  ): Promise<boolean> {
+    const report = this.reports.get(id);
+    if (!report) return false;
+    const previousStatus = report.status;
+    const sequence = (this.statusChanges.get(id) ?? 0) + 1;
+    const changedAt = new Date();
+    const written = entries({ reportId: id, previousStatus, status, resolution, changedAt, sequence });
+    report.status = status;
+    report.resolution = resolution;
+    report.resolvedAt = status === "new" ? null : changedAt;
+    if (written.length > 0) {
+      this.statusChanges.set(id, sequence);
+      for (const entry of written) this.addDelivery(entry);
+    }
+    return true;
+  }
+
+  private addDelivery(entry: OutboxEntry) {
+    const key = `${entry.eventId} ${entry.publisher}`;
+    if (this.outbox.has(key)) throw new Error(`Delivery ${key} already exists.`);
+    this.outbox.set(key, {
+      ...entry,
+      state: "pending",
+      attempts: 0,
+      nextAttemptAt: entry.createdAt,
+      lockedUntil: new Date(0),
+      deliveredAt: null,
+      deadAt: null,
+      lastError: null,
+    });
+  }
+
+  /** @experimental */
+  async claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]> {
+    const due = [...this.outbox.values()]
+      .filter((d) => d.publisher === publisher && d.state === "pending" && d.nextAttemptAt <= now && d.lockedUntil <= now)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit);
+    return due.map((d) => {
+      d.attempts += 1;
+      d.lockedUntil = new Date(now.getTime() + leaseMs);
+      const { eventId, publisher: p, type, reportId, payload, createdAt, attempts } = d;
+      return { eventId, publisher: p, type, reportId, payload, createdAt, attempts };
+    });
+  }
+
+  private delivery(eventId: string, publisher: string): MemoryDelivery | undefined {
+    return this.outbox.get(`${eventId} ${publisher}`);
+  }
+
+  /** @experimental */
+  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
+    const d = this.delivery(eventId, publisher);
+    if (!d) return;
+    Object.assign(d, { state: "delivered", deliveredAt: at, lockedUntil: new Date(0), lastError: null });
+  }
+
+  /** @experimental */
+  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
+    const d = this.delivery(eventId, publisher);
+    if (d?.state !== "pending") return;
+    Object.assign(d, { nextAttemptAt, lockedUntil: new Date(0), lastError: error });
+  }
+
+  /** @experimental */
+  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
+    const d = this.delivery(eventId, publisher);
+    if (d?.state !== "pending") return;
+    Object.assign(d, { state: "dead", deadAt: at, lockedUntil: new Date(0), lastError: error });
+  }
+
+  /** @experimental */
+  async redrive(filter: RedriveFilter, now: Date): Promise<number> {
+    let count = 0;
+    for (const d of this.outbox.values()) {
+      if (d.state !== "dead") continue;
+      if (filter.publisher !== undefined && d.publisher !== filter.publisher) continue;
+      if (filter.eventId !== undefined && d.eventId !== filter.eventId) continue;
+      Object.assign(d, { state: "pending", attempts: 0, nextAttemptAt: now, lockedUntil: new Date(0), deadAt: null });
+      count += 1;
+    }
+    return count;
+  }
+
+  /** @experimental */
+  async outboxStats(publisher: string): Promise<OutboxStats> {
+    const mine = [...this.outbox.values()].filter((d) => d.publisher === publisher);
+    const pending = mine.filter((d) => d.state === "pending");
+    const oldest = pending.reduce<Date | null>((min, d) => (min === null || d.createdAt < min ? d.createdAt : min), null);
+    return { pending: pending.length, dead: mine.filter((d) => d.state === "dead").length, oldestPendingAt: oldest };
   }
 
   async list(options: ListOptions = {}): Promise<FeedbackReport[]> {
@@ -41,12 +167,7 @@ export class MemoryFeedbackStore implements TriageStore {
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
-    const report = this.reports.get(id);
-    if (!report) return false;
-    report.status = status;
-    report.resolution = resolution;
-    report.resolvedAt = status === "new" ? null : new Date();
-    return true;
+    return this.setStatusWithEvents(id, status, resolution, () => []);
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
@@ -60,6 +181,7 @@ export class MemoryFeedbackStore implements TriageStore {
       report.contactEmail = null;
       report.userAgent = null;
       report.files = [];
+      for (const d of this.outbox.values()) if (d.reportId === report.id) d.payload = anonymizeEventJson(d.payload);
     }
     return { reports, fileKeys };
   }
@@ -92,6 +214,25 @@ export class RecordingNotifier implements Notifier {
 
   async notify(notification: FeedbackNotification): Promise<void> {
     this.notifications.push(notification);
+  }
+}
+
+/**
+ * Remembers every event it is given, and can be made to fail: `down = true` throws, like a
+ * target that is unreachable. @experimental
+ */
+export class RecordingPublisher implements EventPublisher {
+  readonly events: OutboxEvent[] = [];
+  down = false;
+
+  constructor(
+    readonly name = "recording",
+    readonly includeContactEmail = false,
+  ) {}
+
+  async publish(event: OutboxEvent): Promise<void> {
+    if (this.down) throw new Error(`${this.name} is down`);
+    this.events.push(event);
   }
 }
 
