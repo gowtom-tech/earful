@@ -1,8 +1,10 @@
 import {
   anonymizeEventJson,
   type ClaimedDelivery,
+  FEEDBACK_STATUSES,
   type FeedbackReport,
   type FeedbackStatus,
+  isOpenStatus,
   type ListOptions,
   type OutboxEntry,
   type OutboxStats,
@@ -62,8 +64,6 @@ export interface MongoFeedbackStoreOptions {
   collection?: string;
 }
 
-const STATUSES: readonly FeedbackStatus[] = ["new", "addressed", "dismissed"];
-
 const EPOCH = new Date(0);
 const WITHOUT_OUTBOX = { projection: { outbox: 0, statusChangeCount: 0 } } as const;
 const reportIdOf = (eventId: string) => eventId.slice(0, eventId.indexOf(":"));
@@ -109,14 +109,14 @@ export class MongoFeedbackStore implements OutboxStore {
     resolution: string | null,
     entries: (change: StatusChange) => readonly OutboxEntry[],
   ): Promise<boolean> {
-    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     for (let attempt = 0; attempt < 10; attempt++) {
       const doc = await this.collection.findOne({ _id: id }, { projection: { status: 1, statusChangeCount: 1 } });
       if (!doc) return false;
       const count = doc.statusChangeCount ?? 0;
       const changedAt = new Date();
       const written = entries({ reportId: id, previousStatus: doc.status, status, resolution, changedAt, sequence: count + 1 });
-      const update: UpdateFilter<FeedbackDocument> = { $set: { status, resolution, resolvedAt: status === "new" ? null : changedAt } };
+      const update: UpdateFilter<FeedbackDocument> = { $set: { status, resolution, resolvedAt: isOpenStatus(status) ? null : changedAt } };
       if (written.length > 0) {
         update.$set = { ...update.$set, statusChangeCount: count + 1 };
         update.$push = { outbox: { $each: written.map(toDelivery) } };
@@ -304,10 +304,10 @@ export class MongoFeedbackStore implements OutboxStore {
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
-    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     const result = await this.collection.updateOne(
       { _id: id },
-      { $set: { status, resolution, resolvedAt: status === "new" ? null : new Date() } },
+      { $set: { status, resolution, resolvedAt: isOpenStatus(status) ? null : new Date() } },
     );
     return result.matchedCount === 1;
   }

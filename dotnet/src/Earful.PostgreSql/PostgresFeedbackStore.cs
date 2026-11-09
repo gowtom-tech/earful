@@ -175,7 +175,7 @@ namespace Earful.PostgreSql
         {
             ArgumentNullException.ThrowIfNull(entries);
             if (!FeedbackStatus.IsValid(status))
-                throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+                throw new ArgumentOutOfRangeException(nameof(status), status, "new | in_progress | declined | addressed | dismissed");
             for (var attempt = 0; attempt < 10; attempt++)
             {
                 string previous;
@@ -202,7 +202,7 @@ namespace Earful.PostgreSql
                 command.Parameters.Add(new NpgsqlParameter { Value = id });
                 command.Parameters.Add(new NpgsqlParameter { Value = status });
                 command.Parameters.Add(Text(resolution));
-                command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = status == FeedbackStatus.New ? DBNull.Value : changedAt.UtcDateTime });
+                command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = FeedbackStatus.IsOpen(status) ? DBNull.Value : changedAt.UtcDateTime });
                 command.Parameters.Add(new NpgsqlParameter { Value = written.Count > 0 ? count + 1 : count });
                 command.Parameters.Add(new NpgsqlParameter { Value = previous });
                 command.Parameters.Add(new NpgsqlParameter { Value = count });
@@ -363,12 +363,12 @@ namespace Earful.PostgreSql
         public async Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default)
         {
             if (!FeedbackStatus.IsValid(status))
-                throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+                throw new ArgumentOutOfRangeException(nameof(status), status, "new | in_progress | declined | addressed | dismissed");
 
             // With events off there is nothing to number, so this needs neither the change count nor
             // the outbox, and works on a table the events migration has not reached.
             await using var command = _dataSource.CreateCommand(
-                $"UPDATE {_table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1");
+                $"UPDATE {_table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 IN ('new', 'in_progress') THEN NULL ELSE now() END WHERE id = $1");
             command.Parameters.Add(new NpgsqlParameter { Value = id });
             command.Parameters.Add(new NpgsqlParameter { Value = status });
             command.Parameters.Add(Text(resolution));

@@ -137,6 +137,9 @@ export interface EventsOptions {
 // @public (undocumented)
 export const extensionOf: (kind: FileKind) => string;
 
+// @public
+export const FEEDBACK_STATUSES: readonly FeedbackStatus[];
+
 // @public (undocumented)
 export type FeedbackHandler = ((request: Request) => Promise<Response>) & {
     service: FeedbackService;
@@ -219,7 +222,7 @@ export interface FeedbackServiceOptions {
 }
 
 // @public (undocumented)
-export type FeedbackStatus = "new" | "addressed" | "dismissed";
+export type FeedbackStatus = "new" | "in_progress" | "declined" | "addressed" | "dismissed";
 
 // @public
 export interface FeedbackStore {
@@ -273,6 +276,9 @@ export const IMAGE_MIME_TYPES: readonly string[];
 
 // @public
 export const inlineDispatcher: Dispatcher;
+
+// @public
+export function isOpenStatus(status: string): boolean;
 
 // @public
 export function isOutboxStore(store: unknown): store is OutboxStore;

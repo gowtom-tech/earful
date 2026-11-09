@@ -4,6 +4,7 @@
  */
 import { anonymizeEventJson, type StatusChange } from "./events.js";
 import { toIdPrefix } from "./format.js";
+import { isOpenStatus } from "./statuses.js";
 import type {
   AcceptedFile,
   ClaimedDelivery,
@@ -70,7 +71,7 @@ export class MemoryFeedbackStore implements OutboxStore {
     const written = entries({ reportId: id, previousStatus, status, resolution, changedAt, sequence });
     report.status = status;
     report.resolution = resolution;
-    report.resolvedAt = status === "new" ? null : changedAt;
+    report.resolvedAt = isOpenStatus(status) ? null : changedAt;
     if (written.length > 0) {
       this.statusChanges.set(id, sequence);
       for (const entry of written) this.addDelivery(entry);

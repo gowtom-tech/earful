@@ -8,7 +8,7 @@
     "status": {
       "type": "string",
       "minLength": 1,
-      "description": "A triage status. An open set: today new, addressed or dismissed; more will come (e.g. in_progress, declined). Consumers must accept values they do not know."
+      "description": "A triage status. An open set: new, in_progress, declined, addressed or dismissed; more will come. Consumers must accept values they do not know."
     }
   },
   "additionalProperties": false,

@@ -6,7 +6,7 @@ import type { StatusChange, StatusChangeDetails } from "./events.js";
 import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
-export type FeedbackStatus = "new" | "addressed" | "dismissed";
+export type FeedbackStatus = "new" | "in_progress" | "declined" | "addressed" | "dismissed";
 
 /** A file kept in private storage, as recorded on the report. */
 export interface StoredFile {

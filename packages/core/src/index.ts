@@ -49,6 +49,7 @@ export {
   type SubmitResult,
 } from "./service.js";
 export { contentTypeOf, extensionOf, type FileKind, isVideo, sniffFile } from "./sniff.js";
+export { FEEDBACK_STATUSES, isOpenStatus } from "./statuses.js";
 export type * from "./types.js";
 export {
   type FilePolicy,

@@ -81,7 +81,7 @@ public sealed class MemoryFeedbackStore : IOutboxStore
             var sequence = _statusChanges.GetValueOrDefault(id) + 1;
             var changedAt = DateTimeOffset.UtcNow;
             var written = entries(new StatusChange(id, report.Status, status, resolution, changedAt, sequence));
-            Reports[id] = report with { Status = status, Resolution = resolution, ResolvedAt = status == FeedbackStatus.New ? null : changedAt };
+            Reports[id] = report with { Status = status, Resolution = resolution, ResolvedAt = FeedbackStatus.IsOpen(status) ? null : changedAt };
             if (written.Count > 0)
             {
                 _statusChanges[id] = sequence;

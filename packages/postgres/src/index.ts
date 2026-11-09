@@ -2,9 +2,11 @@ import {
   type AcceptedFile,
   anonymizeEventJson,
   type ClaimedDelivery,
+  FEEDBACK_STATUSES,
   type FeedbackReport,
   type FeedbackStatus,
   type FileStore,
+  isOpenStatus,
   type ListOptions,
   type OutboxEntry,
   type OutboxStats,
@@ -57,8 +59,6 @@ function identifier(name: string): string {
   if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(name)) throw new Error(`Not a safe table name: ${name}`);
   return name;
 }
-
-const STATUSES: readonly FeedbackStatus[] = ["new", "addressed", "dismissed"];
 
 export interface PostgresFeedbackStoreOptions {
   /** Default "feedback_reports". Same schema as the .NET Earful.PostgreSql store. */
@@ -223,7 +223,7 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
     resolution: string | null,
     entries: (change: StatusChange) => readonly OutboxEntry[],
   ): Promise<boolean> {
-    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     for (let attempt = 0; attempt < 10; attempt++) {
       const { rows } = await this.#db.query(`SELECT status, status_change_count FROM ${this.#table} WHERE id = $1`, [id]);
       const current = rows[0];
@@ -240,7 +240,7 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
         id,
         status,
         resolution,
-        status === "new" ? null : changedAt,
+        isOpenStatus(status) ? null : changedAt,
         written.length > 0 ? count + 1 : count,
         previousStatus,
         count,
@@ -374,11 +374,11 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
-    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     // With events off there is nothing to number, so this needs neither the change count nor the
     // outbox, and works on a table the events migration has not reached.
     const { rowCount } = await this.#db.query(
-      `UPDATE ${this.#table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1`,
+      `UPDATE ${this.#table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 IN ('new', 'in_progress') THEN NULL ELSE now() END WHERE id = $1`,
       [id, status, resolution],
     );
     return rowCount === 1;

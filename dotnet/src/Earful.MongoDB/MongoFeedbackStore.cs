@@ -84,11 +84,11 @@ public sealed class MongoFeedbackStore : IOutboxStore
     public async Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default)
     {
         if (!FeedbackStatus.IsValid(status))
-            throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+            throw new ArgumentOutOfRangeException(nameof(status), status, "new | in_progress | declined | addressed | dismissed");
         var update = Builders<BsonDocument>.Update
             .Set("status", status)
             .Set("resolution", resolution is null ? BsonNull.Value : (BsonValue)resolution)
-            .Set("resolvedAt", status == FeedbackStatus.New ? BsonNull.Value : (BsonValue)DateTime.UtcNow);
+            .Set("resolvedAt", FeedbackStatus.IsOpen(status) ? BsonNull.Value : (BsonValue)DateTime.UtcNow);
         var result = await _collection.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", id.ToString("D")), update, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return result.MatchedCount == 1;
@@ -161,7 +161,7 @@ public sealed class MongoFeedbackStore : IOutboxStore
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (!FeedbackStatus.IsValid(status))
-            throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+            throw new ArgumentOutOfRangeException(nameof(status), status, "new | in_progress | declined | addressed | dismissed");
         var key = id.ToString("D");
         for (var attempt = 0; attempt < 10; attempt++)
         {
@@ -178,7 +178,7 @@ public sealed class MongoFeedbackStore : IOutboxStore
             {
                 ["status"] = status,
                 ["resolution"] = Nullable(resolution),
-                ["resolvedAt"] = status == FeedbackStatus.New ? BsonNull.Value : changedAt.UtcDateTime,
+                ["resolvedAt"] = FeedbackStatus.IsOpen(status) ? BsonNull.Value : changedAt.UtcDateTime,
             };
             var update = new BsonDocument("$set", set);
             if (written.Count > 0)

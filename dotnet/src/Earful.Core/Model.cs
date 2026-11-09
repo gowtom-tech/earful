@@ -6,14 +6,29 @@ public static class FeedbackStatus
     /// <summary>Not looked at yet (every report starts here).</summary>
     public const string New = "new";
 
+    /// <summary>Someone (a person or an agent) is working on it. Still open.</summary>
+    public const string InProgress = "in_progress";
+
     /// <summary>Acted on.</summary>
     public const string Addressed = "addressed";
 
-    /// <summary>Looked at, nothing to do.</summary>
+    /// <summary>Looked at and judged not worth doing. Owners may revisit it and reopen it.</summary>
+    public const string Declined = "declined";
+
+    /// <summary>Looked at, nothing to do (spam, a duplicate).</summary>
     public const string Dismissed = "dismissed";
 
-    /// <summary>Whether <paramref name="status"/> is one of the three.</summary>
-    public static bool IsValid(string? status) => status is New or Addressed or Dismissed;
+    /// <summary>Every status, in workflow order.</summary>
+    public static IReadOnlyList<string> All { get; } = [New, InProgress, Addressed, Declined, Dismissed];
+
+    /// <summary>Whether <paramref name="status"/> is one of <see cref="All"/>.</summary>
+    public static bool IsValid(string? status) => status is New or InProgress or Addressed or Declined or Dismissed;
+
+    /// <summary>
+    /// Whether the report is still open: <see cref="New"/> or <see cref="InProgress"/>. Open reports
+    /// have no resolution time; every other status sets it.
+    /// </summary>
+    public static bool IsOpen(string? status) => status is New or InProgress;
 }
 
 /// <summary>A file kept in private storage, as recorded on the report.</summary>

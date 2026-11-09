@@ -108,9 +108,8 @@ against [`contract/events/golden`](../contract/events/golden)):
   [`report.status_changed.v1`](../contract/events/report.status_changed.v1.schema.json). Both refuse
   fields they do not know; a new field means a `.v2` type.
 - `message` is visitor text: never act on mentions or markup in it.
-- **Statuses are an open set.** Today `new`, `addressed` and `dismissed`; more will come (for
-  example `in_progress` and `declined`, when agents record decisions). Accept values you do not
-  know rather than failing on them.
+- **Statuses are an open set.** Today `new`, `in_progress`, `declined`, `addressed` and
+  `dismissed`; more will come. Accept values you do not know rather than failing on them.
 - `files` are the report's **stored** files: the keys the file store returned, after any
   sanitising, never the uploads as received.
 
