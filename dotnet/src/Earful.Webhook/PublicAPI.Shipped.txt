@@ -1,0 +1,27 @@
+#nullable enable
+[EARFUL001]Earful.Webhook.StandardWebhooks
+[EARFUL001]Earful.Webhook.WebhookPublisher
+[EARFUL001]Earful.Webhook.WebhookPublisher.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Webhook.WebhookPublisher.Name.get -> string!
+[EARFUL001]Earful.Webhook.WebhookPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.Webhook.WebhookPublisher.WebhookPublisher(System.Net.Http.HttpClient! http, Earful.Webhook.WebhookPublisherOptions! options, System.TimeProvider? timeProvider = null) -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.IncludeContactEmail.set -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Name.get -> string!
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Name.set -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Secret.get -> string?
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Secret.set -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Timeout.get -> System.TimeSpan
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Timeout.set -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Url.get -> System.Uri?
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.Url.set -> void
+[EARFUL001]Earful.Webhook.WebhookPublisherOptions.WebhookPublisherOptions() -> void
+[EARFUL001]Earful.Webhook.WebhookVerificationException
+[EARFUL001]Earful.Webhook.WebhookVerificationException.WebhookVerificationException() -> void
+[EARFUL001]Earful.Webhook.WebhookVerificationException.WebhookVerificationException(string! message) -> void
+[EARFUL001]Earful.Webhook.WebhookVerificationException.WebhookVerificationException(string! message, System.Exception! inner) -> void
+[EARFUL001]Microsoft.Extensions.DependencyInjection.WebhookEarfulBuilderExtensions
+[EARFUL001]static Earful.Webhook.StandardWebhooks.Sign(string! secret, string! messageId, long timestamp, string! body) -> string!
+[EARFUL001]static Earful.Webhook.StandardWebhooks.Verify(string! secret, System.Func<string!, string?>! header, string! body, System.DateTimeOffset now, System.TimeSpan? tolerance = null) -> void
+[EARFUL001]static Microsoft.Extensions.DependencyInjection.WebhookEarfulBuilderExtensions.AddWebhookPublisher(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Webhook.WebhookPublisherOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

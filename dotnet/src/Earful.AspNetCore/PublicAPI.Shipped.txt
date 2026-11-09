@@ -1,0 +1,48 @@
+#nullable enable
+Earful.AspNetCore.FeedbackAccepted
+Earful.AspNetCore.FeedbackAccepted.<Clone>$() -> Earful.AspNetCore.FeedbackAccepted!
+Earful.AspNetCore.FeedbackAccepted.Deconstruct(out System.Guid Id) -> void
+Earful.AspNetCore.FeedbackAccepted.Equals(Earful.AspNetCore.FeedbackAccepted? other) -> bool
+Earful.AspNetCore.FeedbackAccepted.FeedbackAccepted(System.Guid Id) -> void
+Earful.AspNetCore.FeedbackAccepted.Id.get -> System.Guid
+Earful.AspNetCore.FeedbackAccepted.Id.init -> void
+Earful.AspNetCore.FeedbackEndpointOptions
+Earful.AspNetCore.FeedbackEndpointOptions.ClientKey.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, string!>?
+Earful.AspNetCore.FeedbackEndpointOptions.ClientKey.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.DisableRateLimit.get -> bool
+Earful.AspNetCore.FeedbackEndpointOptions.DisableRateLimit.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.EndpointName.get -> string!
+Earful.AspNetCore.FeedbackEndpointOptions.EndpointName.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.FeedbackEndpointOptions() -> void
+Earful.AspNetCore.FeedbackEndpointOptions.Identify.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, System.Threading.Tasks.ValueTask<Earful.SubmissionContext?>>?
+Earful.AspNetCore.FeedbackEndpointOptions.Identify.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.RateLimiter.get -> Earful.IFeedbackRateLimiter?
+Earful.AspNetCore.FeedbackEndpointOptions.RateLimiter.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.Service.get -> Earful.FeedbackService?
+Earful.AspNetCore.FeedbackEndpointOptions.Service.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.StoreUserAgent.get -> bool
+Earful.AspNetCore.FeedbackEndpointOptions.StoreUserAgent.set -> void
+Earful.AspNetCore.FeedbackEndpointRouteBuilderExtensions
+Earful.AspNetCore.FeedbackSubmissionBody
+Earful.AspNetCore.FeedbackSubmissionBody.<Clone>$() -> Earful.AspNetCore.FeedbackSubmissionBody!
+Earful.AspNetCore.FeedbackSubmissionBody.Category.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.Category.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.ContactEmail.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.ContactEmail.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.Equals(Earful.AspNetCore.FeedbackSubmissionBody? other) -> bool
+Earful.AspNetCore.FeedbackSubmissionBody.FeedbackSubmissionBody() -> void
+Earful.AspNetCore.FeedbackSubmissionBody.Message.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.Message.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.Page.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.Page.init -> void
+override Earful.AspNetCore.FeedbackAccepted.Equals(object? obj) -> bool
+override Earful.AspNetCore.FeedbackAccepted.GetHashCode() -> int
+override Earful.AspNetCore.FeedbackAccepted.ToString() -> string!
+override Earful.AspNetCore.FeedbackSubmissionBody.Equals(object? obj) -> bool
+override Earful.AspNetCore.FeedbackSubmissionBody.GetHashCode() -> int
+override Earful.AspNetCore.FeedbackSubmissionBody.ToString() -> string!
+static Earful.AspNetCore.FeedbackAccepted.operator !=(Earful.AspNetCore.FeedbackAccepted? left, Earful.AspNetCore.FeedbackAccepted? right) -> bool
+static Earful.AspNetCore.FeedbackAccepted.operator ==(Earful.AspNetCore.FeedbackAccepted? left, Earful.AspNetCore.FeedbackAccepted? right) -> bool
+static Earful.AspNetCore.FeedbackEndpointRouteBuilderExtensions.MapEarful(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern, System.Action<Earful.AspNetCore.FeedbackEndpointOptions!>? configure = null) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Earful.AspNetCore.FeedbackSubmissionBody.operator !=(Earful.AspNetCore.FeedbackSubmissionBody? left, Earful.AspNetCore.FeedbackSubmissionBody? right) -> bool
+static Earful.AspNetCore.FeedbackSubmissionBody.operator ==(Earful.AspNetCore.FeedbackSubmissionBody? left, Earful.AspNetCore.FeedbackSubmissionBody? right) -> bool

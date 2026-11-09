@@ -1,0 +1,30 @@
+#nullable enable
+[EARFUL001]Earful.Aws.SnsPublisher
+[EARFUL001]Earful.Aws.SnsPublisher.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Aws.SnsPublisher.Name.get -> string!
+[EARFUL001]Earful.Aws.SnsPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.Aws.SnsPublisher.SnsPublisher(Amazon.SimpleNotificationService.IAmazonSimpleNotificationService! client, Earful.Aws.SnsPublisherOptions! options) -> void
+[EARFUL001]Earful.Aws.SnsPublisherOptions
+[EARFUL001]Earful.Aws.SnsPublisherOptions.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Aws.SnsPublisherOptions.IncludeContactEmail.set -> void
+[EARFUL001]Earful.Aws.SnsPublisherOptions.Name.get -> string!
+[EARFUL001]Earful.Aws.SnsPublisherOptions.Name.set -> void
+[EARFUL001]Earful.Aws.SnsPublisherOptions.SnsPublisherOptions() -> void
+[EARFUL001]Earful.Aws.SnsPublisherOptions.TopicArn.get -> string?
+[EARFUL001]Earful.Aws.SnsPublisherOptions.TopicArn.set -> void
+[EARFUL001]Earful.Aws.SqsPublisher
+[EARFUL001]Earful.Aws.SqsPublisher.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Aws.SqsPublisher.Name.get -> string!
+[EARFUL001]Earful.Aws.SqsPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.Aws.SqsPublisher.SqsPublisher(Amazon.SQS.IAmazonSQS! client, Earful.Aws.SqsPublisherOptions! options) -> void
+[EARFUL001]Earful.Aws.SqsPublisherOptions
+[EARFUL001]Earful.Aws.SqsPublisherOptions.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Aws.SqsPublisherOptions.IncludeContactEmail.set -> void
+[EARFUL001]Earful.Aws.SqsPublisherOptions.Name.get -> string!
+[EARFUL001]Earful.Aws.SqsPublisherOptions.Name.set -> void
+[EARFUL001]Earful.Aws.SqsPublisherOptions.QueueUrl.get -> string?
+[EARFUL001]Earful.Aws.SqsPublisherOptions.QueueUrl.set -> void
+[EARFUL001]Earful.Aws.SqsPublisherOptions.SqsPublisherOptions() -> void
+[EARFUL001]Microsoft.Extensions.DependencyInjection.AwsEarfulBuilderExtensions
+[EARFUL001]static Microsoft.Extensions.DependencyInjection.AwsEarfulBuilderExtensions.AddSnsPublisher(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Aws.SnsPublisherOptions!>! configure, System.Func<System.IServiceProvider!, Amazon.SimpleNotificationService.IAmazonSimpleNotificationService!>? client = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+[EARFUL001]static Microsoft.Extensions.DependencyInjection.AwsEarfulBuilderExtensions.AddSqsPublisher(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Aws.SqsPublisherOptions!>! configure, System.Func<System.IServiceProvider!, Amazon.SQS.IAmazonSQS!>? client = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

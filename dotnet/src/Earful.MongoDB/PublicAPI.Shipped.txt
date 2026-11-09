@@ -1,0 +1,24 @@
+#nullable enable
+Earful.MongoDB.MongoFeedbackStore
+Earful.MongoDB.MongoFeedbackStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
+Earful.MongoDB.MongoFeedbackStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
+Earful.MongoDB.MongoFeedbackStore.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.MongoDB.MongoFeedbackStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
+Earful.MongoDB.MongoFeedbackStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
+Earful.MongoDB.MongoFeedbackStore.ListAsync(string? status = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.FeedbackReport!>!>!
+Earful.MongoDB.MongoFeedbackStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStore.MongoFeedbackStore(MongoDB.Driver.IMongoDatabase! database, Earful.MongoDB.MongoFeedbackStoreOptions? options = null) -> void
+Earful.MongoDB.MongoFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.MongoDB.MongoFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.MongoDB.MongoFeedbackStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.MongoDB.MongoFeedbackStore.SetStatusAsync(System.Guid id, string! status, string? resolution = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.MongoDB.MongoFeedbackStoreOptions
+Earful.MongoDB.MongoFeedbackStoreOptions.CollectionName.get -> string!
+Earful.MongoDB.MongoFeedbackStoreOptions.CollectionName.set -> void
+Earful.MongoDB.MongoFeedbackStoreOptions.MongoFeedbackStoreOptions() -> void
+Microsoft.Extensions.DependencyInjection.MongoEarfulBuilderExtensions
+static Microsoft.Extensions.DependencyInjection.MongoEarfulBuilderExtensions.AddMongoFeedbackStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, MongoDB.Driver.IMongoDatabase!>! database, System.Action<Earful.MongoDB.MongoFeedbackStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

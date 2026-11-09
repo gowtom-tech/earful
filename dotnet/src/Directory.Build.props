@@ -1,0 +1,11 @@
+<Project>
+  <!-- The published libraries: everything in ../Directory.Build.props, plus the checks that keep their
+       public API compatible from one release to the next. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <ItemGroup>
+    <!-- PublicAPI.Shipped.txt (released) and PublicAPI.Unshipped.txt (since) list every public API;
+         a public change that is not in them fails the build (RS0016, RS0017), so it shows in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

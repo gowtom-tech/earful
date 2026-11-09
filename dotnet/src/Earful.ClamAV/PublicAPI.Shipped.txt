@@ -1,0 +1,20 @@
+#nullable enable
+Earful.ClamAV.ClamAvEarfulBuilderExtensions
+Earful.ClamAV.ClamAvOptions
+Earful.ClamAV.ClamAvOptions.ChunkSize.get -> int
+Earful.ClamAV.ClamAvOptions.ChunkSize.set -> void
+Earful.ClamAV.ClamAvOptions.ClamAvOptions() -> void
+Earful.ClamAV.ClamAvOptions.Host.get -> string!
+Earful.ClamAV.ClamAvOptions.Host.set -> void
+Earful.ClamAV.ClamAvOptions.Port.get -> int
+Earful.ClamAV.ClamAvOptions.Port.set -> void
+Earful.ClamAV.ClamAvOptions.Timeout.get -> System.TimeSpan
+Earful.ClamAV.ClamAvOptions.Timeout.set -> void
+[EARFUL001]Earful.ClamAV.ClamAvScanner
+[EARFUL001]Earful.ClamAV.ClamAvScanner.ClamAvScanner(Earful.ClamAV.ClamAvOptions? options = null) -> void
+[EARFUL001]Earful.ClamAV.ClamAvScanner.Name.get -> string!
+[EARFUL001]Earful.ClamAV.ClamAvScanner.PingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+[EARFUL001]Earful.ClamAV.ClamAvScanner.ScanAsync(Earful.AcceptedFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
+[EARFUL001]Earful.ClamAV.ClamAvScanner.ScanAsync(byte[]! bytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
+[EARFUL001]static Earful.ClamAV.ClamAvEarfulBuilderExtensions.UseClamAvScanner(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.ClamAV.ClamAvOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+[EARFUL001]static Earful.ClamAV.ClamAvScanner.ParseReply(string! reply) -> Earful.ScanVerdict!

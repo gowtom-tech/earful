@@ -1,0 +1,9 @@
+#nullable enable
+Earful.AzureBlob.AzureBlobFileStore
+Earful.AzureBlob.AzureBlobFileStore.AzureBlobFileStore(Azure.Storage.Blobs.BlobContainerClient! container) -> void
+Earful.AzureBlob.AzureBlobFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.AzureBlob.AzureBlobFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.AzureBlob.AzureBlobFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Microsoft.Extensions.DependencyInjection.AzureBlobEarfulBuilderExtensions
+const Earful.AzureBlob.AzureBlobFileStore.DefaultContainerName = "feedback-files" -> string!
+static Microsoft.Extensions.DependencyInjection.AzureBlobEarfulBuilderExtensions.AddAzureBlobFileStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Azure.Storage.Blobs.BlobContainerClient!>! container) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

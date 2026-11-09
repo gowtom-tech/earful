@@ -1,0 +1,27 @@
+#nullable enable
+Earful.Discord.DiscordNotifier
+Earful.Discord.DiscordNotifier.DiscordNotifier(System.Net.Http.HttpClient! http, Earful.Discord.DiscordNotifierOptions! options, Microsoft.Extensions.Logging.ILogger<Earful.Discord.DiscordNotifier!>? logger = null) -> void
+Earful.Discord.DiscordNotifier.Name.get -> string!
+Earful.Discord.DiscordNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Discord.DiscordNotifierOptions
+Earful.Discord.DiscordNotifierOptions.Colors.get -> System.Collections.Generic.IDictionary<string!, int>!
+Earful.Discord.DiscordNotifierOptions.DefaultColor.get -> int
+Earful.Discord.DiscordNotifierOptions.DefaultColor.set -> void
+Earful.Discord.DiscordNotifierOptions.DiscordNotifierOptions() -> void
+Earful.Discord.DiscordNotifierOptions.Emoji.get -> System.Collections.Generic.IDictionary<string!, string!>!
+Earful.Discord.DiscordNotifierOptions.FallbackTimeout.get -> System.TimeSpan
+Earful.Discord.DiscordNotifierOptions.FallbackTimeout.set -> void
+Earful.Discord.DiscordNotifierOptions.MaxRetryWait.get -> System.TimeSpan
+Earful.Discord.DiscordNotifierOptions.MaxRetryWait.set -> void
+Earful.Discord.DiscordNotifierOptions.MentionEveryone.get -> bool
+Earful.Discord.DiscordNotifierOptions.MentionEveryone.set -> void
+Earful.Discord.DiscordNotifierOptions.Timeout.get -> System.TimeSpan
+Earful.Discord.DiscordNotifierOptions.Timeout.set -> void
+Earful.Discord.DiscordNotifierOptions.Username.get -> string?
+Earful.Discord.DiscordNotifierOptions.Username.set -> void
+Earful.Discord.DiscordNotifierOptions.WebhookUrl.get -> string?
+Earful.Discord.DiscordNotifierOptions.WebhookUrl.set -> void
+Earful.Discord.DiscordPayload
+Microsoft.Extensions.DependencyInjection.DiscordEarfulBuilderExtensions
+static Earful.Discord.DiscordPayload.Build(Earful.FeedbackNotification! notification, Earful.Discord.DiscordNotifierOptions! options) -> string!
+static Microsoft.Extensions.DependencyInjection.DiscordEarfulBuilderExtensions.AddDiscordNotifier(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Discord.DiscordNotifierOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

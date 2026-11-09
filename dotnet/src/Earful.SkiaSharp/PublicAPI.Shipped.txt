@@ -1,0 +1,13 @@
+#nullable enable
+Earful.SkiaSharp.SkiaEarfulBuilderExtensions
+[EARFUL001]Earful.SkiaSharp.SkiaReencoder
+[EARFUL001]Earful.SkiaSharp.SkiaReencoder.Name.get -> string!
+[EARFUL001]Earful.SkiaSharp.SkiaReencoder.SanitizeAsync(Earful.AcceptedFile! file, Earful.SanitizeContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AcceptedFile!>!
+[EARFUL001]Earful.SkiaSharp.SkiaReencoder.SkiaReencoder(Earful.SkiaSharp.SkiaReencoderOptions? options = null) -> void
+Earful.SkiaSharp.SkiaReencoderOptions
+Earful.SkiaSharp.SkiaReencoderOptions.JpegQuality.get -> int
+Earful.SkiaSharp.SkiaReencoderOptions.JpegQuality.set -> void
+Earful.SkiaSharp.SkiaReencoderOptions.SkiaReencoderOptions() -> void
+Earful.SkiaSharp.SkiaReencoderOptions.WebpQuality.get -> int
+Earful.SkiaSharp.SkiaReencoderOptions.WebpQuality.set -> void
+[EARFUL001]static Earful.SkiaSharp.SkiaEarfulBuilderExtensions.AddSkiaReencoder(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.SkiaSharp.SkiaReencoderOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

@@ -1,0 +1,52 @@
+#nullable enable
+[EARFUL001]Earful.Amqp.AmqpMessages
+[EARFUL001]Earful.Amqp.AmqpPublisher
+[EARFUL001]Earful.Amqp.AmqpPublisher.AmqpPublisher(Earful.Amqp.AmqpPublisherOptions! options, System.TimeProvider? timeProvider = null) -> void
+[EARFUL001]Earful.Amqp.AmqpPublisher.Dispose() -> void
+[EARFUL001]Earful.Amqp.AmqpPublisher.DisposeAsync() -> System.Threading.Tasks.ValueTask
+[EARFUL001]Earful.Amqp.AmqpPublisher.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Amqp.AmqpPublisher.Name.get -> string!
+[EARFUL001]Earful.Amqp.AmqpPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Address.get -> string!
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Address.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.AmqpPublisherOptions() -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.IncludeContactEmail.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Name.get -> string!
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Name.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.ServiceBusConnectionString.get -> string?
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.ServiceBusConnectionString.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Timeout.get -> System.TimeSpan
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Timeout.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.TokenLifetime.get -> System.TimeSpan
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.TokenLifetime.set -> void
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Url.get -> System.Uri?
+[EARFUL001]Earful.Amqp.AmqpPublisherOptions.Url.set -> void
+[EARFUL001]Earful.Amqp.ServiceBusSas
+[EARFUL001]Earful.Amqp.ServiceBusSettings
+[EARFUL001]Earful.Amqp.ServiceBusSettings.<Clone>$() -> Earful.Amqp.ServiceBusSettings!
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Deconstruct(out string! Host, out int? Port, out string! KeyName, out string! Key, out bool Emulator) -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Emulator.get -> bool
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Emulator.init -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Equals(Earful.Amqp.ServiceBusSettings? other) -> bool
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Host.get -> string!
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Host.init -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Key.get -> string!
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Key.init -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.KeyName.get -> string!
+[EARFUL001]Earful.Amqp.ServiceBusSettings.KeyName.init -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Port.get -> int?
+[EARFUL001]Earful.Amqp.ServiceBusSettings.Port.init -> void
+[EARFUL001]Earful.Amqp.ServiceBusSettings.ServiceBusSettings(string! Host, int? Port, string! KeyName, string! Key, bool Emulator) -> void
+[EARFUL001]Microsoft.Extensions.DependencyInjection.AmqpEarfulBuilderExtensions
+[EARFUL001]override Earful.Amqp.ServiceBusSettings.Equals(object? obj) -> bool
+[EARFUL001]override Earful.Amqp.ServiceBusSettings.GetHashCode() -> int
+[EARFUL001]override Earful.Amqp.ServiceBusSettings.ToString() -> string!
+[EARFUL001]static Earful.Amqp.AmqpMessages.ResolveAddress(string! template, Earful.OutboxEvent! e) -> string!
+[EARFUL001]static Earful.Amqp.AmqpMessages.ToMessage(Earful.OutboxEvent! e) -> Amqp.Message!
+[EARFUL001]static Earful.Amqp.ServiceBusSas.Token(string! audience, string! keyName, string! key, long expiresAt) -> string!
+[EARFUL001]static Earful.Amqp.ServiceBusSettings.Parse(string! connectionString) -> Earful.Amqp.ServiceBusSettings!
+[EARFUL001]static Earful.Amqp.ServiceBusSettings.operator !=(Earful.Amqp.ServiceBusSettings? left, Earful.Amqp.ServiceBusSettings? right) -> bool
+[EARFUL001]static Earful.Amqp.ServiceBusSettings.operator ==(Earful.Amqp.ServiceBusSettings? left, Earful.Amqp.ServiceBusSettings? right) -> bool
+[EARFUL001]static Microsoft.Extensions.DependencyInjection.AmqpEarfulBuilderExtensions.AddAmqpPublisher(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Amqp.AmqpPublisherOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

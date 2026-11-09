@@ -1,0 +1,27 @@
+#nullable enable
+Earful.PostgreSql.PostgresFeedbackStore
+Earful.PostgreSql.PostgresFeedbackStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
+Earful.PostgreSql.PostgresFeedbackStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
+Earful.PostgreSql.PostgresFeedbackStore.EnsureSchemaAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFeedbackStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
+Earful.PostgreSql.PostgresFeedbackStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
+Earful.PostgreSql.PostgresFeedbackStore.ListAsync(string? status = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.FeedbackReport!>!>!
+Earful.PostgreSql.PostgresFeedbackStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStore.PostgresFeedbackStore(Npgsql.NpgsqlDataSource! dataSource, Earful.PostgreSql.PostgresFeedbackStoreOptions? options = null) -> void
+Earful.PostgreSql.PostgresFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.PostgreSql.PostgresFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFeedbackStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFeedbackStore.SchemaSql.get -> string!
+Earful.PostgreSql.PostgresFeedbackStore.SetStatusAsync(System.Guid id, string! status, string? resolution = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.PostgreSql.PostgresFeedbackStoreOptions
+Earful.PostgreSql.PostgresFeedbackStoreOptions.OutboxTableName.get -> string?
+Earful.PostgreSql.PostgresFeedbackStoreOptions.OutboxTableName.set -> void
+Earful.PostgreSql.PostgresFeedbackStoreOptions.PostgresFeedbackStoreOptions() -> void
+Earful.PostgreSql.PostgresFeedbackStoreOptions.TableName.get -> string!
+Earful.PostgreSql.PostgresFeedbackStoreOptions.TableName.set -> void
+Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions
+static Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions.AddPostgresFeedbackStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Npgsql.NpgsqlDataSource!>! dataSource, System.Action<Earful.PostgreSql.PostgresFeedbackStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
