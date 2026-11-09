@@ -154,6 +154,35 @@ public abstract class OutboxStoreTests
     }
 
     [Fact]
+    public async Task Purges_only_deliveries_delivered_before_the_cutoff()
+    {
+        var store = await CreateStoreAsync();
+        var publisher = $"purge-{Guid.NewGuid():N}";
+        var early = NewReport();
+        var late = NewReport();
+        var waiting = NewReport();
+        var dead = NewReport();
+        foreach (var r in new[] { early, late, waiting, dead })
+            await store.SaveWithEventsAsync(r, [Entry(r, publisher)], Ct);
+        var claimed = await store.ClaimPendingAsync(publisher, 10, At(0), Minute, Ct);
+        string Lease(FeedbackReport r) => claimed.Single(d => d.Entry.ReportId == r.Id).Lease;
+        await store.MarkDeliveredAsync(Entry(early, publisher).EventId, publisher, Lease(early), At(1_000), Ct);
+        await store.MarkDeliveredAsync(Entry(late, publisher).EventId, publisher, Lease(late), At(3_000), Ct);
+        await store.MarkDeadAsync(Entry(dead, publisher).EventId, publisher, Lease(dead), "gave up", At(1_000), Ct);
+        await store.ReleaseAsync(Entry(waiting, publisher).EventId, publisher, Lease(waiting), Ct);
+
+        Assert.Equal(1, await store.PurgeDeliveredAsync(At(3_000), Ct)); // delivered exactly at the cutoff stays
+        Assert.Equal(0, await store.PurgeDeliveredAsync(At(3_000), Ct));
+        Assert.Equal(new OutboxStats(1, 1, T0), await store.GetOutboxStatsAsync(publisher, Ct));
+        Assert.Equal(1, await store.RedriveAsync(new RedriveFilter(publisher), At(5_000), Ct)); // the dead one is still there
+        Assert.Equal(1, await store.PurgeDeliveredAsync(At(3_001), Ct));
+        Assert.Equal(
+            new[] { waiting.Id, dead.Id }.Order(),
+            (await store.ClaimPendingAsync(publisher, 10, At(5_000), Minute, Ct)).Select(d => d.Entry.ReportId).Order());
+        Assert.Equal(early.Id, (await store.FindAsync(early.Id.ToString(), Ct))?.Id); // purging events never removes reports
+    }
+
+    [Fact]
     public async Task Releases_a_failed_delivery_and_retries_it_when_due()
     {
         var store = await CreateStoreAsync();
