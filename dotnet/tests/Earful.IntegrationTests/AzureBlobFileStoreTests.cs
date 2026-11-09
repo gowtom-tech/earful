@@ -35,6 +35,31 @@ public sealed class AzureBlobFileStoreTests : IAsyncLifetime
         Assert.NotNull(await store.ReadAsync($"{id}/2.webm", Ct));
     }
 
+    [Fact]
+    public async Task Deletes_keys_that_were_never_stored_without_an_error_even_before_the_container_exists()
+    {
+        // The service cleans up after a failed save by the keys the contract fixes, stored or not, and
+        // the container is only created by the first save: a first submit that fails must not throw here.
+        var store = new AzureBlobFileStore(_container);
+        Assert.False(await _container.ExistsAsync(Ct));
+
+        await store.DeleteAsync([$"{Guid.NewGuid():D}/1.png", $"{Guid.NewGuid():D}/2.webm"], Ct);
+
+        Assert.False(await _container.ExistsAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Deletes_keys_that_were_never_stored_without_an_error()
+    {
+        var store = new AzureBlobFileStore(_container);
+        var id = Guid.NewGuid();
+        await store.SaveAsync(id, [File(FileKind.Png, 0)], Ct);
+
+        await store.DeleteAsync([$"{Guid.NewGuid():D}/1.png", $"{id}/2.webm"], Ct);
+
+        Assert.NotNull(await store.ReadAsync($"{id}/1.png", Ct));
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync() => await _container.DeleteIfExistsAsync();
