@@ -6,11 +6,27 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
-  "files": ["dist", "src"],
-  "scripts": { "build": "tsc -p tsconfig.build.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "peerDependencies": { "@earful/core": "workspace:^" },
-  "devDependencies": { "@earful/core": "workspace:*" },
-  "engines": { "node": ">=20" }
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@earful/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@earful/core": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

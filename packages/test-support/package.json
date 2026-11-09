@@ -6,11 +6,28 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": { "source": "./src/index.ts", "default": "./src/index.ts" },
-    "./corpus": { "source": "./src/corpus.ts", "default": "./src/corpus.ts" },
-    "./fuzz": { "source": "./src/fuzz.ts", "default": "./src/fuzz.ts" }
+    ".": {
+      "source": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./corpus": {
+      "source": "./src/corpus.ts",
+      "default": "./src/corpus.ts"
+    },
+    "./fuzz": {
+      "source": "./src/fuzz.ts",
+      "default": "./src/fuzz.ts"
+    }
   },
-  "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "dependencies": { "@earful/core": "workspace:*", "fast-check": "^4.10.2", "vitest": "^5.1.0" },
-  "devDependencies": { "@types/node": "^24.19.2" }
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@earful/core": "workspace:*",
+    "fast-check": "^4.10.2",
+    "vitest": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
 }
