@@ -81,9 +81,7 @@ describe("fromPostgresJs", () => {
     const store = await fresh(client, name).store();
     const files = await fresh(client, name).files();
     const id = crypto.randomUUID();
-    const stored = await files.save(id, [
-      { index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png", 10) },
-    ]);
+    const stored = await files.save(id, [{ index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png") }]);
     await store.save({
       id,
       category: "bug",

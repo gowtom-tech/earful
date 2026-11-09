@@ -46,9 +46,7 @@ describe("PostgreSQL end to end", () => {
     const store = await freshStore();
     const files = await freshFiles();
     const id = crypto.randomUUID();
-    const stored = await files.save(id, [
-      { index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png", 10) },
-    ]);
+    const stored = await files.save(id, [{ index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png") }]);
     await store.save({
       id,
       category: "bug",
@@ -110,9 +108,7 @@ describe("anonymizeReporter with filesTable", () => {
 
   async function report(store: PostgresFeedbackStore, files: PostgresFileStore, reporterId: string) {
     const id = crypto.randomUUID();
-    const stored = await files.save(id, [
-      { index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png", 10) },
-    ]);
+    const stored = await files.save(id, [{ index: 0, kind: "png", contentType: "image/png", extension: "png", bytes: sampleFile("png") }]);
     await store.save({
       id,
       category: "bug",
