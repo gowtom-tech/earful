@@ -352,6 +352,137 @@ test("a failing notifier never fails the request", async (c) => {
   equal((await c.inspect(id)).report.message, "chat is down", "report kept");
 });
 
+// --- the triage API (docs/triage.md) --------------------------------------------------------
+// Contract hosts mount it at /triage with the single bearer token "contract-token".
+
+const TRIAGE_TOKEN = "contract-token";
+
+function triage(c, path, { method = "GET", token = TRIAGE_TOKEN, body } = {}) {
+  const headers = {};
+  if (token !== null) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return fetch(c.url(`/triage${path}`), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+async function triageJson(res) {
+  const text = await res.text();
+  assert(res.status === 200, `expected 200, got ${res.status}: ${text.slice(0, 300)}`);
+  assert((res.headers.get("content-type") ?? "").includes("application/json"), "triage answers JSON");
+  return JSON.parse(text);
+}
+
+const shortRefOf = (id) => id.replaceAll("-", "").slice(0, 8);
+
+test("triage: every route needs the bearer token", async (c) => {
+  const id = await accepted(await c.postJson({ message: "x" }));
+  for (const [path, method, body] of [
+    ["/reports", "GET"],
+    [`/reports/${id}`, "GET"],
+    [`/reports/${id}/files/1`, "GET"],
+    [`/reports/${id}/status`, "POST", { status: "declined" }],
+  ]) {
+    for (const token of [null, "wrong-token", ""]) {
+      const res = await triage(c, path, { method, token, body });
+      await problem(res, 401);
+      assert((res.headers.get("www-authenticate") ?? "").startsWith("Bearer"), `${method} ${path}: 401 says WWW-Authenticate: Bearer`);
+    }
+  }
+  equal((await c.inspect(id)).report.status, "new", "nothing changed without the token");
+});
+
+test("triage: lists reports newest first, filtered by status, never with the reply email", async (c) => {
+  const first = await accepted(await c.postJson({ message: "first", category: "bug", contactEmail: "private.person@example.com", page: "/a" }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const second = await accepted(await c.postJson({ message: "second" }));
+  const res = await triage(c, "/reports");
+  const list = await triageJson(res);
+  equal(list.map((r) => r.id), [second, first], "newest first");
+  assert(!JSON.stringify(list).includes("private.person"), "the reply email is never returned");
+  assert(!JSON.stringify(list).includes("contactEmail"), "no contactEmail field at all");
+  const r = list[1];
+  equal(
+    { id: r.id, shortRef: r.shortRef, category: r.category, message: r.message, page: r.page, status: r.status, resolution: r.resolution, resolvedAt: r.resolvedAt, replyPossible: r.replyPossible, files: r.files },
+    { id: first, shortRef: shortRefOf(first), category: "bug", message: "first", page: "/a", status: "new", resolution: null, resolvedAt: null, replyPossible: true, files: [] },
+    "report fields",
+  );
+  assert(!Number.isNaN(Date.parse(r.createdAt)), "createdAt is ISO 8601");
+  equal(list[0].replyPossible, false, "replyPossible without an email");
+  equal(await triageJson(await triage(c, "/reports?status=declined")), [], "status filter");
+  equal((await triageJson(await triage(c, "/reports?status=new&limit=1"))).map((x) => x.id), [second], "limit");
+});
+
+test("triage: the list refuses an unknown status and a limit outside 1 to 200", async (c) => {
+  for (const query of ["?status=closed", "?limit=0", "?limit=201", "?limit=ten"]) {
+    await problem(await triage(c, `/reports${query}`), 400);
+  }
+  equal(await triageJson(await triage(c, "/reports?limit=200")), [], "200 is allowed");
+});
+
+test("triage: finds one report by id or short ref; 404 otherwise", async (c) => {
+  const id = await accepted(await c.postJson({ message: "find me" }));
+  equal((await triageJson(await triage(c, `/reports/${id}`))).message, "find me", "by id");
+  equal((await triageJson(await triage(c, `/reports/${shortRefOf(id)}`))).id, id, "by short ref");
+  await problem(await triage(c, `/reports/${crypto.randomUUID()}`), 404);
+  await problem(await triage(c, "/reports/zzzzzzzz"), 404);
+});
+
+test("triage: serves a report's stored files as downloads, by position", async (c) => {
+  const id = await accepted(await c.postForm({ message: "with pics" }, [{ bytes: sample("png") }, { bytes: sample("webm", 3000) }]));
+  const report = await triageJson(await triage(c, `/reports/${id}`));
+  equal(report.files.map((f) => [f.index, f.contentType]), [[1, "image/png"], [2, "video/webm"]], "files listed with their position");
+  for (const f of report.files) {
+    const res = await triage(c, `/reports/${id}/files/${f.index}`);
+    assert(res.status === 200, `file ${f.index}: expected 200, got ${res.status}`);
+    equal(res.headers.get("content-type"), f.contentType, `file ${f.index} content-type`);
+    assert((res.headers.get("content-disposition") ?? "").startsWith("attachment"), `file ${f.index} is a download`);
+    equal(res.headers.get("x-content-type-options"), "nosniff", `file ${f.index} nosniff`);
+    equal((await res.arrayBuffer()).byteLength, f.size, `file ${f.index} size`);
+  }
+  await problem(await triage(c, `/reports/${id}/files/3`), 404);
+  await problem(await triage(c, `/reports/${id}/files/0`), 404);
+  await problem(await triage(c, `/reports/${crypto.randomUUID()}/files/1`), 404);
+});
+
+test("triage: records a decision with its reason and links", async (c) => {
+  const id = await accepted(await c.postJson({ message: "make it pink" }));
+  const decision = {
+    status: "in_progress",
+    resolution: "draft PR opened",
+    actor: "agent:contract",
+    reason: "A small, safe change",
+    links: [{ rel: "pull-request", href: "https://github.com/example/repo/pull/1" }],
+  };
+  const res = await triage(c, `/reports/${shortRefOf(id)}/status`, { method: "POST", body: decision });
+  assert(res.status === 204, `expected 204, got ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const working = await triageJson(await triage(c, `/reports/${id}`));
+  equal([working.status, working.resolution, working.resolvedAt], ["in_progress", "draft PR opened", null], "in progress is open");
+
+  const declined = await triage(c, `/reports/${id}/status`, { method: "POST", body: { status: "declined", resolution: "not worth doing" } });
+  assert(declined.status === 204, `declined: expected 204, got ${declined.status}`);
+  const done = await triageJson(await triage(c, `/reports/${id}`));
+  equal([done.status, done.resolution], ["declined", "not worth doing"], "declined");
+  assert(!Number.isNaN(Date.parse(done.resolvedAt)), "declined is resolved");
+
+  const reopened = await triage(c, `/reports/${id}/status`, { method: "POST", body: { status: "new", actor: "person:owner", reason: "worth another look" } });
+  assert(reopened.status === 204, `reopen: expected 204, got ${reopened.status}`);
+  equal((await triageJson(await triage(c, `/reports/${id}`))).resolvedAt, null, "reopened is open again");
+});
+
+test("triage: refuses a malformed decision and an unknown report", async (c) => {
+  const id = await accepted(await c.postJson({ message: "x" }));
+  for (const body of [
+    {},
+    { status: "closed" },
+    { status: "declined", links: [{ rel: "pull-request", href: "javascript:alert(1)" }] },
+    { status: "declined", links: [{ rel: "", href: "https://example.com" }] },
+    { status: "declined", reason: "r".repeat(2001) },
+  ]) {
+    await problem(await triage(c, `/reports/${id}/status`, { method: "POST", body }), 400);
+  }
+  equal((await c.inspect(id)).report.status, "new", "nothing changed");
+  await problem(await triage(c, `/reports/${crypto.randomUUID()}/status`, { method: "POST", body: { status: "declined" } }), 404);
+});
+
 /**
  * Runs every case against a contract host. Returns [{ name, ok, error? }].
  * `only` filters case names by substring.
