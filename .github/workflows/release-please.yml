@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm check:packages
       # npm signs a SLSA provenance statement for each package (shown on npmjs.com).
       # pnpm publishes each public package whose version is not on the registry yet and skips the rest.
       - name: Publish
@@ -81,11 +82,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the last release's tag: package validation's baseline
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: dotnet/global.json
       - run: dotnet build Earful.slnx -c Release
       - run: dotnet test -c Release --no-build
+      - run: scripts/dotnet-baseline.sh
+        working-directory: .
+      # Package validation against the last release fails the pack on a breaking change.
       - run: dotnet pack Earful.slnx -c Release --no-build -o ../nuget-dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
