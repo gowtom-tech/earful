@@ -12,3 +12,4 @@ e2e/.results/
 playwright-report/
 fuzz-diff.jsonl
 dotnet/.baseline/
+.check/
