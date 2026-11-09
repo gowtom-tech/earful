@@ -31,7 +31,7 @@ const option = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
+const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 const branch = option("--branch") ?? git("rev-parse", "--abbrev-ref", "HEAD");
 if (branch === "HEAD") {
@@ -99,7 +99,7 @@ for (const pr of pullRequests) {
         writeFileSync(a, before);
         writeFileSync(b, after);
         const diff = spawnSync("git", ["diff", "--no-index", "--no-color", "--", a, b], { encoding: "utf8" }).stdout;
-        console.log(diff.replaceAll(`${work}/a/`, "").replaceAll(`${work}/b/`, ""));
+        console.log(diff.replaceAll(`${work}/a/`, "/").replaceAll(`${work}/b/`, "/"));
       }
     } finally {
       rmSync(work, { recursive: true, force: true });
