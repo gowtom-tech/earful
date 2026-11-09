@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- dotnet test fails if fewer tests run than this, so a project that silently stops finding its
          tests cannot pass. Raise it when you add tests; lower it only with a reason in the commit. -->
-    <TestingPlatformCommandLineArguments>--minimum-expected-tests 302</TestingPlatformCommandLineArguments>
+    <TestingPlatformCommandLineArguments>--minimum-expected-tests 384</TestingPlatformCommandLineArguments>
     <!-- Opting in to the experimental attachment and events APIs, as a host would. -->
     <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>

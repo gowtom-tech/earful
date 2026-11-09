@@ -6,7 +6,7 @@
     <OutputType>Exe</OutputType>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- dotnet test fails if fewer tests run than this (see Earful.Tests.csproj). -->
-    <TestingPlatformCommandLineArguments>--minimum-expected-tests 18</TestingPlatformCommandLineArguments>
+    <TestingPlatformCommandLineArguments>--minimum-expected-tests 102</TestingPlatformCommandLineArguments>
     <!-- The outbox tests use the experimental events API on purpose (docs/versioning.md). -->
     <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>
