@@ -1,0 +1,26 @@
+[
+  {
+    "name": "@earful/widget/earful.js, the <script> build",
+    "path": "packages/widget/dist/earful.js",
+    "limit": "7.7 kB"
+  },
+  {
+    "name": "@earful/widget/auto",
+    "path": "packages/widget/dist/auto.js",
+    "limit": "7.2 kB"
+  },
+  {
+    "name": "@earful/widget, every export",
+    "path": "packages/widget/dist/index.js",
+    "limit": "7.4 kB"
+  },
+  {
+    "name": "@earful/react, every export (React itself not counted)",
+    "path": "packages/react/dist/index.js",
+    "ignore": [
+      "react",
+      "react-dom"
+    ],
+    "limit": "7.6 kB"
+  }
+]

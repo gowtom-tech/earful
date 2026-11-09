@@ -19,16 +19,19 @@
     "prepare": "node scripts/install-hooks.mjs",
     "commits": "node scripts/check-conventional-commit.mjs --range",
     "release:dry-run": "scripts/release.sh --dry-run",
-    "check:packages": "node scripts/check-packages.mjs"
+    "check:packages": "node scripts/check-packages.mjs",
+    "size": "size-limit"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "2.6.6",
     "@playwright/test": "^1.65.0",
+    "@size-limit/preset-small-lib": "14.3.0",
     "@types/node": "^24.19.2",
     "happy-dom": "^21.0.4",
     "publint": "0.3.25",
     "release-please": "17.11.2",
+    "size-limit": "14.3.0",
     "typescript": "~5.9.3",
     "vitest": "^5.1.0"
   }
