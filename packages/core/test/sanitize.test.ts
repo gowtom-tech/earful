@@ -1,5 +1,5 @@
 import { getHeapStatistics } from "node:v8";
-import { corpus, manyParts, ZIP } from "@earful/test-support/corpus";
+import { corpus, manyParts, overflowingSampleTable, ZIP } from "@earful/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/rules.js";
 import { sanitizeStructure } from "../src/sanitize.js";
@@ -418,5 +418,12 @@ describe("pictures made of millions of tiny parts", () => {
     expect(result.ok ? "ok" : result.error).toBe("ok");
     expect(grew, `heap grew ${Math.round(grew / MiB)} MiB`).toBeLessThan(8 * bytes.length);
     expect(ms).toBeLessThan(2000);
+  });
+});
+
+describe("an owner raising maxVideoSamples", () => {
+  it("still refuses a sample table whose size x count passes 2^64, instead of wrapping", () => {
+    const limits = { ...DEFAULT_LIMITS, maxVideoSamples: 2 ** 40 };
+    expect(sanitizeStructure("mp4", overflowingSampleTable(), limits)).toEqual({ ok: false, error: "file.metadataTrack" });
   });
 });

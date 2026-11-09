@@ -1369,3 +1369,29 @@ export function manyParts(kind: "jpeg" | "gif" | "webp" | "png", bytes: number):
   const alph = [...enc("ALPH"), 0, 0, 0, 0];
   return riff(vp8x(0x10, 1, 1), repeat(alph, Math.floor(bytes / 8)), vp8l(1, 1));
 }
+
+/**
+ * A video track declaring 2^32 - 1 samples of 2^32 - 1 bytes in one chunk at the start of a small
+ * mdat, and a GPS sample over its first bytes: only refusable with `maxVideoSamples` raised to 2^32
+ * or more, where a 64-bit product of size and count overflows. Both servers must refuse to zero
+ * (file.metadataTrack), never wrap round to a negative length.
+ */
+export function overflowingSampleTable(): Uint8Array {
+  const big = 0xffffffff;
+  return mp4(
+    ftyp(),
+    box(
+      "moov",
+      mvhd(),
+      trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), {
+        sizes: [],
+        chunks: [ref(0, 0)],
+        constantSize: big,
+        count: big,
+        perChunk: big,
+      }),
+      trak(0, 0, "meta", box("gpmd", new Uint8Array(6), be16(1)), tkhd(0, 0), { sizes: [8], chunks: [ref(0, 0)] }),
+    ),
+    mdat(64),
+  );
+}

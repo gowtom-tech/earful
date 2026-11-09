@@ -205,4 +205,17 @@ public class StructuralSanitizerTests
         // A copy of the file, at most, plus small change: nothing per declared sample.
         Assert.True(allocated < (2L * bytes.Length) + (1024 * 1024), $"allocated {allocated} bytes for {bytes.Length}");
     }
+
+    /// <summary>
+    /// overflowingSampleTable() in packages/test-support/src/corpus.ts: a video track declaring 2^32 - 1
+    /// samples of 2^32 - 1 bytes, and a GPS sample over its first bytes.
+    /// </summary>
+    private const string OverflowingSampleTable = "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAw5tb292AAAAbG12aGQAAAAACRAXHiUsMzpBSE9WXWRrcnmAh46VnKOqsbi/xs3U2+Lp8PcDChEYHyYtNDtCSVBXXmVsc3qBiI+WnaSrsrnAx87V3OPq8fgECxIZICcuNTxDSlFYX2ZtdHuCiZCXnqWsAAABbnRyYWsAAABcdGtoZAAAAAABCA8WHSQrMjlAR05VXGNqcXh/hgAAAAAAAAAAAAAAAAAAAAADChEYHyYtNDtCSVBXXmVsc3qBiI+WnaSrsrnAx87V3OPq8fgCgAAAAWgAAAAAAQptZGlhAAAAIG1kaGQAAAAABAsSGSAnLjU8Q0pRWF9mbXR7gokAAAAoaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAEhhbmRsZXIAAAAAum1pbmYAAACyc3RibAAAAGZzdHNkAAAAAAAAAAEAAABWYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAKAAWgASAAAAEgAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABj//wAAABxzdHNjAAAAAAAAAAEAAAAB/////wAAAAEAAAAUc3RzegAAAAD//////////wAAABRzdGNvAAAAAAAAAAEAAAMyAAABLHRyYWsAAABcdGtoZAAAAAABCA8WHSQrMjlAR05VXGNqcXh/hgAAAAAAAAAAAAAAAAAAAAADChEYHyYtNDtCSVBXXmVsc3qBiI+WnaSrsrnAx87V3OPq8fgAAAAAAAAAAAAAAMhtZGlhAAAAIG1kaGQAAAAABAsSGSAnLjU8Q0pRWF9mbXR7gokAAAAoaGRscgAAAAAAAAAAbWV0YQAAAAAAAAAAAAAAAEhhbmRsZXIAAAAAeG1pbmYAAABwc3RibAAAACBzdHNkAAAAAAAAAAEAAAAQZ3BtZAAAAAAAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAABAAAAAQAAABhzdHN6AAAAAAAAAAAAAAABAAAACAAAABRzdGNvAAAAAAAAAAEAAAMyAAAASG1kYXQIDxYdJCsyOUBHTlVcY2pxeH+GjZSboqmwt77FzNPa4ejv9gIJEBceJSwzOkFIT1ZdZGtyeYCHjpWco6qxuL/G";
+
+    [Fact]
+    public void With_MaxVideoSamples_raised_a_size_times_count_past_2_to_the_64_is_refused_not_wrapped()
+    {
+        var limits = FeedbackLimits.Default with { MaxVideoSamples = 1L << 40 };
+        Assert.Equal(MessageKeys.FileMetadataTrack, StructuralSanitizer.Sanitize(FileKind.Mp4, Convert.FromBase64String(OverflowingSampleTable), limits).Error);
+    }
 }

@@ -1000,23 +1000,36 @@ public static class StructuralSanitizer
             {
                 if (perChunk > sizes.Count - sample)
                     return null;
-                long length = 0;
-                if (sizes.Field == 32 && sizes.Constant != 0)
+                long length = 0, end;
+                try
                 {
-                    length = sizes.Constant * perChunk;
+                    // Checked: with MaxVideoSamples raised, size x count can pass long.MaxValue, and a
+                    // wrapped (negative) length would slip past the bounds checks below.
+                    checked
+                    {
+                        if (sizes.Field == 32 && sizes.Constant != 0)
+                        {
+                            length = sizes.Constant * perChunk;
+                        }
+                        else
+                        {
+                            for (long k = 0; k < perChunk; k++)
+                                length += SizeOf(sample + k);
+                        }
+
+                        total += length;
+                        end = t.Chunks[(int)(c - 1)] + length;
+                    }
                 }
-                else
+                catch (OverflowException)
                 {
-                    for (long k = 0; k < perChunk; k++)
-                        length += SizeOf(sample + k);
+                    return null; // more bytes than any mdat holds: the samples cannot be placed
                 }
 
                 sample += perChunk;
-                total += length;
                 if (total > mdatBytes)
                     return null;
-                var start = t.Chunks[(int)(c - 1)];
-                runs.Add((start, start + length));
+                runs.Add((t.Chunks[(int)(c - 1)], end));
             }
         }
 
