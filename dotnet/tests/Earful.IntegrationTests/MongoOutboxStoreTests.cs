@@ -32,6 +32,29 @@ public abstract class MongoOutboxStoreTests(string url) : OutboxStoreTests, IAsy
     }
 
     [Fact]
+    public async Task Still_removes_the_reporter_from_their_waiting_events_when_anonymizing_is_retried_after_a_failure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var name = Services.Unique("reports_");
+        var store = new MongoFeedbackStore(_database, new MongoFeedbackStoreOptions { CollectionName = name });
+        var reporterId = $"user-{Guid.NewGuid()}";
+        var r = NewReport(reporterId);
+        await store.SaveWithEventsAsync(r, [Entry(r, "hook", payload: ReportEvents.Created(r, "https://shop.example", includeContactEmail: true))], ct);
+
+        // For the first attempt, the server refuses any write that leaves a scrubbed event behind.
+        var refuseScrubbed = new BsonDocument("outbox.payload", new BsonDocument("$not", new BsonRegularExpression("\"reporterId\":null")));
+        await _database.RunCommandAsync<BsonDocument>(new BsonDocument { { "collMod", name }, { "validator", refuseScrubbed } }, cancellationToken: ct);
+        await Assert.ThrowsAnyAsync<Exception>(() => store.AnonymizeReporterAsync(reporterId, ct));
+        await _database.RunCommandAsync<BsonDocument>(new BsonDocument { { "collMod", name }, { "validator", new BsonDocument() } }, cancellationToken: ct);
+
+        Assert.Equal(1, (await store.AnonymizeReporterAsync(reporterId, ct)).Reports);
+        var claimed = Assert.Single(await store.ClaimPendingAsync("hook", 1, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), ct));
+        var data = BsonDocument.Parse(claimed.Entry.Payload)["data"].AsBsonDocument;
+        Assert.True(data["reporterId"].IsBsonNull);
+        Assert.True(data["contactEmail"].IsBsonNull);
+    }
+
+    [Fact]
     public async Task Numbers_status_changes_correctly_when_several_land_at_once()
     {
         var store = await CreateStoreAsync();

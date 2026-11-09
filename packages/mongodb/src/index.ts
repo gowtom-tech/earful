@@ -284,18 +284,26 @@ export class MongoFeedbackStore implements OutboxStore {
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
     const docs = await this.collection.find({ reporterId }, { projection: { _id: 1, files: 1, outbox: 1 } }).toArray();
     if (docs.length === 0) return { reports: 0, fileKeys: [] };
-    await this.collection.updateMany(
-      { _id: { $in: docs.map((d) => d._id) } },
-      { $set: { reporterId: null, contactEmail: null, userAgent: null, files: [] } },
-    );
-    // Events still in the outbox lose the same fields. Each payload is set by position, so a relay
-    // marking a delivery at the same moment is not overwritten.
+    const ids = docs.map((d) => d._id);
+    // Events first: once the reports forget their reporter, nothing finds these events by reporter
+    // again, so a failure here must leave the reports as they were for a retry to find.
+    await this.#anonymizeEvents(docs);
+    await this.collection.updateMany({ _id: { $in: ids } }, { $set: { reporterId: null, contactEmail: null, userAgent: null, files: [] } });
+    // Again, for events added between the two writes.
+    await this.#anonymizeEvents(await this.collection.find({ _id: { $in: ids } }, { projection: { _id: 1, outbox: 1 } }).toArray());
+    return { reports: docs.length, fileKeys: docs.flatMap((d) => (d.files ?? []).map((f) => f.key)) };
+  }
+
+  /**
+   * Events still in the outbox lose the same fields. Each payload is set by position, so a relay
+   * marking a delivery at the same moment is not overwritten. Running it again is harmless.
+   */
+  async #anonymizeEvents(docs: readonly Pick<FeedbackDocument, "_id" | "outbox">[]): Promise<void> {
     for (const doc of docs) {
       if (!doc.outbox?.length) continue;
       const set = Object.fromEntries(doc.outbox.map((d, i) => [`outbox.${i}.payload`, anonymizeEventJson(d.payload)]));
       await this.collection.updateOne({ _id: doc._id }, { $set: set });
     }
-    return { reports: docs.length, fileKeys: docs.flatMap((d) => (d.files ?? []).map((f) => f.key)) };
   }
 }
 

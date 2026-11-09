@@ -1,4 +1,4 @@
-import { outboxStoreConformance, report, services, triageStoreConformance, uniqueName } from "@earful/test-support";
+import { createdPayload, entry, outboxStoreConformance, report, services, triageStoreConformance, uniqueName } from "@earful/test-support";
 import { type Db, MongoClient } from "mongodb";
 // Driver 7 needs MongoDB 4.4 or later; driver 6 still speaks wire version 8 (MongoDB 4.2, Cosmos DB).
 import { MongoClient as MongoClient6 } from "mongodb6";
@@ -30,6 +30,21 @@ for (const [server, connect] of [
     outboxStoreConformance("MongoFeedbackStore", fresh);
 
     describe("MongoDB specifics", () => {
+      it("still removes the reporter from their waiting events when anonymizeReporter is retried after a failure", async () => {
+        const store = await fresh();
+        const reporterId = `user-${crypto.randomUUID()}`;
+        const r = report({ reporterId });
+        await store.saveWithEvents(r, [entry(r, "hook", { payload: createdPayload(r) })]);
+        // For the first attempt, the server refuses any write that leaves a scrubbed event behind.
+        const name = store.collection.collectionName;
+        await db.command({ collMod: name, validator: { "outbox.payload": { $not: /"reporterId":null/ } } });
+        await expect(store.anonymizeReporter(reporterId)).rejects.toThrow();
+        await db.command({ collMod: name, validator: {} });
+        expect(await store.anonymizeReporter(reporterId)).toMatchObject({ reports: 1 });
+        const [claimed] = await store.claimPending("hook", 1, new Date(), 60_000);
+        expect(JSON.parse(claimed!.payload).data).toMatchObject({ reporterId: null, contactEmail: null });
+      });
+
       it("stores the id as a string _id in the shared document shape", async () => {
         const store = await fresh();
         const r = report();

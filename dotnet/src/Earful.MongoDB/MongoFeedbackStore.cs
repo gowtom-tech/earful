@@ -104,15 +104,32 @@ public sealed class MongoFeedbackStore : IOutboxStore
         if (documents.Count == 0)
             return new AnonymizeResult(0, keys);
         var ids = documents.Select(d => d["_id"]).ToList();
+        var byId = Builders<BsonDocument>.Filter.In("_id", ids);
+
+        // Events first: once the reports forget their reporter, nothing finds these events by
+        // reporter again, so a failure here must leave the reports as they were for a retry to find.
+        await AnonymizeEventsAsync(documents, cancellationToken).ConfigureAwait(false);
         var update = Builders<BsonDocument>.Update
             .Set("reporterId", BsonNull.Value)
             .Set("contactEmail", BsonNull.Value)
             .Set("userAgent", BsonNull.Value)
             .Set("files", new BsonArray());
-        await _collection.UpdateManyAsync(Builders<BsonDocument>.Filter.In("_id", ids), update, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await _collection.UpdateManyAsync(byId, update, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        // Events still in the outbox lose the same fields. Each payload is set by position, so a
-        // relay marking a delivery at the same moment is not overwritten.
+        // Again, for events added between the two writes.
+        var outboxes = await _collection.Find(byId).Project(Builders<BsonDocument>.Projection.Include("outbox")).ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        await AnonymizeEventsAsync(outboxes, cancellationToken).ConfigureAwait(false);
+
+        return new AnonymizeResult(documents.Count, keys);
+    }
+
+    /// <summary>
+    /// Events still in the outbox lose the same fields. Each payload is set by position, so a relay
+    /// marking a delivery at the same moment is not overwritten. Running it again is harmless.
+    /// </summary>
+    private async Task AnonymizeEventsAsync(IEnumerable<BsonDocument> documents, CancellationToken cancellationToken)
+    {
         foreach (var document in documents)
         {
             if (!document.TryGetValue("outbox", out var outbox) || !outbox.IsBsonArray || outbox.AsBsonArray.Count == 0)
@@ -123,8 +140,6 @@ public sealed class MongoFeedbackStore : IOutboxStore
             await _collection.UpdateOneAsync(new BsonDocument("_id", document["_id"]), new BsonDocument("$set", set), cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
-
-        return new AnonymizeResult(documents.Count, keys);
     }
 
     /// <inheritdoc />
