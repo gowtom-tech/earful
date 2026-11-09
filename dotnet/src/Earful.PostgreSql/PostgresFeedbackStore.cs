@@ -12,18 +12,31 @@ namespace Earful.PostgreSql
     {
         /// <summary>The table, optionally schema-qualified. Default "feedback_reports", shared with the TypeScript adapter.</summary>
         public string TableName { get; set; } = "feedback_reports";
+
+        /// <summary>
+        /// The event outbox table (experimental). Default "feedback_outbox" next to the default report
+        /// table, otherwise "&lt;table&gt;_outbox"; the same names as the TypeScript adapter.
+        /// </summary>
+        public string? OutboxTableName { get; set; }
     }
+
+#pragma warning disable EARFUL001 // because: the store implements the experimental event outbox; its stable triage members are unchanged
+
 
     /// <summary>
     /// Reports in one table, the same schema the TypeScript adapter uses, so both languages can share
     /// it. Call <see cref="EnsureSchemaAsync"/> at startup (or run the SQL it issues in your own migrations).
+    /// It is also an event outbox (experimental): a report or status change and its outbox rows are
+    /// written by one SQL statement, which is one transaction, as in the TypeScript adapter.
     /// </summary>
-    public sealed partial class PostgresFeedbackStore : ITriageStore
+    public sealed partial class PostgresFeedbackStore : IOutboxStore
     {
+        private const string Epoch = "1970-01-01T00:00:00.000Z";
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
         private readonly NpgsqlDataSource _dataSource;
         private readonly string _table;
         private readonly string _indexName;
+        private readonly string _outbox;
 
         /// <summary>Creates the store over <paramref name="dataSource"/>.</summary>
         public PostgresFeedbackStore(NpgsqlDataSource dataSource, PostgresFeedbackStoreOptions? options = null)
@@ -34,9 +47,16 @@ namespace Earful.PostgreSql
                 throw new ArgumentException($"Not a plain table name: {table}", nameof(options));
             _table = table;
             _indexName = table.Replace('.', '_') + "_status_created_idx";
+            var outbox = (options ?? new PostgresFeedbackStoreOptions()).OutboxTableName ?? (table == "feedback_reports" ? "feedback_outbox" : table + "_outbox");
+            if (!Identifier().IsMatch(outbox))
+                throw new ArgumentException($"Not a plain table name: {outbox}", nameof(options));
+            _outbox = outbox;
         }
 
-        /// <summary>The DDL <see cref="EnsureSchemaAsync"/> runs; idempotent.</summary>
+        /// <summary>
+        /// The DDL <see cref="EnsureSchemaAsync"/> runs; idempotent. It upgrades a table made by an
+        /// earlier version: it adds the status_change_count column and creates the outbox table.
+        /// </summary>
         public string SchemaSql => $"""
             CREATE TABLE IF NOT EXISTS {_table} (
               id uuid PRIMARY KEY,
@@ -53,6 +73,24 @@ namespace Earful.PostgreSql
               resolution text
             );
             CREATE INDEX IF NOT EXISTS {_indexName} ON {_table} (status, created_at DESC);
+            ALTER TABLE {_table} ADD COLUMN IF NOT EXISTS status_change_count integer NOT NULL DEFAULT 0;
+            CREATE TABLE IF NOT EXISTS {_outbox} (
+              event_id text NOT NULL,
+              publisher text NOT NULL,
+              report_id uuid NOT NULL REFERENCES {_table} (id) ON DELETE CASCADE,
+              type text NOT NULL,
+              payload text NOT NULL,
+              state text NOT NULL DEFAULT 'pending',
+              attempts integer NOT NULL DEFAULT 0,
+              next_attempt_at timestamptz,
+              locked_until timestamptz NOT NULL DEFAULT '{Epoch}',
+              created_at timestamptz NOT NULL,
+              delivered_at timestamptz,
+              dead_at timestamptz,
+              last_error text,
+              PRIMARY KEY (event_id, publisher)
+            );
+            CREATE INDEX IF NOT EXISTS {_outbox.Replace('.', '_')}_due_idx ON {_outbox} (publisher, next_attempt_at) WHERE state = 'pending';
             """;
 
         /// <summary>Creates the table and index if missing.</summary>
@@ -62,14 +100,22 @@ namespace Earful.PostgreSql
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        private string InsertReport => $"""
+            INSERT INTO {_table} (id, category, message, contact_email, page, reporter_id, user_agent, files, status, created_at, resolved_at, resolution)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            """;
+
         /// <inheritdoc />
         public async Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(report);
-            await using var command = _dataSource.CreateCommand($"""
-                INSERT INTO {_table} (id, category, message, contact_email, page, reporter_id, user_agent, files, status, created_at, resolved_at, resolution)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-                """);
+            await using var command = _dataSource.CreateCommand(InsertReport);
+            AddReportParameters(command, report);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private static void AddReportParameters(NpgsqlCommand command, FeedbackReport report)
+        {
             command.Parameters.Add(new NpgsqlParameter { Value = report.Id });
             command.Parameters.Add(new NpgsqlParameter { Value = report.Category });
             command.Parameters.Add(new NpgsqlParameter { Value = report.Message });
@@ -82,7 +128,198 @@ namespace Earful.PostgreSql
             command.Parameters.Add(new NpgsqlParameter { Value = report.CreatedAt.ToUniversalTime() });
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)report.ResolvedAt?.ToUniversalTime() ?? DBNull.Value });
             command.Parameters.Add(Text(report.Resolution));
+        }
+
+        /// <summary>The deliveries as one JSON text parameter, the same shape the TypeScript adapter sends.</summary>
+        private static NpgsqlParameter EntriesJson(IReadOnlyList<OutboxEntry> entries) => Text(JsonSerializer.Serialize(
+            entries.Select(e => new Dictionary<string, string>
+            {
+                ["event_id"] = e.EventId,
+                ["publisher"] = e.Publisher,
+                ["type"] = e.Type,
+                ["payload"] = e.Payload,
+                ["created_at"] = e.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+            })));
+
+        private string InsertEntries(string from, int parameter) => $"""
+            INSERT INTO {_outbox} (event_id, publisher, report_id, type, payload, next_attempt_at, created_at)
+            SELECT e.event_id, e.publisher, {from}.id, e.type, e.payload, e.created_at, e.created_at
+            FROM {from}, json_to_recordset(${parameter}::text::json) AS e(event_id text, publisher text, type text, payload text, created_at timestamptz)
+            """;
+
+        /// <inheritdoc />
+        public async Task SaveWithEventsAsync(FeedbackReport report, IReadOnlyList<OutboxEntry> entries, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(report);
+            ArgumentNullException.ThrowIfNull(entries);
+            if (entries.Count == 0)
+            {
+                await SaveAsync(report, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            // One statement: the report and its deliveries are written together or not at all.
+            await using var command = _dataSource.CreateCommand($"WITH r AS ({InsertReport} RETURNING id) {InsertEntries("r", 13)}");
+            AddReportParameters(command, report);
+            command.Parameters.Add(EntriesJson(entries));
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Optimistic: reads the status and change count, then updates only if neither moved, in the same
+        /// statement as the deliveries, so the previous status and the sequence are exact.
+        /// </summary>
+        public async Task<bool> SetStatusWithEventsAsync(
+            Guid id, string status, string? resolution, Func<StatusChange, IReadOnlyList<OutboxEntry>> entries, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(entries);
+            if (!FeedbackStatus.IsValid(status))
+                throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                string previous;
+                int count;
+                await using (var read = _dataSource.CreateCommand($"SELECT status, status_change_count FROM {_table} WHERE id = $1"))
+                {
+                    read.Parameters.Add(new NpgsqlParameter { Value = id });
+                    await using var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                    if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                        return false;
+                    previous = reader.GetString(0);
+                    count = reader.GetInt32(1);
+                }
+
+                var changedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                var written = entries(new StatusChange(id, previous, status, resolution, changedAt, count + 1));
+                var update = $"""
+                    UPDATE {_table}
+                    SET status = $2, resolution = $3, resolved_at = $4, status_change_count = $5
+                    WHERE id = $1 AND status = $6 AND status_change_count = $7
+                    RETURNING id
+                    """;
+                await using var command = _dataSource.CreateCommand(written.Count == 0 ? update : $"WITH u AS ({update}) {InsertEntries("u", 8)}");
+                command.Parameters.Add(new NpgsqlParameter { Value = id });
+                command.Parameters.Add(new NpgsqlParameter { Value = status });
+                command.Parameters.Add(Text(resolution));
+                command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = status == FeedbackStatus.New ? DBNull.Value : changedAt.UtcDateTime });
+                command.Parameters.Add(new NpgsqlParameter { Value = written.Count > 0 ? count + 1 : count });
+                command.Parameters.Add(new NpgsqlParameter { Value = previous });
+                command.Parameters.Add(new NpgsqlParameter { Value = count });
+                if (written.Count > 0)
+                    command.Parameters.Add(EntriesJson(written));
+                if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0)
+                    return true;
+            }
+
+            throw new InvalidOperationException($"The status of report {id} kept changing underneath; try again.");
+        }
+
+        /// <summary>
+        /// Leases due deliveries with FOR UPDATE SKIP LOCKED, so concurrent relays each take different rows
+        /// and never wait on each other.
+        /// </summary>
+        public async Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(
+            string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default)
+        {
+            await using var command = _dataSource.CreateCommand($"""
+                UPDATE {_outbox} AS o SET attempts = o.attempts + 1, locked_until = $4
+                FROM (
+                  SELECT event_id, publisher FROM {_outbox}
+                  WHERE publisher = $1 AND state = 'pending' AND next_attempt_at <= $2 AND locked_until <= $2
+                  ORDER BY created_at, event_id
+                  LIMIT $3
+                  FOR UPDATE SKIP LOCKED
+                ) AS due
+                WHERE o.event_id = due.event_id AND o.publisher = due.publisher
+                RETURNING o.event_id, o.publisher, o.type, o.report_id, o.payload, o.created_at, o.attempts
+                """);
+            command.Parameters.Add(Text(publisher));
+            command.Parameters.Add(new NpgsqlParameter { Value = now.UtcDateTime });
+            command.Parameters.Add(new NpgsqlParameter { Value = limit });
+            command.Parameters.Add(new NpgsqlParameter { Value = (now + lease).UtcDateTime });
+            var claimed = new List<ClaimedDelivery>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                claimed.Add(new ClaimedDelivery(
+                    new OutboxEntry(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetGuid(3), reader.GetString(4),
+                        new DateTimeOffset(reader.GetDateTime(5), TimeSpan.Zero)),
+                    reader.GetInt32(6)));
+            }
+
+            return [.. claimed.OrderBy(c => c.Entry.CreatedAt).ThenBy(c => c.Entry.EventId, StringComparer.Ordinal)];
+        }
+
+        private async Task MarkAsync(string sql, string eventId, string publisher, DateTimeOffset at, string? lastError, CancellationToken cancellationToken)
+        {
+            await using var command = _dataSource.CreateCommand(sql);
+            command.Parameters.Add(Text(eventId));
+            command.Parameters.Add(Text(publisher));
+            command.Parameters.Add(new NpgsqlParameter { Value = at.UtcDateTime });
+            command.Parameters.Add(Text(lastError));
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            MarkAsync($"""
+                UPDATE {_outbox} SET state = 'delivered', delivered_at = $3, next_attempt_at = NULL, locked_until = '{Epoch}', last_error = $4
+                WHERE event_id = $1 AND publisher = $2
+                """, eventId, publisher, at, null, cancellationToken);
+
+        /// <inheritdoc />
+        public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+            MarkAsync($"""
+                UPDATE {_outbox} SET next_attempt_at = $3, locked_until = '{Epoch}', last_error = $4
+                WHERE event_id = $1 AND publisher = $2 AND state = 'pending'
+                """, eventId, publisher, nextAttemptAt, lastError, cancellationToken);
+
+        /// <inheritdoc />
+        public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            MarkAsync($"""
+                UPDATE {_outbox} SET state = 'dead', dead_at = $3, next_attempt_at = NULL, locked_until = '{Epoch}', last_error = $4
+                WHERE event_id = $1 AND publisher = $2 AND state = 'pending'
+                """, eventId, publisher, at, lastError, cancellationToken);
+
+        /// <inheritdoc />
+        public async Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(filter);
+            await using var command = _dataSource.CreateCommand($"""
+                UPDATE {_outbox} SET state = 'pending', attempts = 0, next_attempt_at = $3, locked_until = '{Epoch}', dead_at = NULL
+                WHERE state = 'dead' AND ($1::text IS NULL OR publisher = $1) AND ($2::text IS NULL OR event_id = $2)
+                """);
+            command.Parameters.Add(Text(filter.Publisher));
+            command.Parameters.Add(Text(filter.EventId));
+            command.Parameters.Add(new NpgsqlParameter { Value = now.UtcDateTime });
+            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default)
+        {
+            await using var command = _dataSource.CreateCommand($"""
+                SELECT state, count(*), min(created_at) FROM {_outbox}
+                WHERE publisher = $1 AND state IN ('pending', 'dead') GROUP BY state
+                """);
+            command.Parameters.Add(Text(publisher));
+            long pending = 0, dead = 0;
+            DateTimeOffset? oldest = null;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (reader.GetString(0) == "pending")
+                {
+                    pending = reader.GetInt64(1);
+                    oldest = new DateTimeOffset(reader.GetDateTime(2), TimeSpan.Zero);
+                }
+                else
+                {
+                    dead = reader.GetInt64(1);
+                }
+            }
+
+            return new OutboxStats(pending, dead, oldest);
         }
 
         /// <inheritdoc />
@@ -108,17 +345,8 @@ namespace Earful.PostgreSql
         }
 
         /// <inheritdoc />
-        public async Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default)
-        {
-            if (!FeedbackStatus.IsValid(status))
-                throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
-            await using var command = _dataSource.CreateCommand(
-                $"UPDATE {_table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1");
-            command.Parameters.Add(new NpgsqlParameter { Value = id });
-            command.Parameters.Add(new NpgsqlParameter { Value = status });
-            command.Parameters.Add(Text(resolution));
-            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
-        }
+        public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
+            SetStatusWithEventsAsync(id, status, resolution, _ => [], cancellationToken);
 
         /// <inheritdoc />
         public async Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default)
@@ -130,19 +358,57 @@ namespace Earful.PostgreSql
                 UPDATE {_table} AS t
                 SET reporter_id = NULL, contact_email = NULL, user_agent = NULL, files = '[]'::jsonb
                 FROM old WHERE t.id = old.id
-                RETURNING old.files::text
+                RETURNING old.files::text, old.id
                 """);
             command.Parameters.Add(new NpgsqlParameter { Value = reporterId });
             var keys = new List<string>();
-            var count = 0;
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            var ids = new List<Guid>();
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
-                count++;
-                keys.AddRange(ParseFiles(reader.GetString(0)).Select(f => f.Key));
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    keys.AddRange(ParseFiles(reader.GetString(0)).Select(f => f.Key));
+                    ids.Add(reader.GetGuid(1));
+                }
             }
 
-            return new AnonymizeResult(count, keys);
+            await AnonymizeEventsAsync(ids, cancellationToken).ConfigureAwait(false);
+            return new AnonymizeResult(ids.Count, keys);
+        }
+
+        /// <summary>
+        /// Events still in the outbox lose the same fields. A second statement: the payloads are rebuilt
+        /// in the canonical form both languages write, which SQL cannot do. Running it again is harmless.
+        /// </summary>
+        private async Task AnonymizeEventsAsync(List<Guid> reportIds, CancellationToken cancellationToken)
+        {
+            if (reportIds.Count == 0)
+                return;
+            var scrubbed = new List<Dictionary<string, string>>();
+            await using (var read = _dataSource.CreateCommand($"SELECT event_id, publisher, payload FROM {_outbox} WHERE report_id = ANY($1)"))
+            {
+                read.Parameters.Add(new NpgsqlParameter { Value = reportIds.ToArray() });
+                await using var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    scrubbed.Add(new Dictionary<string, string>
+                    {
+                        ["event_id"] = reader.GetString(0),
+                        ["publisher"] = reader.GetString(1),
+                        ["payload"] = ReportEvents.Anonymize(reader.GetString(2)),
+                    });
+                }
+            }
+
+            if (scrubbed.Count == 0)
+                return;
+            await using var update = _dataSource.CreateCommand($"""
+                UPDATE {_outbox} AS o SET payload = s.payload
+                FROM json_to_recordset($1::text::json) AS s(event_id text, publisher text, payload text)
+                WHERE o.event_id = s.event_id AND o.publisher = s.publisher
+                """);
+            update.Parameters.Add(Text(JsonSerializer.Serialize(scrubbed)));
+            await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         private const string Columns =
@@ -182,6 +448,8 @@ namespace Earful.PostgreSql
         [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")]
         private static partial Regex Identifier();
     }
+
+#pragma warning restore EARFUL001
 }
 
 namespace Microsoft.Extensions.DependencyInjection

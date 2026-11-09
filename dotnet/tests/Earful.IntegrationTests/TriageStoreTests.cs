@@ -104,7 +104,7 @@ public sealed class PostgresFeedbackStoreTests : TriageStoreTests, IAsyncLifetim
 
     public async ValueTask DisposeAsync()
     {
-        await using (var drop = _dataSource.CreateCommand($"DROP TABLE IF EXISTS {_table}"))
+        await using (var drop = _dataSource.CreateCommand($"DROP TABLE IF EXISTS {_table}_outbox, {_table}"))
             await drop.ExecuteNonQueryAsync();
         await _dataSource.DisposeAsync();
     }
