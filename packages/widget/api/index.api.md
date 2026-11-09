@@ -36,6 +36,9 @@ export interface Category {
     value: string;
 }
 
+// @public
+export const CLOSE_EVENT = "earful:close";
+
 // @public (undocumented)
 export const DEFAULT_CATEGORIES: readonly Category[];
 

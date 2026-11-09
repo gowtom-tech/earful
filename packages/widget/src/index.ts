@@ -12,6 +12,7 @@ export {
 export {
   CAPTURE_EVENT,
   type Category,
+  CLOSE_EVENT,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,
   defineEarful,

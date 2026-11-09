@@ -161,6 +161,7 @@ See [dotnet/README.md](dotnet/README.md).
 - Open it from your own button: `window.dispatchEvent(new Event("earful:open"))` or
   `openFeedback()`.
 - Hear about sent reports: the `earful:sent` event, `detail.id`.
+- Hear when the form closes: the `earful:close` event (React: `onClose`).
 - Style: CSS custom properties (`--earful-accent`, `--earful-bg`, `--earful-text`, `--earful-font`, `--earful-radius`,
   `--earful-z`, ...), or `::part(tab)`, `::part(panel)` and `::part(backdrop)`. Follows the system
   dark mode.

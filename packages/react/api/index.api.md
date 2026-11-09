@@ -6,6 +6,7 @@
 
 import { CAPTURE_EVENT } from '@earful/widget';
 import { Category } from '@earful/widget';
+import { CLOSE_EVENT } from '@earful/widget';
 import { EarfulElement } from '@earful/widget';
 import { JSXElementConstructor } from 'react';
 import { openFeedback } from '@earful/widget';
@@ -14,6 +15,8 @@ import { RefObject } from 'react';
 import { WidgetStrings } from '@earful/widget';
 
 export { CAPTURE_EVENT }
+
+export { CLOSE_EVENT }
 
 // @public
 export function Earful(input: EarfulProps): ReactElement<    {
@@ -40,6 +43,7 @@ export interface EarfulProps {
     maxRecordingSeconds?: number;
     modal?: boolean;
     onCaptureChange?: (capture: "screenshot" | "recording" | "none") => void;
+    onClose?: () => void;
     onSent?: (id: string | null) => void;
     page?: string;
     requestInit?: RequestInit;

@@ -68,6 +68,8 @@ export const CAPTURE_EVENT = "earful:capture";
 export const SENT_EVENT = "earful:sent";
 /** Dispatch this on `window` to open the widget from anywhere (a menu item, an error page). */
 export const OPEN_EVENT = "earful:open";
+/** Fired on the element each time the form closes, however it closes; no detail. */
+export const CLOSE_EVENT = "earful:close";
 
 type Capture = "none" | "screenshot" | "recording";
 
@@ -188,12 +190,14 @@ export class EarfulElement extends ElementBase {
   }
 
   close() {
+    const wasOpen = this.isOpen;
     this.#q("[part=panel]").hidden = true;
     this.#q("[data-backdrop]").hidden = true;
     this.#q("[data-tab]").hidden = false;
     // A sent report resets, so reopening shows the form again.
     if (!this.#q("[data-sent]").hidden) this.#showForm();
     this.#q<HTMLButtonElement>("[data-tab]").focus();
+    if (wasOpen) this.dispatchEvent(new CustomEvent(CLOSE_EVENT, { bubbles: true, composed: true }));
   }
 
   #q<T extends HTMLElement = HTMLElement>(selector: string): T {

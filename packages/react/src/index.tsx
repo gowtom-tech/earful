@@ -3,6 +3,7 @@
 import {
   CAPTURE_EVENT,
   type Category,
+  CLOSE_EVENT,
   DEFAULT_CATEGORIES,
   DEFAULT_STRINGS,
   defineEarful,
@@ -41,6 +42,8 @@ export interface EarfulProps {
    * progress is lost.
    */
   onCaptureChange?: (capture: "screenshot" | "recording" | "none") => void;
+  /** Called each time the form closes. */
+  onClose?: () => void;
   /** Styling hooks: CSS custom properties such as `--earful-accent` go here. */
   style?: Record<string, string>;
   className?: string;
@@ -62,6 +65,7 @@ export function Earful({
   fetcher,
   onSent,
   onCaptureChange,
+  onClose,
   style,
   className,
 }: EarfulProps) {
@@ -70,6 +74,8 @@ export function Earful({
   onSentRef.current = onSent;
   const onCaptureRef = useRef(onCaptureChange);
   onCaptureRef.current = onCaptureChange;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Registered in an effect, so server rendering only ever emits the inert tag.
   useEffect(() => defineEarful(), []);
@@ -105,6 +111,14 @@ export function Earful({
     return () => el.removeEventListener(CAPTURE_EVENT, listener);
   }, []);
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const listener = () => onCloseRef.current?.();
+    el.addEventListener(CLOSE_EVENT, listener);
+    return () => el.removeEventListener(CLOSE_EVENT, listener);
+  }, []);
+
   return createElement("earful-feedback", {
     ref,
     endpoint,
@@ -122,4 +136,4 @@ export function useOpenFeedback(): () => void {
   return openFeedback;
 }
 
-export { CAPTURE_EVENT, openFeedback };
+export { CAPTURE_EVENT, CLOSE_EVENT, openFeedback };
