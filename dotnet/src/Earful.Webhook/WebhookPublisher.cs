@@ -69,6 +69,10 @@ public sealed class WebhookPublisher : IEventPublisher
             throw new ArgumentException("URL must be absolute.", nameof(options));
         if (options.Url.Scheme != Uri.UriSchemeHttp && options.Url.Scheme != Uri.UriSchemeHttps)
             throw new ArgumentException("URL must use http or https.", nameof(options));
+
+        // HttpClient would drop them silently. The message does not repeat them.
+        if (!string.IsNullOrEmpty(options.Url.UserInfo))
+            throw new ArgumentException("URL must not contain credentials; the receiver checks the signature instead.", nameof(options));
         if (options.Secret is null)
             throw new ArgumentException("Secret is required.", nameof(options));
 

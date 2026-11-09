@@ -152,6 +152,19 @@ public class WebhookPublisherTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Publisher(receiver, timeout: TimeSpan.FromMilliseconds(100)).PublishAsync(Event(), CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("https://user:hunter2-secret@example.com/hook")]
+    [InlineData("https://user@example.com/hook")]
+    [InlineData("https://:hunter2-secret@example.com/")]
+    public void Refuses_credentials_in_the_url_without_repeating_them(string url)
+    {
+        var http = new HttpClient(new Receiver());
+        var error = Assert.ThrowsAny<ArgumentException>(() => new WebhookPublisher(http, new WebhookPublisherOptions { Url = new Uri(url), Secret = Secret }));
+        Assert.Contains("credentials", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("user", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Refuses_a_missing_or_relative_url_and_a_bad_secret()
     {

@@ -135,6 +135,10 @@ export class WebhookPublisher implements EventPublisher {
   constructor(options: WebhookPublisherOptions) {
     const url = new URL(options.url);
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new TypeError("The webhook URL must be http or https.");
+    // fetch refuses such a URL on every send, with an error that quotes it, password and all, into
+    // the logs and the outbox. The message here does not repeat it.
+    if (url.username || url.password)
+      throw new TypeError("The webhook URL must not contain credentials; the receiver checks the signature instead.");
     secretBytes(options.secret);
     this.url = url.href;
     this.secret = options.secret;

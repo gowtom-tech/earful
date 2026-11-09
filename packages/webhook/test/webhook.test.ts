@@ -58,6 +58,24 @@ describe("Standard Webhooks signing", () => {
     expect(() => new WebhookPublisher({ url: "https://x/", secret: "whsec_c2hvcnQ=" })).toThrow();
     expect(() => new WebhookPublisher({ url: "ftp://x/", secret })).toThrow(/http/);
   });
+
+  it("refuses credentials in the URL, without repeating them", () => {
+    for (const url of [
+      "https://user:hunter2-secret@example.com/hook",
+      "https://user@example.com/hook",
+      "https://:hunter2-secret@example.com/",
+    ]) {
+      let error: unknown;
+      try {
+        new WebhookPublisher({ url, secret });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String((error as Error).message)).toMatch(/credentials/);
+      expect(String((error as Error).message)).not.toMatch(/hunter2|user/);
+    }
+  });
 });
 
 type Received = { headers: IncomingMessage["headers"]; body: string };
