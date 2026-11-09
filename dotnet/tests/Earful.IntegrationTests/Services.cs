@@ -42,6 +42,9 @@ internal static class Services
     /// <summary>LocalStack, for SQS and SNS (any credentials; region us-east-1).</summary>
     public static string LocalStack => Environment.GetEnvironmentVariable("EARFUL_LOCALSTACK_ENDPOINT") ?? "http://127.0.0.1:4866";
 
+    /// <summary>adobe/s3mock from docker-compose.test.yml (any credentials; path-style).</summary>
+    public static string S3 => Environment.GetEnvironmentVariable("EARFUL_S3_ENDPOINT") ?? "http://127.0.0.1:9200";
+
     /// <summary>A name no other run uses.</summary>
     public static string Unique(string prefix) => $"{prefix}{Guid.NewGuid():N}"[..Math.Min(prefix.Length + 12, 40)];
 
