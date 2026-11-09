@@ -32,7 +32,59 @@ public static class StructuralSanitizer
     {
     }
 
-    private sealed record Parsed(byte[] Bytes, List<(long W, long H)> Sizes, int Frames, bool MetadataTrack = false);
+    private sealed record Parsed(byte[] Bytes, Sizes Sizes, int Frames, bool MetadataTrack = false);
+
+    /// <summary>
+    /// The picture and frame sizes a file declares, summed up as they are read: the first (the canvas,
+    /// reported as the file's size), the longest side and the largest area. That is all the limits
+    /// need, and it costs nothing per frame.
+    /// </summary>
+    private sealed class Sizes
+    {
+        public (long W, long H)? First { get; private set; }
+
+        public long MaxSide { get; private set; }
+
+        public long MaxArea { get; private set; }
+
+        public void Add(long w, long h)
+        {
+            First ??= (w, h);
+            MaxSide = Math.Max(MaxSide, Math.Max(w, h));
+            // Saturates instead of wrapping: two 32-bit sides can multiply past long.MaxValue.
+            var area = w > 0 && h > long.MaxValue / w ? long.MaxValue : w * h;
+            MaxArea = Math.Max(MaxArea, area);
+        }
+
+        public void Add((long W, long H) size) => Add(size.W, size.H);
+    }
+
+    /// <summary>
+    /// The parts of an output file. A part over the input that starts where the previous one ends is
+    /// merged into it, so a file of a million tiny kept parts is a few segments, not a million.
+    /// Literal parts (new arrays) never merge.
+    /// </summary>
+    private sealed class Parts
+    {
+        public List<ArraySegment<byte>> Items { get; } = [];
+
+        public void Add(ArraySegment<byte> part)
+        {
+            if (part.Count == 0)
+                return;
+            if (Items.Count > 0)
+            {
+                var last = Items[^1];
+                if (ReferenceEquals(last.Array, part.Array) && last.Offset + last.Count == part.Offset)
+                {
+                    Items[^1] = new ArraySegment<byte>(last.Array!, last.Offset, last.Count + part.Count);
+                    return;
+                }
+            }
+
+            Items.Add(part);
+        }
+    }
 
     private static MalformedException Fail() => new();
 
@@ -91,24 +143,24 @@ public static class StructuralSanitizer
             return new SanitizeOutcome(null, MessageKeys.FileMetadataTrack, 0, 0, 0);
         if (!skipDimensionLimits)
         {
-            foreach (var (w, h) in parsed.Sizes)
-            {
-                if (w > limits.MaxDimension || h > limits.MaxDimension || w * h > limits.MaxPixels)
-                    return new SanitizeOutcome(null, MessageKeys.FileDimensionsTooLarge, 0, 0, 0);
-            }
+            // Any declared size over a limit: the longest side and the largest area say it.
+            if (parsed.Sizes.MaxSide > limits.MaxDimension || parsed.Sizes.MaxArea > limits.MaxPixels)
+                return new SanitizeOutcome(null, MessageKeys.FileDimensionsTooLarge, 0, 0, 0);
 
             if (parsed.Frames > limits.MaxFrames)
                 return new SanitizeOutcome(null, MessageKeys.FileTooManyFrames, 0, 0, 0);
 
             // Every frame is decoded at the canvas size: bound the total before anything decodes.
-            var (canvasWidth, canvasHeight) = parsed.Sizes.Count > 0 ? parsed.Sizes[0] : (0, 0);
+            var (canvasWidth, canvasHeight) = parsed.Sizes.First ?? (0, 0);
             if (parsed.Frames > 1 && (double)parsed.Frames * canvasWidth * canvasHeight > limits.MaxAnimationPixels)
                 return new SanitizeOutcome(null, MessageKeys.FileAnimationTooLarge, 0, 0, 0);
         }
 
-        var (width, height) = parsed.Sizes.Count > 0 ? parsed.Sizes[0] : (0, 0);
+        var (width, height) = parsed.Sizes.First ?? (0, 0);
         return new SanitizeOutcome(parsed.Bytes, null, (int)Math.Min(width, int.MaxValue), (int)Math.Min(height, int.MaxValue), parsed.Frames);
     }
+
+    private static byte[] Concat(Parts parts) => Concat(parts.Items);
 
     private static byte[] Concat(List<ArraySegment<byte>> parts)
     {
@@ -189,7 +241,8 @@ public static class StructuralSanitizer
 
     private static Parsed ParsePng(byte[] b)
     {
-        var parts = new List<ArraySegment<byte>> { Slice(b, 0, 8) };
+        var parts = new Parts();
+        parts.Add(Slice(b, 0, 8));
         long pos = 8;
         long width = 0, height = 0;
         bool seenHeader = false, seenData = false;
@@ -265,7 +318,9 @@ public static class StructuralSanitizer
 
         if (!seenData)
             throw Fail();
-        return new Parsed(Concat(parts), [(width, height)], Math.Max(frames, 1));
+        var sizes = new Sizes();
+        sizes.Add(width, height);
+        return new Parsed(Concat(parts), sizes, Math.Max(frames, 1));
     }
 
     // --- JPEG ---------------------------------------------------------------------------------
@@ -317,7 +372,7 @@ public static class StructuralSanitizer
 
     private static Parsed ParseJpeg(byte[] b)
     {
-        var parts = new List<ArraySegment<byte>>();
+        var parts = new Parts();
         var pos = 2;
         int width = 0, height = 0;
         bool seenFrame = false, seenScan = false;
@@ -442,18 +497,20 @@ public static class StructuralSanitizer
         var rest = 0;
         if (orientation != 0)
         {
-            if (parts.Count > 0 && parts[0][1] == 0xE0)
+            if (parts.Items.Count > 0 && parts.Items[0][1] == 0xE0)
             {
-                output.Add(parts[0]);
+                output.Add(parts.Items[0]);
                 rest = 1;
             }
 
             output.Add(new ArraySegment<byte>(OrientationSegment(orientation)));
         }
 
-        output.AddRange(parts.Skip(rest));
+        output.AddRange(parts.Items.Skip(rest));
         output.Add(new ArraySegment<byte>([0xFF, 0xD9]));
-        return new Parsed(Concat(output), [(width, height)], 1);
+        var sizes = new Sizes();
+        sizes.Add(width, height);
+        return new Parsed(Concat(output), sizes, 1);
     }
 
     // --- GIF ----------------------------------------------------------------------------------
@@ -480,12 +537,14 @@ public static class StructuralSanitizer
         if (b.Length < 13)
             throw Fail();
         int canvasWidth = U16Le(b, 6), canvasHeight = U16Le(b, 8);
-        var sizes = new List<(long W, long H)> { (canvasWidth, canvasHeight) };
+        var sizes = new Sizes();
+        sizes.Add(canvasWidth, canvasHeight);
         int packed = b[10];
         var pos = 13 + ((packed & 0x80) != 0 ? 3 * (1 << ((packed & 7) + 1)) : 0);
         if (pos > b.Length)
             throw Fail();
-        var parts = new List<ArraySegment<byte>> { Slice(b, 0, pos) };
+        var parts = new Parts();
+        parts.Add(Slice(b, 0, pos));
         var frames = 0;
         while (true)
         {
@@ -507,7 +566,7 @@ public static class StructuralSanitizer
                 // A frame must lie inside the logical screen.
                 if (U16Le(b, pos + 1) + fw > canvasWidth || U16Le(b, pos + 3) + fh > canvasHeight)
                     throw Fail();
-                sizes.Add((fw, fh));
+                sizes.Add(fw, fh);
                 int local = b[pos + 9];
                 var data = pos + 10 + ((local & 0x80) != 0 ? 3 * (1 << ((local & 7) + 1)) : 0) + 1;
                 if (data > b.Length)
@@ -542,7 +601,11 @@ public static class StructuralSanitizer
 
     // --- WebP ---------------------------------------------------------------------------------
 
-    private static readonly HashSet<string> WebpExtendedKeep = ["VP8X", "ICCP", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8L"];
+    private const uint Vp8 = 0x56503820; // "VP8 "
+    private const uint Vp8L = 0x5650384C;
+    private const uint Vp8X = 0x56503858;
+    private const uint Anmf = 0x414E4D46;
+    private static readonly HashSet<uint> WebpExtendedKeep = [Vp8X, 0x49434350 /* ICCP */, 0x414E494D /* ANIM */, Anmf, 0x414C5048 /* ALPH */, Vp8, Vp8L];
 
     private static (long, long) Vp8Size(byte[] b, int at, long length)
     {
@@ -570,7 +633,8 @@ public static class StructuralSanitizer
         if (riff < 4 || 8 + riff > b.Length)
             throw Fail();
         var end = (int)(8 + riff);
-        var chunks = new List<(string Type, int Start, int Size)>();
+        // (fourcc, data start, size) per chunk, as structs: no string or array per chunk.
+        var chunks = new List<(uint Type, int Start, int Size)>();
         long pos = 12;
         while (pos < end)
         {
@@ -580,57 +644,59 @@ public static class StructuralSanitizer
             var dataEnd = pos + 8 + size;
             if (dataEnd > end)
                 throw Fail();
-            chunks.Add((FourCc(b, (int)pos), (int)pos + 8, (int)size));
+            chunks.Add((U32Be(b, (int)pos), (int)pos + 8, (int)size));
             pos = Math.Min(dataEnd + (size & 1), end);
         }
 
         if (chunks.Count == 0)
             throw Fail();
         var f = chunks[0];
-        List<(string Type, int Start, int Size)> kept;
-        var sizes = new List<(long W, long H)>();
+        Func<int, bool> keep;
+        var sizes = new Sizes();
         var frames = 1;
         var flags = -1;
-        if (f.Type == "VP8 ")
+        if (f.Type == Vp8)
         {
             sizes.Add(Vp8Size(b, f.Start, f.Size));
-            kept = [f];
+            keep = i => i == 0;
         }
-        else if (f.Type == "VP8L")
+        else if (f.Type == Vp8L)
         {
             sizes.Add(Vp8lSize(b, f.Start, f.Size));
-            kept = [f];
+            keep = i => i == 0;
         }
-        else if (f.Type == "VP8X")
+        else if (f.Type == Vp8X)
         {
             if (f.Size < 10)
                 throw Fail();
             flags = b[f.Start] & ~0x0C;
-            sizes.Add((U24Le(b, f.Start + 4) + 1L, U24Le(b, f.Start + 7) + 1L));
-            kept = [.. chunks.Where(c => WebpExtendedKeep.Contains(c.Type))];
+            long canvasWidth = U24Le(b, f.Start + 4) + 1L, canvasHeight = U24Le(b, f.Start + 7) + 1L;
+            sizes.Add(canvasWidth, canvasHeight);
+            keep = i => WebpExtendedKeep.Contains(chunks[i].Type);
             int animationFrames = 0, stills = 0;
-            foreach (var c in kept.Skip(1))
+            for (var i = 1; i < chunks.Count; i++)
             {
-                if (c.Type == "VP8X")
+                var c = chunks[i];
+                if (c.Type == Vp8X)
                     throw Fail();
-                if (c.Type == "ANMF")
+                if (c.Type == Anmf)
                 {
                     if (c.Size < 16)
                         throw Fail();
                     long fw = U24Le(b, c.Start + 6) + 1L, fh = U24Le(b, c.Start + 9) + 1L;
 
                     // A frame (offsets in units of 2 pixels) must lie inside the canvas.
-                    if ((U24Le(b, c.Start) * 2L) + fw > sizes[0].W || (U24Le(b, c.Start + 3) * 2L) + fh > sizes[0].H)
+                    if ((U24Le(b, c.Start) * 2L) + fw > canvasWidth || (U24Le(b, c.Start + 3) * 2L) + fh > canvasHeight)
                         throw Fail();
-                    sizes.Add((fw, fh));
+                    sizes.Add(fw, fh);
                     animationFrames++;
                 }
-                else if (c.Type == "VP8 ")
+                else if (c.Type == Vp8)
                 {
                     sizes.Add(Vp8Size(b, c.Start, c.Size));
                     stills++;
                 }
-                else if (c.Type == "VP8L")
+                else if (c.Type == Vp8L)
                 {
                     sizes.Add(Vp8lSize(b, c.Start, c.Size));
                     stills++;
@@ -646,25 +712,33 @@ public static class StructuralSanitizer
             throw Fail();
         }
 
-        var output = new MemoryStream();
-        output.Write(b, 0, 4);
-        output.Write(new byte[4]);
-        output.Write(b, 8, 4);
-        Span<byte> sizeField = stackalloc byte[4];
-        foreach (var c in kept)
+        // RIFF, a size written below, WEBP, then the kept chunks as they are (VP8X with new flags, a
+        // pad byte of 0 after odd-sized data).
+        var parts = new Parts();
+        parts.Add(Slice(b, 0, 4));
+        parts.Add(new ArraySegment<byte>(new byte[4]));
+        parts.Add(Slice(b, 8, 12));
+        for (var i = 0; i < chunks.Count; i++)
         {
-            output.Write(System.Text.Encoding.Latin1.GetBytes(c.Type));
-            BinaryPrimitives.WriteUInt32LittleEndian(sizeField, (uint)c.Size);
-            output.Write(sizeField);
-            var data = b.AsSpan(c.Start, c.Size).ToArray();
-            if (c.Type == "VP8X")
-                data[0] = (byte)flags;
-            output.Write(data);
-            if ((c.Size & 1) != 0)
-                output.WriteByte(0);
+            if (!keep(i))
+                continue;
+            var (type, start, size) = chunks[i];
+            if (type == Vp8X)
+            {
+                parts.Add(Slice(b, start - 8, start));
+                parts.Add(new ArraySegment<byte>([(byte)flags]));
+                parts.Add(Slice(b, start + 1, start + size));
+            }
+            else
+            {
+                parts.Add(Slice(b, start - 8, start + size));
+            }
+
+            if ((size & 1) != 0)
+                parts.Add(new ArraySegment<byte>(new byte[1]));
         }
 
-        var bytes = output.ToArray();
+        var bytes = Concat(parts);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), (uint)(bytes.Length - 8));
         return new Parsed(bytes, sizes, frames);
     }
@@ -1091,7 +1165,7 @@ public static class StructuralSanitizer
                 Neutralise(output, box, true);
         }
 
-        var sizes = new List<(long W, long H)>();
+        var sizes = new Sizes();
         var videoTracks = 0;
         var metadata = new List<Track>();
         foreach (var t in state.Tracks)
@@ -1105,7 +1179,7 @@ public static class StructuralSanitizer
             foreach (var e in t.Entries)
             {
                 if (Mp4VisualEntries.Contains(e.Type) && e.W > 0 && e.H > 0)
-                    sizes.Add((e.W, e.H));
+                    sizes.Add(e.W, e.H);
             }
 
             if (t.Handler != "vide")
@@ -1120,7 +1194,7 @@ public static class StructuralSanitizer
                 if (e.W == 0 || e.H == 0)
                     throw Fail();
                 if (!Mp4VisualEntries.Contains(e.Type))
-                    sizes.Add((e.W, e.H));
+                    sizes.Add(e.W, e.H);
             }
         }
 
@@ -1221,7 +1295,7 @@ public static class StructuralSanitizer
     /// element, and must have both, non-zero) and collects Void elements to zero. Returns how many
     /// video tracks there are.
     /// </summary>
-    private static int WebmTracks(byte[] b, Element tracks, List<(long W, long H)> sizes, List<Element> zero)
+    private static int WebmTracks(byte[] b, Element tracks, Sizes sizes, List<Element> zero)
     {
         var videoTracks = 0;
         Children(b, tracks, entry =>
@@ -1258,7 +1332,7 @@ public static class StructuralSanitizer
             });
             if (w == 0 || h == 0)
                 throw Fail();
-            sizes.Add((w, h));
+            sizes.Add(w, h);
         });
         return videoTracks;
     }
@@ -1291,7 +1365,7 @@ public static class StructuralSanitizer
         if (known && seg.End!.Value > b.Length)
             throw Fail();
         var limit = known ? seg.End!.Value : b.Length;
-        var sizes = new List<(long W, long H)>();
+        var sizes = new Sizes();
         var voided = new List<Element>();
 
         // Elements whose content is zeroed, length kept: Void, Info Title and DateUTC.
