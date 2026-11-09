@@ -48,6 +48,7 @@ public class StandardWebhooksTests
     [InlineData("too old")]
     [InlineData("too new")]
     [InlineData("not a number")]
+    [InlineData("past year 9999")]
     public void Refuses(string what)
     {
         var (headers, body, now) = what switch
@@ -59,6 +60,7 @@ public class StandardWebhooksTests
             "missing signature" => (Headers(signature: null), Body, Now),
             "too old" => (Headers(), Body, Now.AddMinutes(6)),
             "too new" => (Headers(), Body, Now.AddMinutes(-6)),
+            "past year 9999" => (Headers(timestamp: "253402300800"), Body, Now),
             _ => (Headers(timestamp: "soon"), Body, Now),
         };
         Assert.Throws<WebhookVerificationException>(() => StandardWebhooks.Verify(Secret, headers, body, now));

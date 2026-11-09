@@ -81,6 +81,10 @@ public static class StandardWebhooks
         if (!long.TryParse(timestampStr, NumberStyles.None, CultureInfo.InvariantCulture, out var timestamp))
             throw new WebhookVerificationException("webhook-timestamp is not a valid integer");
 
+        // Past the year 9999 DateTimeOffset cannot hold it; it is outside any tolerance anyway.
+        if (timestamp > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            throw new WebhookVerificationException("Webhook timestamp is outside the tolerance window");
+
         var allowed = tolerance ?? TimeSpan.FromMinutes(5);
         var diff = now - DateTimeOffset.FromUnixTimeSeconds(timestamp);
         if (diff > allowed || diff < -allowed)
