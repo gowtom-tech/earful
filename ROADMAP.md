@@ -23,6 +23,10 @@ Comment on the linked issue or start a discussion to change it (a change of dire
   fields they do not know, so contract 1 can grow without breaking anyone.
 - **More browsers in CI.** The widget is tested in Chromium; add Firefox and WebKit.
 - **Runtime floor.** Raise the declared Node.js minimum from 20 (no longer supported upstream) to 22.
+- **Report events (experimental).** Purge delivered outbox rows: `purgeDelivered(olderThan)` on
+  the outbox stores, for a host to run on a schedule. Until then delivered events stay in the outbox,
+  and their payloads keep the message, page and reporter id until the reporter is anonymised
+  ([docs/events.md](docs/events.md)).
 
 ## Later: the ecosystem
 
