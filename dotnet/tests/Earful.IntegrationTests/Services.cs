@@ -25,11 +25,15 @@ internal static class Services
     public static string ClamAvHost => Environment.GetEnvironmentVariable("EARFUL_CLAMAV_HOST") ?? "127.0.0.1";
 
     public static int ClamAvPort => int.Parse(Environment.GetEnvironmentVariable("EARFUL_CLAMAV_PORT") ?? "33310", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>RabbitMQ 4 over AMQP 1.0, and its management API (docker-compose.test.yml).</summary>
     public static Uri RabbitMq => new(Environment.GetEnvironmentVariable("EARFUL_RABBITMQ_URL") ?? "amqp://earful:earful@127.0.0.1:56782");
+
     public static Uri RabbitMqManagement => new(Environment.GetEnvironmentVariable("EARFUL_RABBITMQ_MANAGEMENT_URL") ?? "http://earful:earful@127.0.0.1:15782");
+
     /// <summary>ActiveMQ Artemis over AMQP 1.0.</summary>
     public static Uri Artemis => new(Environment.GetEnvironmentVariable("EARFUL_ARTEMIS_URL") ?? "amqp://earful:earful@127.0.0.1:56792");
+
     /// <summary>The Azure Service Bus emulator; its queues are in docker/servicebus/Config.json.</summary>
     public static string ServiceBus =>
         Environment.GetEnvironmentVariable("EARFUL_SERVICEBUS_CONNECTION_STRING")

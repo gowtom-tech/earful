@@ -55,9 +55,7 @@ jobs:
       - run: pnpm build
 
   adapters:
-    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, ClamAV, ffmpeg)
-    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, AMQP brokers)
-    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, AMQP brokers, LocalStack)
+    name: Adapter tests (PostgreSQL, MongoDB, S3, Azure Blob, ClamAV, ffmpeg, AMQP brokers, LocalStack)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -95,7 +93,6 @@ jobs:
       - run: docker run -d -p 10200:10000 mcr.microsoft.com/azure-storage/azurite:3.37.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
       # ffmpeg makes and plays real videos in packages/core/test/ffmpeg.integration.test.ts.
       - run: docker pull linuxserver/ffmpeg:7.1.1
-      # The AMQP brokers need flags and a config file that services cannot take.
       # The brokers (AMQP, LocalStack) need flags and a config file that services cannot take.
       - run: scripts/start-brokers.sh
       - run: pnpm install --frozen-lockfile

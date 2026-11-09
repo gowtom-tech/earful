@@ -61,8 +61,7 @@ jobs:
       - run: ./tests/run-contract.sh
 
   adapters:
-    name: Adapter tests (PostgreSQL, MongoDB, Azurite, ClamAV)
-    name: Adapter tests (PostgreSQL, MongoDB, Azurite, AMQP brokers, LocalStack)
+    name: Adapter tests (PostgreSQL, MongoDB, Azurite, ClamAV, AMQP brokers, LocalStack)
     runs-on: ubuntu-24.04
     permissions:
       contents: read

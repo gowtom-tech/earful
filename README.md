@@ -199,7 +199,7 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
 | [`@earful/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
 | [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
-| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV`, `.Webhook` |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last three experimental) |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 
