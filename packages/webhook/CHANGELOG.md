@@ -1,0 +1,20 @@
+# Changelog
+
+@earful/webhook. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
+
+## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
+
+No user-facing changes in this package: released in step with the other packages.
+
+## [0.2.0](https://github.com/gowtom-tech/earful/compare/v0.1.0...v0.2.0) (2026-11-09)
+
+First release of this package.
+
+### Features
+
+* **webhook:** signed webhook event publisher (experimental) ([7695e19](https://github.com/gowtom-tech/earful/commit/7695e19d6d2382e880c2d22227242a49202771e1))
+
+
+### Bug Fixes
+
+* **webhook:** refuse credentials in the webhook URL, without repeating them ([e59d6c6](https://github.com/gowtom-tech/earful/commit/e59d6c698f16eae1a48fdc47bfb93d503c8a26b2))

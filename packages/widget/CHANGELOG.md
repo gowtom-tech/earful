@@ -1,0 +1,37 @@
+# Changelog
+
+@earful/widget. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
+
+## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
+
+No user-facing changes in this package: released in step with the other packages.
+
+## [0.2.0](https://github.com/gowtom-tech/earful/compare/v0.1.0...v0.2.0) (2026-11-09)
+
+Between 0.1.0 and 0.2.0, prerelease snapshots (`0.1.1-cl.N` for ChooseLocal, `0.1.1-algo.N` for Algomancer) were vendored into those apps. They were not releases; their changes are listed here.
+
+### Features
+
+* **widget:** a modal form and per-category placeholders ([897059d](https://github.com/gowtom-tech/earful/commit/897059da23dfea2a1dc55b8758376b00ef718179))
+* **widget:** say that leaving the page ends a recording, and guard against it ([7077e67](https://github.com/gowtom-tech/earful/commit/7077e67030419ca7d4a76651da16dc16127b82cd))
+* **widget:** send the words alone when the server is too busy for files ([d2a5e3f](https://github.com/gowtom-tech/earful/commit/d2a5e3f1626b58178f9a51b11ad5218300acd036))
+
+
+### Bug Fixes
+
+* **widget:** importing the widget on the server no longer throws ([79b0292](https://github.com/gowtom-tech/earful/commit/79b02929251f9d5ee2aecabf4ffcfa3c6b10d2d8))
+
+## 0.1.0 (2026-11-07)
+
+### ⚠ BREAKING CHANGES
+
+* every package, namespace, element, event, CSS property and environment variable was renamed from feedback-relay to Earful. No version had been published under the old names.
+
+### Features
+
+* **widget:** web component, React wrapper, example server and browser tests ([ad056ba](https://github.com/gowtom-tech/earful/commit/ad056ba2bf5b241716551c597d3d4f6bff6c0243))
+
+
+### Code Refactoring
+
+* rename the project to Earful ([ad53675](https://github.com/gowtom-tech/earful/commit/ad53675fc1c6c58dfd7d78e19d7520cf1d75f3c0))

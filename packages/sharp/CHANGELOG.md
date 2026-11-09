@@ -1,0 +1,15 @@
+# Changelog
+
+@earful/sharp. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
+
+## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
+
+No user-facing changes in this package: released in step with the other packages.
+
+## [0.2.0](https://github.com/gowtom-tech/earful/compare/v0.1.0...v0.2.0) (2026-11-09)
+
+First release of this package.
+
+### Features
+
+* **sharp:** re-encode picture attachments with sharp (libvips) ([7f797ff](https://github.com/gowtom-tech/earful/commit/7f797ff33f18a1a82dabe904ede72495cb8aea5c))

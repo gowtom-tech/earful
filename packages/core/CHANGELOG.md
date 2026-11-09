@@ -1,0 +1,61 @@
+# Changelog
+
+@earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
+
+## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
+
+No user-facing changes in this package: released in step with the other packages.
+
+## [0.2.0](https://github.com/gowtom-tech/earful/compare/v0.1.0...v0.2.0) (2026-11-09)
+
+Between 0.1.0 and 0.2.0, prerelease snapshots (`0.1.1-cl.N` for ChooseLocal, `0.1.1-algo.N` for Algomancer) were vendored into those apps. They were not releases; their changes are listed here.
+
+### ⚠ BREAKING CHANGES
+
+* **dotnet:** stored and forwarded attachments are no longer the uploaded bytes, and damaged files or files declaring huge dimensions are refused with 400. FeedbackValidator.Validate and ValidateFiles take an optional AttachmentOptions (recompile callers).
+* **core:** stored and forwarded attachments are no longer the uploaded bytes, and files that are damaged or declare huge dimensions are now refused with 400. Set attachments.dangerouslyKeepOriginalFiles to keep the old bytes (not recommended).
+
+### Features
+
+* **core:** add a structural sanitizer for attachments, with a crafted golden corpus ([197b6c2](https://github.com/gowtom-tech/earful/commit/197b6c242395abdaa8a2c6ce09f6280b12deee85))
+* **core:** durable report events through a transactional outbox (experimental) ([c503203](https://github.com/gowtom-tech/earful/commit/c503203bfa03f784ecc7e400c25c81e490ef0162))
+* **core:** open status set and actor, reason, links on status_changed events ([34a4f15](https://github.com/gowtom-tech/earful/commit/34a4f15cc43a5831b97eaf0f041ec4a222087aad))
+* **core:** sanitize every attachment by default, with sanitizer and scanner hooks ([13b44ea](https://github.com/gowtom-tech/earful/commit/13b44ea8756f80278c9e40aef9c4b1af9996f395))
+* **core:** send nosniff on every response and add attachmentHeaders() for serving stored files ([78ff918](https://github.com/gowtom-tech/earful/commit/78ff91814b9b2a3372735527754428a168281176))
+* **dotnet:** sanitize every attachment by default, with sanitizer and scanner hooks ([222eddd](https://github.com/gowtom-tech/earful/commit/222eddd0949182427fad3118d33cd24a9fe0c57e))
+* zero GPS tracks in videos instead of refusing them, and fix the re-review findings ([b811414](https://github.com/gowtom-tech/earful/commit/b8114142560ce24d2e53be826d4be3a512c1b74b))
+
+
+### Bug Fixes
+
+* bound MP4 nesting and close the sanitizer gaps found in review ([42d0e9f](https://github.com/gowtom-tech/earful/commit/42d0e9f92769d5423c367cb8b2dd600f4bcd2f57))
+* bound MP4 sample-table work by bytes, not declared counts ([7689d7f](https://github.com/gowtom-tech/earful/commit/7689d7f9d8a797ef90818dfefb7f178644552400))
+* **core:** a failed submit leaves none of its files behind ([6116502](https://github.com/gowtom-tech/earful/commit/61165022509fb48a43632821aa60a3ae242c513d))
+* **core:** build sanitized pictures from merged ranges, not a view per part ([1b276e0](https://github.com/gowtom-tech/earful/commit/1b276e0bf9c240737ac4238ffa7778f9b0b17af7))
+* **core:** close the connection when answering before the body is read ([9d1e13b](https://github.com/gowtom-tech/earful/commit/9d1e13bf60b6f4f4dc288e51812d3bf4f45e480e))
+* **core:** let a client finish sending before closing an early-answered connection ([11450f5](https://github.com/gowtom-tech/earful/commit/11450f5674c2a4d574d68e3d7092f17e60100ecd))
+* **dotnet:** use checked arithmetic for MP4 sample-table run lengths ([1c99150](https://github.com/gowtom-tech/earful/commit/1c99150aeea68c9acd5ff25a79dde56141a755b2))
+* **events:** a relay that stops hands its leases back without spending an attempt ([115365c](https://github.com/gowtom-tech/earful/commit/115365c544e2a8432f35fc936b04231c0ee3b44f))
+* **events:** lease tokens, and no publish that could outlast its lease ([099d843](https://github.com/gowtom-tech/earful/commit/099d843c746715e6ef8310ca446abac6b0225be3))
+* **events:** the background relay runs each publisher on its own schedule ([e07b6c7](https://github.com/gowtom-tech/earful/commit/e07b6c7bac8969a8c9d1d9f7feefde8869d8a5c8))
+
+
+### Documentation
+
+* a report store that fails after saving leaves a report without its files ([b9e7613](https://github.com/gowtom-tech/earful/commit/b9e76138a70c5962524ed337be0e0f88f0afab11))
+
+## 0.1.0 (2026-11-07)
+
+### ⚠ BREAKING CHANGES
+
+* every package, namespace, element, event, CSS property and environment variable was renamed from feedback-relay to Earful. No version had been published under the old names.
+
+### Features
+
+* **core:** contract v1, validation, byte sniffing, ordering and the fetch handler ([95d8bda](https://github.com/gowtom-tech/earful/commit/95d8bdae2469416a9c08d7f35ff78130c1916a28))
+* Discord, Slack and email notifiers; PostgreSQL, MongoDB, S3 and Azure Blob stores ([35ac8ef](https://github.com/gowtom-tech/earful/commit/35ac8ef24c8a15701d7b531e974a789fc9ba7eff))
+
+
+### Code Refactoring
+
+* rename the project to Earful ([ad53675](https://github.com/gowtom-tech/earful/commit/ad53675fc1c6c58dfd7d78e19d7520cf1d75f3c0))

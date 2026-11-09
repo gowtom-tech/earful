@@ -1,7 +1,8 @@
 # Changelog
 
 Each package keeps its own changelog (`packages/*/CHANGELOG.md`, `dotnet/CHANGELOG.md`), written by
-Release Please from conventional commits. This file records repository-wide milestones.
+Release Please from conventional commits; their entries for 0.1.0 to 0.2.1 were generated the same
+way when they began. This file records repository-wide milestones, by hand.
 
 ## 0.2.1 (2026-11-09)
 
@@ -10,7 +11,8 @@ Release Please from conventional commits. This file records repository-wide mile
 
 ## 0.2.0 (2026-11-09)
 
-Vendored into ChooseLocal and Algomancer; not yet published to npm or NuGet.
+Vendored into ChooseLocal and Algomancer; not yet published to npm or NuGet. The `0.1.1-cl.N` and
+`0.1.1-algo.N` packages those apps used before it were prerelease snapshots, not releases.
 
 - Report events (experimental): CloudEvents written through a transactional outbox (MongoDB
   embedded in the report, PostgreSQL `feedback_outbox`) and relayed with leases, backoff and
