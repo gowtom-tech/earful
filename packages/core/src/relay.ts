@@ -215,34 +215,38 @@ export function startEventRelay(options: EventRelayOptions): EventRelay {
   const r = resolve(options);
   const intervalMs = options.intervalMs ?? 5_000;
   const stopping = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: Promise<void> = Promise.resolve();
 
-  const tick = async () => {
-    let busy = false;
-    try {
-      const pass = await runPass(r, stopping.signal);
-      busy = Object.values(pass).some((p) => p.claimed === r.batchSize);
-      if (options.onStats) options.onStats(await statsOf(r));
-    } catch (error) {
-      r.logger.warn("earful: event relay pass failed", { error: String(error) });
-    }
-    if (!stopping.signal.aborted) schedule(busy ? 0 : intervalMs);
-  };
-  const schedule = (ms: number) => {
-    timer = setTimeout(() => {
-      running = tick();
-    }, ms);
-    // A relay alone must not keep a process alive.
-    timer.unref?.();
-  };
-  schedule(0);
+  // One loop per publisher, each on its own schedule: a slow or failing target never holds up the others.
+  const loops = r.publishers.map((publisher) => {
+    const loop: { timer?: ReturnType<typeof setTimeout>; running: Promise<void> } = { running: Promise.resolve() };
+    const tick = async () => {
+      let busy = false;
+      try {
+        const pass = await passFor(r, publisher, stopping.signal);
+        // More may be waiting; not when everything claimed was handed back, which would only spin.
+        busy = pass.claimed === r.batchSize && pass.released < pass.claimed;
+        if (options.onStats) options.onStats(await statsOf(r));
+      } catch (error) {
+        r.logger.warn("earful: event relay pass failed", { publisher: publisher.name, error: String(error) });
+      }
+      if (!stopping.signal.aborted) schedule(busy ? 0 : intervalMs);
+    };
+    const schedule = (ms: number) => {
+      loop.timer = setTimeout(() => {
+        loop.running = tick();
+      }, ms);
+      // A relay alone must not keep a process alive.
+      loop.timer.unref?.();
+    };
+    schedule(0);
+    return loop;
+  });
 
   return {
     async stop() {
       stopping.abort();
-      if (timer) clearTimeout(timer);
-      await running;
+      for (const loop of loops) clearTimeout(loop.timer);
+      await Promise.all(loops.map((loop) => loop.running));
     },
     relayOnce: () => runPass(r),
     stats: () => statsOf(r),

@@ -202,6 +202,21 @@ describe("startEventRelay", () => {
     await relay.stop();
   });
 
+  it("runs each publisher on its own schedule, so a slow one does not hold up the others", async () => {
+    let finish = () => {};
+    const stuck = new Promise<void>((r) => (finish = r));
+    const slow: EventPublisher = { name: "slow", publish: () => stuck };
+    const fast = new RecordingPublisher("fast");
+    const { c, store } = await setup([slow, fast], 3);
+    // One delivery per pass and a long interval: the fast publisher needs three passes in a row.
+    const relay = startEventRelay({ store, publishers: [slow, fast], now: c.now, batchSize: 1, intervalMs: 60_000, logger: silentLogger });
+    const deadline = Date.now() + 5_000;
+    while (fast.events.length < 3 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+    expect(fast.events).toHaveLength(3);
+    finish();
+    await relay.stop();
+  });
+
   it("hands back what it leased but had not sent when stopped, without spending an attempt or losing the last error", async () => {
     const down = new RecordingPublisher("hook");
     down.down = true;

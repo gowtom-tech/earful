@@ -255,6 +255,26 @@ public class EventRelayTests
         Assert.True(back.NextAttemptAt <= time.GetUtcNow());
     }
 
+    [Fact]
+    public async Task Runs_each_publisher_on_its_own_schedule_so_a_slow_one_does_not_hold_up_the_others()
+    {
+        var slow = new GatePublisher("slow");
+        var fast = new RecordingPublisher("fast");
+        var (_, store, _) = await Setup([slow, fast], TimeProvider.System, reports: 3);
+
+        // One delivery per pass and a long interval: the fast publisher needs three passes in a row.
+        var options = new EventOptions { Source = "s", BatchSize = 1, Interval = TimeSpan.FromMinutes(1) };
+        using var relay = new EventRelay(store, [slow, fast], options);
+        using var service = new EventRelayService(relay, options);
+        await service.StartAsync(Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (fast.Events.Count < 3 && DateTime.UtcNow < deadline)
+            await Task.Delay(5, Ct);
+        Assert.Equal(3, fast.Events.Count);
+        slow.Finish.SetResult();
+        await service.StopAsync(Ct);
+    }
+
     private sealed class GatePublisher(string name) : IEventPublisher
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

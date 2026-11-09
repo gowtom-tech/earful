@@ -274,7 +274,8 @@ public sealed partial class EventRelay : IDisposable
         return result;
     }
 
-    private async Task<PublisherPass> PassAsync(IEventPublisher publisher, CancellationToken stopping)
+    /// <summary>One pass for one publisher (the background service runs one loop per publisher).</summary>
+    internal async Task<PublisherPass> PassAsync(IEventPublisher publisher, CancellationToken stopping)
     {
         // Each publisher in its own task, off the caller's synchronization context.
         await Task.Yield();
@@ -418,21 +419,30 @@ public sealed class EventRelayService(EventRelay relay, EventOptions options, Ti
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <inheritdoc />
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        // One loop per publisher, each on its own schedule: a slow or failing target never holds up the others.
+        return Task.WhenAll(relay.Publishers.Select(p => LoopAsync(p, stoppingToken)));
+    }
+
+    private async Task LoopAsync(IEventPublisher publisher, CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             var busy = false;
             try
             {
-                var pass = await relay.RelayOnceAsync(stoppingToken).ConfigureAwait(false);
-                busy = pass.Values.Any(p => p.Claimed == options.BatchSize);
+                var pass = await relay.PassAsync(publisher, stoppingToken).ConfigureAwait(false);
+
+                // More may be waiting; not when everything claimed was handed back, which would only spin.
+                busy = pass.Claimed == options.BatchSize && pass.Released < pass.Claimed;
                 await relay.GetStatsAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception) when (!stoppingToken.IsCancellationRequested)
             {
-                // RelayOnceAsync logs its own failures; a stats read failing just skips this refresh.
+                // The pass logs its own failures; a stats read failing just skips this refresh.
             }
             catch (OperationCanceledException)
             {
