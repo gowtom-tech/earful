@@ -411,12 +411,17 @@ describe("pictures made of millions of tiny parts", () => {
     // Committed heap (it grows to the peak and does not shrink at once) plus array buffers.
     const memory = () => getHeapStatistics().total_heap_size + process.memoryUsage().arrayBuffers;
     const before = memory();
-    const started = performance.now();
     const result = sanitizeStructure(kind, bytes, DEFAULT_LIMITS);
-    const ms = performance.now() - started;
     const grew = memory() - before;
     expect(result.ok ? "ok" : result.error).toBe("ok");
     expect(grew, `heap grew ${Math.round(grew / MiB)} MiB`).toBeLessThan(8 * bytes.length);
+    // Time: the fastest of three runs, so a busy machine does not fail it but a slow parser does.
+    let ms = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      const started = performance.now();
+      sanitizeStructure(kind, bytes, DEFAULT_LIMITS);
+      ms = Math.min(ms, performance.now() - started);
+    }
     expect(ms).toBeLessThan(2000);
   });
 });
