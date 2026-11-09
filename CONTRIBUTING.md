@@ -67,8 +67,12 @@ long with a fresh seed:
 EARFUL_FUZZ_SEED=$RANDOM EARFUL_FUZZ_RUNS=200000 EARFUL_FUZZ_SECONDS=60 \
   pnpm vitest run packages/core/test/sanitize.fuzz.test.ts packages/sharp/test/sharp.fuzz.test.ts
 cd dotnet && EARFUL_FUZZ_SEED=$RANDOM EARFUL_FUZZ_RUNS=400000 EARFUL_FUZZ_SECONDS=60 \
-  dotnet test --project tests/Earful.Tests -- --filter-class "*StructuralSanitizerFuzzTests"
+  dotnet test --project tests/Earful.Tests -p:TestingPlatformCommandLineArguments="--minimum-expected-tests 1" \
+  -- --filter-class "*StructuralSanitizerFuzzTests"
 ```
+
+A filtered run has fewer tests than the project's `--minimum-expected-tests`, so it lowers that
+for the run (an MSBuild property: passed after `--`, the option is given twice and nothing runs).
 
 `EARFUL_FUZZ_SECONDS` is per property. A failure prints the input in base64: add it to
 `packages/test-support/src/corpus.ts` as a `fuzz-*` case, regenerate the golden files
@@ -79,7 +83,8 @@ and replay them in .NET:
 
 ```sh
 EARFUL_FUZZ_RUNS=20000 EARFUL_FUZZ_DIFF=$PWD/fuzz-diff.jsonl pnpm vitest run packages/core/test/sanitize.fuzz.test.ts
-cd dotnet && EARFUL_FUZZ_DIFF=$PWD/../fuzz-diff.jsonl dotnet test --project tests/Earful.Tests -- --filter-class "*StructuralSanitizerFuzzTests"
+cd dotnet && EARFUL_FUZZ_DIFF=$PWD/../fuzz-diff.jsonl dotnet test --project tests/Earful.Tests \
+  -p:TestingPlatformCommandLineArguments="--minimum-expected-tests 1" -- --filter-class "*StructuralSanitizerFuzzTests"
 ```
 
 ## How the repository is organised
