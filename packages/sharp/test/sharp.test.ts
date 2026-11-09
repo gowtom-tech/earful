@@ -131,6 +131,17 @@ describe("SharpReencoder", () => {
     expect(difference(before.data, after.data)).toBeLessThanOrEqual(tolerance);
   });
 
+  it("re-encodes a PNG compressed, not as raw pixels", async () => {
+    // A screenshot is mostly flat colour: compressed it is tiny, raw it is width x height x 4.
+    const screenshot = await sharp({ create: { width: 1920, height: 1080, channels: 4, background: "#f0f0f5" } })
+      .composite([{ input: { create: { width: 500, height: 200, channels: 4, background: "#1e5ac8" } }, left: 100, top: 100 }])
+      .png()
+      .toBuffer();
+    const out = await reencoder.sanitize(file(structural("png", u8(screenshot))), context);
+    expect(sniffFile(out.bytes)).toBe("png");
+    expect(out.bytes.length).toBeLessThan(200_000);
+  });
+
   it("applies the JPEG orientation to the pixels", async () => {
     const out = await reencoder.sanitize(file(structural("jpeg", u8(await real.jpegRotated()))), context);
     const meta = await sharp(out.bytes).metadata();
