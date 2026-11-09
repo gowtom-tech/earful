@@ -75,7 +75,7 @@ public sealed class SkiaReencoder : IFileSanitizer
         using var pixmap = oriented.PeekPixels();
         using var encoded = file.Kind switch
         {
-            FileKind.Png => pixmap.Encode(new SKPngEncoderOptions()),
+            FileKind.Png => pixmap.Encode(SKPngEncoderOptions.Default), // new SKPngEncoderOptions() is level 0, no filters: raw pixels
             FileKind.Jpeg => pixmap.Encode(new SKJpegEncoderOptions(_options.JpegQuality, SKJpegEncoderDownsample.Downsample420, SKJpegEncoderAlphaOption.Ignore)),
             FileKind.Webp when IsLosslessWebp(file.Bytes) => pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 100)),
             FileKind.Webp => pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossy, _options.WebpQuality)),

@@ -183,6 +183,25 @@ public class SkiaReencoderTests
     }
 
     [Fact]
+    public async Task Reencodes_a_png_compressed_not_raw()
+    {
+        // A screenshot is mostly flat colour: compressed it is tiny, raw it is width x height x 4.
+        using var bitmap = new SKBitmap(new SKImageInfo(1920, 1080, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        bitmap.Erase(new SKColor(240, 240, 245));
+        using (var canvas = new SKCanvas(bitmap))
+        using (var paint = new SKPaint { Color = new SKColor(30, 90, 200) })
+            canvas.DrawRect(100, 100, 600, 300, paint);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var input = Structural(data.ToArray());
+
+        var output = await new SkiaReencoder().SanitizeAsync(File(input), Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(FileKind.Png, FileSniffer.Sniff(output.Bytes));
+        Assert.True(output.Bytes.Length < 200_000, $"re-encoded PNG is {output.Bytes.Length} bytes for {input.Length} in");
+        Assert.Equal(0, Difference(Pixels(input), Pixels(output.Bytes)));
+    }
+
+    [Fact]
     public async Task Applies_the_jpeg_orientation_to_the_pixels()
     {
         var input = Structural(JpegWithExif(6));
