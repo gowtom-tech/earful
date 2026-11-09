@@ -181,3 +181,6 @@ Run the suite against any server:
 ```sh
 node contract/suite/run.mjs --base-url http://localhost:5299
 ```
+
+Without `--base-url`, `pnpm contract` runs it against the Node contract host
+(`contract/hosts/node`).
