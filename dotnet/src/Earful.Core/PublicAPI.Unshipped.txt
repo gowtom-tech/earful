@@ -1,1 +1,5 @@
 #nullable enable
+[EARFUL001]Earful.IOutboxStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+[EARFUL001]Earful.Testing.MemoryDelivery.DeliveredAt.get -> System.DateTimeOffset?
+[EARFUL001]Earful.Testing.MemoryDelivery.DeliveredAt.set -> void
+Earful.Testing.MemoryFeedbackStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!

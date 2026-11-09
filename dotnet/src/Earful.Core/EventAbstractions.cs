@@ -110,6 +110,12 @@ public interface IOutboxStore : ITriageStore
     /// <summary>Makes matching dead deliveries pending again, due at <paramref name="now"/>, attempts reset. Returns how many.</summary>
     Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Deletes deliveries delivered before <paramref name="before"/> (strictly earlier) and returns how many.
+    /// Pending and dead deliveries, and reports, are never removed. For a host to run on a schedule.
+    /// </summary>
+    Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default);
+
     /// <summary>Pending and dead counts and the oldest pending delivery.</summary>
     Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default);
 }

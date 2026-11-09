@@ -178,6 +178,9 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
     public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         inner.RedriveAsync(filter, now, cancellationToken);
 
+    public Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default) =>
+        inner.PurgeDeliveredAsync(before, cancellationToken);
+
     public Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default) =>
         inner.GetOutboxStatsAsync(publisher, cancellationToken);
 }

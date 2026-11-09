@@ -303,6 +303,14 @@ namespace Earful.PostgreSql
         }
 
         /// <inheritdoc />
+        public async Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
+        {
+            await using var command = _dataSource.CreateCommand($"DELETE FROM {_outbox} WHERE state = 'delivered' AND delivered_at < $1");
+            command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = before.UtcDateTime });
+            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
         public async Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default)
         {
             await using var command = _dataSource.CreateCommand($"""

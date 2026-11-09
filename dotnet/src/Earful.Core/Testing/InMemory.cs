@@ -25,6 +25,9 @@ public sealed record MemoryDelivery
     /// <summary>The token of the claim holding it, or null.</summary>
     public string? Lease { get; set; }
 
+    /// <summary>When it was delivered, or null.</summary>
+    public DateTimeOffset? DeliveredAt { get; set; }
+
     /// <summary>The last failure.</summary>
     public string? LastError { get; set; }
 
@@ -134,7 +137,7 @@ public sealed class MemoryFeedbackStore : IOutboxStore
 
     /// <inheritdoc />
     public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Update(eventId, publisher, lease, d => (d.State, d.LastError) = ("delivered", null));
+        Update(eventId, publisher, lease, d => (d.State, d.DeliveredAt, d.LastError) = ("delivered", at, null));
 
     /// <inheritdoc />
     public Task<bool> MarkFailedAsync(
@@ -161,6 +164,22 @@ public sealed class MemoryFeedbackStore : IOutboxStore
                 && (filter.EventId is null || d.Entry.EventId == filter.EventId)))
             {
                 (d.State, d.Attempts, d.NextAttemptAt, d.LockedUntil) = ("pending", 0, now, DateTimeOffset.UnixEpoch);
+                count++;
+            }
+
+            return Task.FromResult(count);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var count = 0;
+            foreach (var d in Outbox.Values.Where(d => d.State == "delivered" && d.DeliveredAt.HasValue && d.DeliveredAt.Value < before))
+            {
+                Outbox.TryRemove((d.Entry.EventId, d.Entry.Publisher), out _);
                 count++;
             }
 

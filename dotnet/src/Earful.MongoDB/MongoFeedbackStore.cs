@@ -336,6 +336,23 @@ public sealed class MongoFeedbackStore : IOutboxStore
     }
 
     /// <inheritdoc />
+    public async Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
+    {
+        var cutoff = before.UtcDateTime;
+        var match = new BsonDocument { ["state"] = "delivered", ["deliveredAt"] = new BsonDocument("$lt", cutoff) };
+        var filter = new BsonDocument("outbox", new BsonDocument("$elemMatch", match));
+        var update = new BsonDocument("$pull", new BsonDocument("outbox", match));
+        var options = new FindOneAndUpdateOptions<BsonDocument> { Projection = new BsonDocument("outbox", 1), ReturnDocument = ReturnDocument.Before };
+        // One document at a time, so the count is exactly what this call removed (Cosmos DB has no
+        // aggregation that would say so for an updateMany).
+        var total = 0;
+        while (await _collection.FindOneAndUpdateAsync<BsonDocument>(filter, update, options, cancellationToken).ConfigureAwait(false) is { } document)
+            total += document["outbox"].AsBsonArray.Count(e =>
+                e["state"] == "delivered" && e.AsBsonDocument.TryGetValue("deliveredAt", out var at) && at.IsValidDateTime && at.ToUniversalTime() < cutoff);
+        return total;
+    }
+
+    /// <inheritdoc />
     public async Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default)
     {
         var waiting = new BsonDocument("$in", new BsonArray { "pending", "dead" });
