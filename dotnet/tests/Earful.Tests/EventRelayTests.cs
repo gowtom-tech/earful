@@ -212,6 +212,40 @@ public class EventRelayTests
     }
 
     [Fact]
+    public async Task Hands_back_what_it_could_not_send_within_its_lease_without_spending_an_attempt_rather_than_send_it_late()
+    {
+        // Each publish takes 40 ms of a 100 ms lease with a 60 ms timeout, so only two fit: a third
+        // could still be running when the lease runs out and another relay claims it.
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var slow = new ClockPublisher("slow", time, TimeSpan.FromMilliseconds(40));
+        var (raw, store, _) = await Setup([slow], time, reports: 6);
+        var options = new EventOptions { Source = "s", Lease = TimeSpan.FromMilliseconds(100), PublishTimeout = TimeSpan.FromMilliseconds(60) };
+        using var relay = new EventRelay(store, [slow], options, time);
+        Assert.Equal(new PublisherPass(6, 2, 0, 0, 4), (await relay.RelayOnceAsync(Ct))["slow"]);
+        var waiting = raw.Outbox.Values.Where(d => d.State == "pending").ToList();
+        Assert.Equal(4, waiting.Count);
+        Assert.All(waiting, d => Assert.Equal((0, DateTimeOffset.UnixEpoch), (d.Attempts, d.LockedUntil)));
+        await relay.RelayOnceAsync(Ct);
+        await relay.RelayOnceAsync(Ct);
+        Assert.Equal(6, slow.Sent.Count);
+        Assert.Equal(6, slow.Sent.Distinct().Count());
+    }
+
+    private sealed class ClockPublisher(string name, FakeTimeProvider time, TimeSpan each) : IEventPublisher
+    {
+        public List<string> Sent { get; } = [];
+
+        public string Name => name;
+
+        public Task PublishAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken)
+        {
+            time.Advance(each);
+            Sent.Add(outboxEvent.Id);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task Times_out_a_hanging_publish_and_retries_it()
     {
         var hanging = new HangingPublisher();

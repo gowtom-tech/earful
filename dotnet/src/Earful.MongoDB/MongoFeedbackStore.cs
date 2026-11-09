@@ -247,53 +247,60 @@ public sealed class MongoFeedbackStore : IOutboxStore
                 claimed.Add(new ClaimedDelivery(
                     new OutboxEntry(d["eventId"].AsString, d["publisher"].AsString, d["type"].AsString, reportId, d["payload"].AsString,
                         new DateTimeOffset(d["createdAt"].ToUniversalTime(), TimeSpan.Zero)),
-                    d["attempts"].ToInt32()));
+                    d["attempts"].ToInt32(),
+                    token));
             }
         }
 
         return claimed;
     }
 
-    private Task<UpdateResult> MarkAsync(string eventId, string publisher, bool onlyPending, BsonDocument set, CancellationToken cancellationToken)
+    /// <summary>Updates the delivery only while it is pending under <paramref name="lease"/>.</summary>
+    private async Task<bool> MarkAsync(string eventId, string publisher, string lease, BsonDocument set, CancellationToken cancellationToken, BsonDocument? inc = null)
     {
-        var match = new BsonDocument { ["eventId"] = eventId, ["publisher"] = publisher };
-        if (onlyPending)
-            match["state"] = "pending";
+        var match = new BsonDocument { ["eventId"] = eventId, ["publisher"] = publisher, ["state"] = "pending", ["lease"] = lease };
         var filter = new BsonDocument { ["_id"] = eventId[..eventId.IndexOf(':', StringComparison.Ordinal)], ["outbox"] = new BsonDocument("$elemMatch", match) };
-        var prefixed = new BsonDocument(set.Select(e => new BsonElement("outbox.$." + e.Name, e.Value)));
-        return _collection.UpdateOneAsync(filter, new BsonDocument("$set", prefixed), cancellationToken: cancellationToken);
+        set["lockedUntil"] = Epoch;
+        set["lease"] = BsonNull.Value;
+        var update = new BsonDocument("$set", new BsonDocument(set.Select(e => new BsonElement("outbox.$." + e.Name, e.Value))));
+        if (inc is not null)
+            update["$inc"] = new BsonDocument(inc.Select(e => new BsonElement("outbox.$." + e.Name, e.Value)));
+        var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return result.MatchedCount == 1;
     }
 
     /// <inheritdoc />
-    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        MarkAsync(eventId, publisher, onlyPending: false, new BsonDocument
+    public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, lease, new BsonDocument
         {
             ["state"] = "delivered",
             ["deliveredAt"] = at.UtcDateTime,
             ["nextAttemptAt"] = BsonNull.Value,
-            ["lockedUntil"] = Epoch,
             ["lastError"] = BsonNull.Value,
         }, cancellationToken);
 
     /// <inheritdoc />
-    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
-        MarkAsync(eventId, publisher, onlyPending: true, new BsonDocument
+    public Task<bool> MarkFailedAsync(
+        string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, lease, new BsonDocument
         {
             ["nextAttemptAt"] = nextAttemptAt.UtcDateTime,
-            ["lockedUntil"] = Epoch,
             ["lastError"] = lastError,
         }, cancellationToken);
 
     /// <inheritdoc />
-    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        MarkAsync(eventId, publisher, onlyPending: true, new BsonDocument
+    public Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, lease, new BsonDocument
         {
             ["state"] = "dead",
             ["deadAt"] = at.UtcDateTime,
             ["nextAttemptAt"] = BsonNull.Value,
-            ["lockedUntil"] = Epoch,
             ["lastError"] = lastError,
         }, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default) =>
+        MarkAsync(eventId, publisher, lease, [], cancellationToken, inc: new BsonDocument("attempts", -1));
 
     /// <inheritdoc />
     public async Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)

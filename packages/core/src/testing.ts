@@ -30,6 +30,8 @@ export interface MemoryDelivery extends OutboxEntry {
   attempts: number;
   nextAttemptAt: Date;
   lockedUntil: Date;
+  /** The token of the claim holding it, or null. */
+  lease: string | null;
   deliveredAt: Date | null;
   deadAt: Date | null;
   lastError: string | null;
@@ -85,6 +87,7 @@ export class MemoryFeedbackStore implements OutboxStore {
       attempts: 0,
       nextAttemptAt: entry.createdAt,
       lockedUntil: new Date(0),
+      lease: null,
       deliveredAt: null,
       deadAt: null,
       lastError: null,
@@ -97,37 +100,52 @@ export class MemoryFeedbackStore implements OutboxStore {
       .filter((d) => d.publisher === publisher && d.state === "pending" && d.nextAttemptAt <= now && d.lockedUntil <= now)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .slice(0, limit);
+    const lease = crypto.randomUUID();
     return due.map((d) => {
       d.attempts += 1;
       d.lockedUntil = new Date(now.getTime() + leaseMs);
+      d.lease = lease;
       const { eventId, publisher: p, type, reportId, payload, createdAt, attempts } = d;
-      return { eventId, publisher: p, type, reportId, payload, createdAt, attempts };
+      return { eventId, publisher: p, type, reportId, payload, createdAt, attempts, lease };
     });
   }
 
-  private delivery(eventId: string, publisher: string): MemoryDelivery | undefined {
-    return this.outbox.get(`${eventId} ${publisher}`);
+  /** The delivery, if it is still pending under `lease`. */
+  private leased(eventId: string, publisher: string, lease: string): MemoryDelivery | undefined {
+    const d = this.outbox.get(`${eventId} ${publisher}`);
+    return d?.state === "pending" && d.lease === lease ? d : undefined;
   }
 
   /** @experimental */
-  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
-    const d = this.delivery(eventId, publisher);
-    if (!d) return;
-    Object.assign(d, { state: "delivered", deliveredAt: at, lockedUntil: new Date(0), lastError: null });
+  async markDelivered(eventId: string, publisher: string, lease: string, at: Date): Promise<boolean> {
+    const d = this.leased(eventId, publisher, lease);
+    if (!d) return false;
+    Object.assign(d, { state: "delivered", deliveredAt: at, lockedUntil: new Date(0), lease: null, lastError: null });
+    return true;
   }
 
   /** @experimental */
-  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
-    const d = this.delivery(eventId, publisher);
-    if (d?.state !== "pending") return;
-    Object.assign(d, { nextAttemptAt, lockedUntil: new Date(0), lastError: error });
+  async markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date): Promise<boolean> {
+    const d = this.leased(eventId, publisher, lease);
+    if (!d) return false;
+    Object.assign(d, { nextAttemptAt, lockedUntil: new Date(0), lease: null, lastError: error });
+    return true;
   }
 
   /** @experimental */
-  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
-    const d = this.delivery(eventId, publisher);
-    if (d?.state !== "pending") return;
-    Object.assign(d, { state: "dead", deadAt: at, lockedUntil: new Date(0), lastError: error });
+  async markDead(eventId: string, publisher: string, lease: string, error: string, at: Date): Promise<boolean> {
+    const d = this.leased(eventId, publisher, lease);
+    if (!d) return false;
+    Object.assign(d, { state: "dead", deadAt: at, lockedUntil: new Date(0), lease: null, lastError: error });
+    return true;
+  }
+
+  /** @experimental */
+  async release(eventId: string, publisher: string, lease: string): Promise<boolean> {
+    const d = this.leased(eventId, publisher, lease);
+    if (!d) return false;
+    Object.assign(d, { attempts: d.attempts - 1, lockedUntil: new Date(0), lease: null });
+    return true;
   }
 
   /** @experimental */

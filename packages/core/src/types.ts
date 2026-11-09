@@ -253,6 +253,11 @@ export interface OutboxEntry {
 export interface ClaimedDelivery extends OutboxEntry {
   /** Attempts so far, counting this one. */
   attempts: number;
+  /**
+   * This claim's lease token. Outcomes are recorded only under it, so a relay whose lease ran out
+   * cannot overwrite what the relay that claimed the delivery next is doing.
+   */
+  lease: string;
 }
 
 /** What is waiting for one publisher. @experimental */
@@ -297,11 +302,21 @@ export interface OutboxStore extends TriageStore {
    * lease runs out, so several relays can share a store.
    */
   claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]>;
-  markDelivered(eventId: string, publisher: string, at: Date): Promise<void>;
+  /*
+   * The outcomes below apply only while the delivery is still pending under `lease`, the token its
+   * claim returned, and say whether they did: false means another claim holds it now (the lease
+   * ran out), or it was already recorded.
+   */
+  markDelivered(eventId: string, publisher: string, lease: string, at: Date): Promise<boolean>;
   /** Releases the lease and schedules the next attempt. */
-  markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void>;
+  markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date): Promise<boolean>;
   /** Gives up: the delivery stays, dead, until it is re-driven. */
-  markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void>;
+  markDead(eventId: string, publisher: string, lease: string, error: string, at: Date): Promise<boolean>;
+  /**
+   * Hands a leased delivery back unsent: due as before, the claim's attempt not counted, the last
+   * error kept. For a relay that stops, or whose lease is too short for another publish.
+   */
+  release(eventId: string, publisher: string, lease: string): Promise<boolean>;
   /** Makes matching dead deliveries pending again, due at `now`, with their attempts reset. Returns how many. */
   redrive(filter: RedriveFilter, now: Date): Promise<number>;
   outboxStats(publisher: string): Promise<OutboxStats>;

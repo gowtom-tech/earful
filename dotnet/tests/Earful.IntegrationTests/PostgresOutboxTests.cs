@@ -169,7 +169,7 @@ public sealed class PostgresEventTests : IAsyncLifetime
             $"SELECT string_agg(column_name || ':' || data_type, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = '{table}_outbox'");
         Assert.Equal(
             "event_id:text,publisher:text,report_id:uuid,type:text,payload:text,state:text,attempts:integer,next_attempt_at:timestamp with time zone,"
-            + "locked_until:timestamp with time zone,created_at:timestamp with time zone,delivered_at:timestamp with time zone,dead_at:timestamp with time zone,last_error:text",
+            + "locked_until:timestamp with time zone,lease:text,created_at:timestamp with time zone,delivered_at:timestamp with time zone,dead_at:timestamp with time zone,last_error:text",
             (string?)await command.ExecuteScalarAsync(Ct));
         Assert.Equal(1, await Scalar($"SELECT count(*) FROM information_schema.columns WHERE table_name = '{table}' AND column_name = 'status_change_count'"));
     }

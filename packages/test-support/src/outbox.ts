@@ -55,7 +55,7 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       await store.saveWithEvents(r, [entry(r, "a"), entry(r, "b")]);
       expect(await store.find(r.id)).toEqual(r);
       const a = await store.claimPending("a", 10, at(0), 60_000);
-      expect(a).toEqual([{ ...entry(r, "a"), attempts: 1 }]);
+      expect(a).toEqual([{ ...entry(r, "a"), attempts: 1, lease: expect.any(String) }]);
       expect((await store.claimPending("b", 10, at(0), 60_000)).map((d) => d.publisher)).toEqual(["b"]);
       expect(await store.claimPending("c", 10, at(0), 60_000)).toEqual([]);
     });
@@ -77,6 +77,38 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       expect(await store.claimPending("lease", 10, at(59_000), 60_000)).toEqual([]);
       const again = await store.claimPending("lease", 10, at(60_000), 60_000);
       expect(again.map((d) => d.attempts)).toEqual([2]);
+    });
+
+    it("records an outcome only under the lease that claimed the delivery", async () => {
+      const store = await make();
+      const r = report();
+      await store.saveWithEvents(r, [entry(r, "owner")]);
+      const [old] = await store.claimPending("owner", 10, at(0), 1_000);
+      // The first lease runs out and another relay claims the delivery.
+      const [mine] = await store.claimPending("owner", 10, at(2_000), 60_000);
+      expect(mine?.lease).not.toBe(old?.lease);
+      expect(await store.markDelivered(old!.eventId, "owner", old!.lease, at(2_001))).toBe(false);
+      expect(await store.markFailed(old!.eventId, "owner", old!.lease, "late", at(2_001))).toBe(false);
+      expect(await store.markDead(old!.eventId, "owner", old!.lease, "late", at(2_001))).toBe(false);
+      expect(await store.release(old!.eventId, "owner", old!.lease)).toBe(false);
+      // Still leased to the second claim, which records the outcome.
+      expect(await store.claimPending("owner", 10, at(3_000), 60_000)).toEqual([]);
+      expect(await store.markDelivered(mine!.eventId, "owner", mine!.lease, at(3_000))).toBe(true);
+      expect(await store.outboxStats("owner")).toMatchObject({ pending: 0, dead: 0 });
+    });
+
+    it("hands a leased delivery back unsent, due at once, without counting the attempt", async () => {
+      const store = await make();
+      const r = report();
+      await store.saveWithEvents(r, [entry(r, "back")]);
+      const [first] = await store.claimPending("back", 10, at(0), 60_000);
+      expect(await store.markFailed(first!.eventId, "back", first!.lease, "HTTP 500", at(10_000))).toBe(true);
+      const [second] = await store.claimPending("back", 10, at(10_000), 60_000);
+      expect(second?.attempts).toBe(2);
+      expect(await store.release(second!.eventId, "back", second!.lease)).toBe(true);
+      expect(await store.release(second!.eventId, "back", second!.lease)).toBe(false);
+      const [third] = await store.claimPending("back", 10, at(10_001), 60_000);
+      expect(third?.attempts).toBe(2);
     });
 
     it("hands each delivery to only one of two concurrent claims", async () => {
@@ -103,7 +135,7 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       const r = report();
       await store.saveWithEvents(r, [entry(r, "done")]);
       const [d] = await store.claimPending("done", 10, at(0), 1_000);
-      await store.markDelivered(d!.eventId, "done", at(10));
+      expect(await store.markDelivered(d!.eventId, "done", d!.lease, at(10))).toBe(true);
       expect(await store.claimPending("done", 10, at(5_000), 1_000)).toEqual([]);
       expect(await store.outboxStats("done")).toEqual({ pending: 0, dead: 0, oldestPendingAt: null });
     });
@@ -113,7 +145,7 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       const r = report();
       await store.saveWithEvents(r, [entry(r, "retry")]);
       const [d] = await store.claimPending("retry", 10, at(0), 60_000);
-      await store.markFailed(d!.eventId, "retry", "HTTP 500", at(30_000));
+      expect(await store.markFailed(d!.eventId, "retry", d!.lease, "HTTP 500", at(30_000))).toBe(true);
       expect(await store.claimPending("retry", 10, at(29_000), 60_000)).toEqual([]);
       expect((await store.claimPending("retry", 10, at(30_000), 60_000)).map((x) => x.attempts)).toEqual([2]);
     });
@@ -124,7 +156,8 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       const s = report();
       await store.saveWithEvents(r, [entry(r, "dead")]);
       await store.saveWithEvents(s, [entry(s, "dead")]);
-      for (const d of await store.claimPending("dead", 10, at(0), 60_000)) await store.markDead(d.eventId, "dead", "gave up", at(1));
+      for (const d of await store.claimPending("dead", 10, at(0), 60_000))
+        await store.markDead(d.eventId, "dead", d.lease, "gave up", at(1));
       expect(await store.claimPending("dead", 10, at(120_000), 60_000)).toEqual([]);
       expect(await store.outboxStats("dead")).toEqual({ pending: 0, dead: 2, oldestPendingAt: null });
 

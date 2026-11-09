@@ -254,6 +254,11 @@ Decisions behind the current design, so changes to them are deliberate:
    timeout.
 7. **Attempts are counted when a delivery is claimed**, so a relay that crashes on an event still
    gets it to dead. A relay that stops hands back what it leased but had not sent.
+   **Each claim has a lease token**, and outcomes (delivered, failed, dead, handed back) are
+   recorded only under it, so a relay whose lease ran out cannot overwrite what the relay that
+   claimed the delivery next is doing. A relay publishes the deliveries of one claim one after
+   another, and before each it checks that the rest of the lease outlasts the publish timeout;
+   if not, it hands the delivery back unsent, without spending an attempt, for the next claim.
 8. **MongoDB:** single-field indexes (`outbox.nextAttemptAt`, `outbox.state`), since Cosmos DB takes
    no compound index over arrays. Delivered and dead deliveries clear `nextAttemptAt`, so they leave
    the claim index. One claim leases every due delivery in a document, so it can return a little

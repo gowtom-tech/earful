@@ -69,7 +69,9 @@ describe("relayOnce", () => {
   it("publishes the stored bytes once and records the delivery", async () => {
     const hook = new RecordingPublisher("hook");
     const { c, raw, store, saved } = await setup([hook]);
-    expect(await relayOnce({ store, publishers: [hook], now: c.now })).toEqual({ hook: { claimed: 1, delivered: 1, failed: 0, dead: 0 } });
+    expect(await relayOnce({ store, publishers: [hook], now: c.now })).toEqual({
+      hook: { claimed: 1, delivered: 1, failed: 0, dead: 0, released: 0 },
+    });
     expect(hook.events.map((e) => e.id)).toEqual([`${saved[0]!.id}:${REPORT_CREATED}:1`]);
     expect(hook.events[0]!.json).toBe([...raw.outbox.values()][0]!.payload);
     expect(hook.events[0]!.reportId).toBe(saved[0]!.id);
@@ -117,8 +119,8 @@ describe("relayOnce", () => {
     const { c, store } = await setup([good, bad], 3);
     const opts = { store, publishers: [good, bad], now: c.now, logger: silentLogger };
     expect(await relayOnce(opts)).toEqual({
-      good: { claimed: 3, delivered: 3, failed: 0, dead: 0 },
-      bad: { claimed: 3, delivered: 0, failed: 3, dead: 0 },
+      good: { claimed: 3, delivered: 3, failed: 0, dead: 0, released: 0 },
+      bad: { claimed: 3, delivered: 0, failed: 3, dead: 0, released: 0 },
     });
     c.advance(24 * 3_600_000);
     bad.down = false;
@@ -139,9 +141,33 @@ describe("relayOnce", () => {
     await fastServed;
     release();
     expect(await pass).toEqual({
-      slow: { claimed: 1, delivered: 1, failed: 0, dead: 0 },
-      fast: { claimed: 1, delivered: 1, failed: 0, dead: 0 },
+      slow: { claimed: 1, delivered: 1, failed: 0, dead: 0, released: 0 },
+      fast: { claimed: 1, delivered: 1, failed: 0, dead: 0, released: 0 },
     });
+  });
+
+  it("hands back what it could not send within its lease, without spending an attempt, rather than send it late", async () => {
+    // Each publish takes 40 ms of a 100 ms lease with a 60 ms timeout, so only two fit: a third
+    // could still be running when the lease runs out and another relay claims it.
+    let advance = (_ms: number) => {};
+    const sent: string[] = [];
+    const slow: EventPublisher = {
+      name: "slow",
+      publish: async (e: OutboxEvent) => {
+        advance(40);
+        sent.push(e.id);
+      },
+    };
+    const { c, raw, store } = await setup([slow], 6);
+    advance = c.advance;
+    const opts = { store, publishers: [slow], now: c.now, leaseMs: 100, publishTimeoutMs: 60, logger: silentLogger };
+    expect((await relayOnce(opts)).slow).toEqual({ claimed: 6, delivered: 2, failed: 0, dead: 0, released: 4 });
+    const waiting = [...raw.outbox.values()].filter((d) => d.state === "pending");
+    expect(waiting.map((d) => [d.attempts, d.lockedUntil.getTime()])).toEqual(Array(4).fill([0, 0]));
+    await relayOnce(opts);
+    await relayOnce(opts);
+    expect(sent).toHaveLength(6);
+    expect(new Set(sent).size).toBe(6);
   });
 
   it("relays an event type it has never heard of, untouched (the outbox is generic)", async () => {

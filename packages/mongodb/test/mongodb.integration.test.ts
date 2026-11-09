@@ -93,7 +93,7 @@ for (const [server, connect] of [
         ]);
         expect(await store.find(r.id)).toEqual(r);
         const [d] = await store.claimPending("hook", 10, createdAt, 1_000);
-        await store.markDelivered(d!.eventId, "hook", createdAt);
+        await store.markDelivered(d!.eventId, "hook", d!.lease, createdAt);
         expect((await store.collection.findOne({ _id: r.id }))?.outbox?.[0]).toMatchObject({ state: "delivered", nextAttemptAt: null });
       });
 

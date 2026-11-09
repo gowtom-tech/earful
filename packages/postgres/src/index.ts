@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS ${this.#outbox} (
   attempts integer NOT NULL DEFAULT 0,
   next_attempt_at timestamptz,
   locked_until timestamptz NOT NULL DEFAULT '${EPOCH}',
+  lease text,
   created_at timestamptz NOT NULL,
   delivered_at timestamptz,
   dead_at timestamptz,
@@ -259,7 +260,7 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
    */
   async claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]> {
     const { rows } = await this.#db.query(
-      `UPDATE ${this.#outbox} AS o SET attempts = o.attempts + 1, locked_until = $4::timestamptz
+      `UPDATE ${this.#outbox} AS o SET attempts = o.attempts + 1, locked_until = $4::timestamptz, lease = $5
        FROM (
          SELECT event_id, publisher FROM ${this.#outbox}
          WHERE publisher = $1 AND state = 'pending' AND next_attempt_at <= $2::timestamptz AND locked_until <= $2::timestamptz
@@ -268,8 +269,8 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
          FOR UPDATE SKIP LOCKED
        ) AS due
        WHERE o.event_id = due.event_id AND o.publisher = due.publisher
-       RETURNING o.event_id, o.publisher, o.type, o.report_id, o.payload, o.created_at, o.attempts`,
-      [publisher, now, limit, new Date(now.getTime() + leaseMs)],
+       RETURNING o.event_id, o.publisher, o.type, o.report_id, o.payload, o.created_at, o.attempts, o.lease`,
+      [publisher, now, limit, new Date(now.getTime() + leaseMs), crypto.randomUUID()],
     );
     return rows
       .map((row) => ({
@@ -280,35 +281,51 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
         payload: String(row.payload),
         createdAt: date(row.created_at) as Date,
         attempts: Number(row.attempts),
+        lease: String(row.lease),
       }))
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.eventId.localeCompare(b.eventId));
   }
 
+  /** Updates the delivery only while it is pending under `lease`. */
+  async #markLeased(eventId: string, publisher: string, lease: string, set: string, values: unknown[]): Promise<boolean> {
+    const { rowCount } = await this.#db.query(
+      `UPDATE ${this.#outbox} SET ${set}, locked_until = '${EPOCH}', lease = NULL
+       WHERE event_id = $1 AND publisher = $2 AND state = 'pending' AND lease = $3`,
+      [eventId, publisher, lease, ...values],
+    );
+    return (rowCount ?? 0) > 0;
+  }
+
   /** @experimental */
-  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
-    await this.#db.query(
-      `UPDATE ${this.#outbox} SET state = 'delivered', delivered_at = $3::timestamptz, next_attempt_at = NULL, locked_until = '${EPOCH}', last_error = NULL
-       WHERE event_id = $1 AND publisher = $2`,
-      [eventId, publisher, at],
+  async markDelivered(eventId: string, publisher: string, lease: string, at: Date): Promise<boolean> {
+    return this.#markLeased(
+      eventId,
+      publisher,
+      lease,
+      "state = 'delivered', delivered_at = $4::timestamptz, next_attempt_at = NULL, last_error = NULL",
+      [at],
     );
   }
 
   /** @experimental */
-  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
-    await this.#db.query(
-      `UPDATE ${this.#outbox} SET next_attempt_at = $3::timestamptz, locked_until = '${EPOCH}', last_error = $4
-       WHERE event_id = $1 AND publisher = $2 AND state = 'pending'`,
-      [eventId, publisher, nextAttemptAt, error],
+  async markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date): Promise<boolean> {
+    return this.#markLeased(eventId, publisher, lease, "next_attempt_at = $4::timestamptz, last_error = $5", [nextAttemptAt, error]);
+  }
+
+  /** @experimental */
+  async markDead(eventId: string, publisher: string, lease: string, error: string, at: Date): Promise<boolean> {
+    return this.#markLeased(
+      eventId,
+      publisher,
+      lease,
+      "state = 'dead', dead_at = $4::timestamptz, next_attempt_at = NULL, last_error = $5",
+      [at, error],
     );
   }
 
   /** @experimental */
-  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
-    await this.#db.query(
-      `UPDATE ${this.#outbox} SET state = 'dead', dead_at = $3::timestamptz, next_attempt_at = NULL, locked_until = '${EPOCH}', last_error = $4
-       WHERE event_id = $1 AND publisher = $2 AND state = 'pending'`,
-      [eventId, publisher, at, error],
-    );
+  async release(eventId: string, publisher: string, lease: string): Promise<boolean> {
+    return this.#markLeased(eventId, publisher, lease, "attempts = attempts - 1", []);
   }
 
   /** @experimental */

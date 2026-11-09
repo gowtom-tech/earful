@@ -156,7 +156,9 @@ must refuse a second report with the same id.
 
 To carry events, also implement `OutboxStore` (experimental): the deliveries must be written in the
 **same atomic write** as the report or status change (a transaction, or the same document), and a
-claim must never hand one delivery to two relays at once. Run `outboxStoreConformance` from
+claim must never hand one delivery to two relays at once. Each claim returns a lease token, and
+the outcomes (`markDelivered`, `markFailed`, `markDead`, `release`) apply only while the delivery is
+still pending under that token. Run `outboxStoreConformance` from
 `@earful/test-support`, and in .NET derive from `OutboxStoreTests`.
 
 ## A file store

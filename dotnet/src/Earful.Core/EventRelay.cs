@@ -51,8 +51,9 @@ public sealed class EventOptions
 /// <param name="Delivered">Accepted by the target.</param>
 /// <param name="Failed">Failed, to be retried.</param>
 /// <param name="Dead">Given up on.</param>
+/// <param name="Released">Handed back unsent, for the next claim: the relay was stopping, or the lease was too short to send another.</param>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
-public sealed record PublisherPass(int Claimed, int Delivered, int Failed, int Dead);
+public sealed record PublisherPass(int Claimed, int Delivered, int Failed, int Dead, int Released = 0);
 
 /// <summary>Wraps a store so that saves and status changes write their events in the same write.</summary>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
@@ -161,14 +162,18 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
     public Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default) =>
         inner.ClaimPendingAsync(publisher, limit, now, lease, cancellationToken);
 
-    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        inner.MarkDeliveredAsync(eventId, publisher, at, cancellationToken);
+    public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        inner.MarkDeliveredAsync(eventId, publisher, lease, at, cancellationToken);
 
-    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
-        inner.MarkFailedAsync(eventId, publisher, lastError, nextAttemptAt, cancellationToken);
+    public Task<bool> MarkFailedAsync(
+        string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+        inner.MarkFailedAsync(eventId, publisher, lease, lastError, nextAttemptAt, cancellationToken);
 
-    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        inner.MarkDeadAsync(eventId, publisher, lastError, at, cancellationToken);
+    public Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        inner.MarkDeadAsync(eventId, publisher, lease, lastError, at, cancellationToken);
+
+    public Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default) =>
+        inner.ReleaseAsync(eventId, publisher, lease, cancellationToken);
 
     public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         inner.RedriveAsync(filter, now, cancellationToken);
@@ -274,9 +279,10 @@ public sealed partial class EventRelay : IDisposable
         // Each publisher in its own task, off the caller's synchronization context.
         await Task.Yield();
         IReadOnlyList<ClaimedDelivery> claimed;
+        var claimedAt = _time.GetUtcNow();
         try
         {
-            claimed = await _store.ClaimPendingAsync(publisher.Name, _options.BatchSize, _time.GetUtcNow(), _options.Lease, CancellationToken.None).ConfigureAwait(false);
+            claimed = await _store.ClaimPendingAsync(publisher.Name, _options.BatchSize, claimedAt, _options.Lease, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -284,15 +290,26 @@ public sealed partial class EventRelay : IDisposable
             return new PublisherPass(0, 0, 0, 0);
         }
 
-        int delivered = 0, failed = 0, dead = 0;
+        int delivered = 0, failed = 0, dead = 0, released = 0;
         var tag = new KeyValuePair<string, object?>("publisher", publisher.Name);
+        var leaseEnds = claimedAt + _options.Lease;
         foreach (var delivery in claimed)
         {
             var entry = delivery.Entry;
             if (stopping.IsCancellationRequested)
             {
                 // Stopping: hand the rest back now rather than leave them leased until the lease runs out.
-                await IgnoreFailure(_store.MarkFailedAsync(entry.EventId, publisher.Name, "the relay stopped before sending it", _time.GetUtcNow(), CancellationToken.None)).ConfigureAwait(false);
+                await IgnoreFailure(_store.MarkFailedAsync(entry.EventId, publisher.Name, delivery.Lease, "the relay stopped before sending it", _time.GetUtcNow(), CancellationToken.None))
+                    .ConfigureAwait(false);
+                continue;
+            }
+
+            if (leaseEnds - _time.GetUtcNow() < _options.PublishTimeout)
+            {
+                // A publish running to its timeout would outlast the lease, and another relay could
+                // claim and send the event meanwhile. Hand it back for the next claim, attempt not spent.
+                if (await IgnoreFailure(_store.ReleaseAsync(entry.EventId, publisher.Name, delivery.Lease, CancellationToken.None)).ConfigureAwait(false))
+                    released++;
                 continue;
             }
 
@@ -313,9 +330,15 @@ public sealed partial class EventRelay : IDisposable
             {
                 try
                 {
-                    await _store.MarkDeliveredAsync(entry.EventId, publisher.Name, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
-                    delivered++;
-                    _delivered.Add(1, tag);
+                    if (await _store.MarkDeliveredAsync(entry.EventId, publisher.Name, delivery.Lease, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+                    {
+                        delivered++;
+                        _delivered.Add(1, tag);
+                    }
+                    else
+                    {
+                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -331,7 +354,12 @@ public sealed partial class EventRelay : IDisposable
             {
                 if (delivery.Attempts >= _options.MaxAttempts)
                 {
-                    await _store.MarkDeadAsync(entry.EventId, publisher.Name, message, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+                    if (!await _store.MarkDeadAsync(entry.EventId, publisher.Name, delivery.Lease, message, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+                    {
+                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
+                        continue;
+                    }
+
                     dead++;
                     _deadLettered.Add(1, tag);
                     LogDead(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts);
@@ -339,7 +367,12 @@ public sealed partial class EventRelay : IDisposable
                 else
                 {
                     var next = _time.GetUtcNow() + BackoffDelay(delivery.Attempts, _options.BackoffBase, _options.BackoffMax, _random());
-                    await _store.MarkFailedAsync(entry.EventId, publisher.Name, message, next, CancellationToken.None).ConfigureAwait(false);
+                    if (!await _store.MarkFailedAsync(entry.EventId, publisher.Name, delivery.Lease, message, next, CancellationToken.None).ConfigureAwait(false))
+                    {
+                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
+                        continue;
+                    }
+
                     failed++;
                     _failed.Add(1, tag);
                     LogRetry(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts, next);
@@ -351,18 +384,19 @@ public sealed partial class EventRelay : IDisposable
             }
         }
 
-        return new PublisherPass(claimed.Count, delivered, failed, dead);
+        return new PublisherPass(claimed.Count, delivered, failed, dead, released);
     }
 
-    private static async Task IgnoreFailure(Task task)
+    private static async Task<bool> IgnoreFailure(Task<bool> task)
     {
         try
         {
-            await task.ConfigureAwait(false);
+            return await task.ConfigureAwait(false);
         }
         catch (Exception)
         {
             // The lease runs out on its own.
+            return false;
         }
     }
 
@@ -374,6 +408,9 @@ public sealed partial class EventRelay : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Earful could not record the outcome of event {EventId} for {Publisher}; it will be sent again")]
     private static partial void LogRecordFailed(ILogger logger, Exception ex, string publisher, string eventId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Earful event {EventId}'s lease for {Publisher} ran out while it was being published; it may be sent again")]
+    private static partial void LogLeaseLost(ILogger logger, string publisher, string eventId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Earful event {EventId} failed for {Publisher} (attempt {Attempts}); retrying at {NextAttemptAt}")]
     private static partial void LogRetry(ILogger logger, Exception ex, string publisher, string eventId, int attempts, DateTimeOffset nextAttemptAt);

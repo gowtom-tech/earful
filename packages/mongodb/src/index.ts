@@ -167,43 +167,56 @@ export class MongoFeedbackStore implements OutboxStore {
           payload: d.payload,
           createdAt: new Date(d.createdAt),
           attempts: d.attempts,
+          lease,
         });
       }
     }
     return claimed;
   }
 
-  private async markDelivery(eventId: string, publisher: string, onlyPending: boolean, set: Record<string, unknown>): Promise<void> {
-    const match = onlyPending ? { eventId, publisher, state: "pending" } : { eventId, publisher };
-    const prefixed = Object.fromEntries(Object.entries(set).map(([k, v]) => [`outbox.$.${k}`, v]));
-    await this.collection.updateOne({ _id: reportIdOf(eventId), outbox: { $elemMatch: match } }, { $set: prefixed });
+  /** Updates the delivery only while it is pending under `lease`. */
+  private async markDelivery(eventId: string, publisher: string, lease: string, update: UpdateFilter<FeedbackDocument>): Promise<boolean> {
+    const result = await this.collection.updateOne(
+      { _id: reportIdOf(eventId), outbox: { $elemMatch: { eventId, publisher, state: "pending", lease } } },
+      update,
+    );
+    return result.matchedCount === 1;
+  }
+
+  private static set(fields: Record<string, unknown>): UpdateFilter<FeedbackDocument> {
+    return {
+      $set: Object.fromEntries(Object.entries({ ...fields, lockedUntil: EPOCH, lease: null }).map(([k, v]) => [`outbox.$.${k}`, v])),
+    };
   }
 
   /** @experimental */
-  async markDelivered(eventId: string, publisher: string, at: Date): Promise<void> {
-    await this.markDelivery(eventId, publisher, false, {
-      state: "delivered",
-      deliveredAt: at,
-      nextAttemptAt: null,
-      lockedUntil: EPOCH,
-      lastError: null,
-    });
+  async markDelivered(eventId: string, publisher: string, lease: string, at: Date): Promise<boolean> {
+    return this.markDelivery(
+      eventId,
+      publisher,
+      lease,
+      MongoFeedbackStore.set({ state: "delivered", deliveredAt: at, nextAttemptAt: null, lastError: null }),
+    );
   }
 
   /** @experimental */
-  async markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date): Promise<void> {
-    await this.markDelivery(eventId, publisher, true, { nextAttemptAt, lockedUntil: EPOCH, lastError: error });
+  async markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date): Promise<boolean> {
+    return this.markDelivery(eventId, publisher, lease, MongoFeedbackStore.set({ nextAttemptAt, lastError: error }));
   }
 
   /** @experimental */
-  async markDead(eventId: string, publisher: string, error: string, at: Date): Promise<void> {
-    await this.markDelivery(eventId, publisher, true, {
-      state: "dead",
-      deadAt: at,
-      nextAttemptAt: null,
-      lockedUntil: EPOCH,
-      lastError: error,
-    });
+  async markDead(eventId: string, publisher: string, lease: string, error: string, at: Date): Promise<boolean> {
+    return this.markDelivery(
+      eventId,
+      publisher,
+      lease,
+      MongoFeedbackStore.set({ state: "dead", deadAt: at, nextAttemptAt: null, lastError: error }),
+    );
+  }
+
+  /** @experimental */
+  async release(eventId: string, publisher: string, lease: string): Promise<boolean> {
+    return this.markDelivery(eventId, publisher, lease, { ...MongoFeedbackStore.set({}), $inc: { "outbox.$.attempts": -1 } });
   }
 
   /** @experimental */

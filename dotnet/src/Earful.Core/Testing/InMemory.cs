@@ -22,6 +22,9 @@ public sealed record MemoryDelivery
     /// <summary>Leased until.</summary>
     public DateTimeOffset LockedUntil { get; set; } = DateTimeOffset.UnixEpoch;
 
+    /// <summary>The token of the claim holding it, or null.</summary>
+    public string? Lease { get; set; }
+
     /// <summary>The last failure.</summary>
     public string? LastError { get; set; }
 
@@ -104,45 +107,47 @@ public sealed class MemoryFeedbackStore : IOutboxStore
                 .ThenBy(d => d.Sequence)
                 .Take(limit)
                 .ToList();
+            var token = Guid.NewGuid().ToString();
             foreach (var d in due)
             {
                 d.Attempts++;
                 d.LockedUntil = now + lease;
+                d.Lease = token;
             }
 
-            return Task.FromResult<IReadOnlyList<ClaimedDelivery>>([.. due.Select(d => new ClaimedDelivery(d.Entry with { Payload = d.Payload }, d.Attempts))]);
+            return Task.FromResult<IReadOnlyList<ClaimedDelivery>>([.. due.Select(d => new ClaimedDelivery(d.Entry with { Payload = d.Payload }, d.Attempts, token))]);
         }
     }
 
-    private void Update(string eventId, string publisher, Action<MemoryDelivery> change, bool onlyPending)
+    /// <summary>Changes the delivery only while it is pending under <paramref name="lease"/>.</summary>
+    private Task<bool> Update(string eventId, string publisher, string lease, Action<MemoryDelivery> change)
     {
         lock (_gate)
         {
-            if (Outbox.TryGetValue((eventId, publisher), out var d) && (!onlyPending || d.State == "pending"))
-                change(d);
+            if (!Outbox.TryGetValue((eventId, publisher), out var d) || d.State != "pending" || d.Lease != lease)
+                return Task.FromResult(false);
+            change(d);
+            (d.LockedUntil, d.Lease) = (DateTimeOffset.UnixEpoch, null);
+            return Task.FromResult(true);
         }
     }
 
     /// <inheritdoc />
-    public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default)
-    {
-        Update(eventId, publisher, d => (d.State, d.LockedUntil, d.LastError) = ("delivered", DateTimeOffset.UnixEpoch, null), onlyPending: false);
-        return Task.CompletedTask;
-    }
+    public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        Update(eventId, publisher, lease, d => (d.State, d.LastError) = ("delivered", null));
 
     /// <inheritdoc />
-    public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default)
-    {
-        Update(eventId, publisher, d => (d.NextAttemptAt, d.LockedUntil, d.LastError) = (nextAttemptAt, DateTimeOffset.UnixEpoch, lastError), onlyPending: true);
-        return Task.CompletedTask;
-    }
+    public Task<bool> MarkFailedAsync(
+        string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+        Update(eventId, publisher, lease, d => (d.NextAttemptAt, d.LastError) = (nextAttemptAt, lastError));
 
     /// <inheritdoc />
-    public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default)
-    {
-        Update(eventId, publisher, d => (d.State, d.LockedUntil, d.LastError) = ("dead", DateTimeOffset.UnixEpoch, lastError), onlyPending: true);
-        return Task.CompletedTask;
-    }
+    public Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        Update(eventId, publisher, lease, d => (d.State, d.LastError) = ("dead", lastError));
+
+    /// <inheritdoc />
+    public Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default) =>
+        Update(eventId, publisher, lease, d => d.Attempts--);
 
     /// <inheritdoc />
     public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)

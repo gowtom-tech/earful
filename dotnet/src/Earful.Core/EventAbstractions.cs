@@ -41,8 +41,12 @@ public sealed record OutboxEntry(string EventId, string Publisher, string Type, 
 /// <summary>A delivery the relay has leased.</summary>
 /// <param name="Entry">What was written.</param>
 /// <param name="Attempts">Attempts so far, counting this one.</param>
+/// <param name="Lease">
+/// This claim's lease token. Outcomes are recorded only under it, so a relay whose lease ran out
+/// cannot overwrite what the relay that claimed the delivery next is doing.
+/// </param>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
-public sealed record ClaimedDelivery(OutboxEntry Entry, int Attempts);
+public sealed record ClaimedDelivery(OutboxEntry Entry, int Attempts, string Lease);
 
 /// <summary>What is waiting for one publisher.</summary>
 /// <param name="Pending">Not delivered yet (leased or waiting to retry included).</param>
@@ -83,14 +87,25 @@ public interface IOutboxStore : ITriageStore
     Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(
         string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default);
 
-    /// <summary>Records a delivery.</summary>
-    Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default);
+    // The outcomes below apply only while the delivery is still pending under the lease token its
+    // claim returned, and say whether they did: false means another claim holds it now (the lease
+    // ran out), or it was already recorded.
 
-    /// <summary>Releases the lease and schedules the next attempt.</summary>
-    Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default);
+    /// <summary>Records a delivery, if <paramref name="lease"/> still holds it.</summary>
+    Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default);
 
-    /// <summary>Gives up: the delivery stays, dead, until it is re-driven.</summary>
-    Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default);
+    /// <summary>Releases the lease and schedules the next attempt, if <paramref name="lease"/> still holds it.</summary>
+    Task<bool> MarkFailedAsync(
+        string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default);
+
+    /// <summary>Gives up, if <paramref name="lease"/> still holds it: the delivery stays, dead, until it is re-driven.</summary>
+    Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Hands a leased delivery back unsent: due as before, the claim's attempt not counted, the last
+    /// error kept. For a relay that stops, or whose lease is too short for another publish.
+    /// </summary>
+    Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default);
 
     /// <summary>Makes matching dead deliveries pending again, due at <paramref name="now"/>, attempts reset. Returns how many.</summary>
     Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default);

@@ -33,6 +33,7 @@ const OUTBOX_METHODS = [
   "markDelivered",
   "markFailed",
   "markDead",
+  "release",
   "redrive",
   "outboxStats",
 ] as const;
@@ -154,14 +155,17 @@ class EventingStore implements OutboxStore {
   claimPending(publisher: string, limit: number, now: Date, leaseMs: number): Promise<ClaimedDelivery[]> {
     return this.inner.claimPending(publisher, limit, now, leaseMs);
   }
-  markDelivered(eventId: string, publisher: string, at: Date) {
-    return this.inner.markDelivered(eventId, publisher, at);
+  markDelivered(eventId: string, publisher: string, lease: string, at: Date) {
+    return this.inner.markDelivered(eventId, publisher, lease, at);
   }
-  markFailed(eventId: string, publisher: string, error: string, nextAttemptAt: Date) {
-    return this.inner.markFailed(eventId, publisher, error, nextAttemptAt);
+  markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date) {
+    return this.inner.markFailed(eventId, publisher, lease, error, nextAttemptAt);
   }
-  markDead(eventId: string, publisher: string, error: string, at: Date) {
-    return this.inner.markDead(eventId, publisher, error, at);
+  markDead(eventId: string, publisher: string, lease: string, error: string, at: Date) {
+    return this.inner.markDead(eventId, publisher, lease, error, at);
+  }
+  release(eventId: string, publisher: string, lease: string) {
+    return this.inner.release(eventId, publisher, lease);
   }
   redrive(filter: RedriveFilter, now: Date) {
     return this.inner.redrive(filter, now);

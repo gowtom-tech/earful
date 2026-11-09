@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS feedback_outbox (
   attempts integer NOT NULL DEFAULT 0,
   next_attempt_at timestamptz,
   locked_until timestamptz NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
+  lease text,
   created_at timestamptz NOT NULL,
   delivered_at timestamptz,
   dead_at timestamptz,

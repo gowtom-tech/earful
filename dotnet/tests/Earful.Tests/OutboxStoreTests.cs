@@ -45,7 +45,9 @@ public abstract class OutboxStoreTests
         await store.SaveWithEventsAsync(r, [Entry(r, "a"), Entry(r, "b")], Ct);
         Assert.Equal(r.Id, (await store.FindAsync(r.Id.ToString(), Ct))?.Id);
         var a = await store.ClaimPendingAsync("a", 10, At(0), Minute, Ct);
-        Assert.Equal([new ClaimedDelivery(Entry(r, "a"), 1)], a);
+        var claimed = Assert.Single(a);
+        Assert.Equal((Entry(r, "a"), 1), (claimed.Entry, claimed.Attempts));
+        Assert.False(string.IsNullOrEmpty(claimed.Lease));
         Assert.Single(await store.ClaimPendingAsync("b", 10, At(0), Minute, Ct));
         Assert.Empty(await store.ClaimPendingAsync("c", 10, At(0), Minute, Ct));
     }
@@ -70,6 +72,44 @@ public abstract class OutboxStoreTests
         Assert.Single(await store.ClaimPendingAsync("lease", 10, At(0), Minute, Ct));
         Assert.Empty(await store.ClaimPendingAsync("lease", 10, At(59_000), Minute, Ct));
         Assert.Equal([2], (await store.ClaimPendingAsync("lease", 10, At(60_000), Minute, Ct)).Select(d => d.Attempts));
+    }
+
+    [Fact]
+    public async Task Records_an_outcome_only_under_the_lease_that_claimed_the_delivery()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "owner")], Ct);
+        var old = Assert.Single(await store.ClaimPendingAsync("owner", 10, At(0), TimeSpan.FromSeconds(1), Ct));
+
+        // The first lease runs out and another relay claims the delivery.
+        var mine = Assert.Single(await store.ClaimPendingAsync("owner", 10, At(2_000), Minute, Ct));
+        Assert.NotEqual(old.Lease, mine.Lease);
+        var id = old.Entry.EventId;
+        Assert.False(await store.MarkDeliveredAsync(id, "owner", old.Lease, At(2_001), Ct));
+        Assert.False(await store.MarkFailedAsync(id, "owner", old.Lease, "late", At(2_001), Ct));
+        Assert.False(await store.MarkDeadAsync(id, "owner", old.Lease, "late", At(2_001), Ct));
+        Assert.False(await store.ReleaseAsync(id, "owner", old.Lease, Ct));
+
+        // Still leased to the second claim, which records the outcome.
+        Assert.Empty(await store.ClaimPendingAsync("owner", 10, At(3_000), Minute, Ct));
+        Assert.True(await store.MarkDeliveredAsync(id, "owner", mine.Lease, At(3_000), Ct));
+        Assert.Equal(new OutboxStats(0, 0, null), await store.GetOutboxStatsAsync("owner", Ct));
+    }
+
+    [Fact]
+    public async Task Hands_a_leased_delivery_back_unsent_due_at_once_without_counting_the_attempt()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [Entry(r, "back")], Ct);
+        var first = Assert.Single(await store.ClaimPendingAsync("back", 10, At(0), Minute, Ct));
+        Assert.True(await store.MarkFailedAsync(first.Entry.EventId, "back", first.Lease, "HTTP 500", At(10_000), Ct));
+        var second = Assert.Single(await store.ClaimPendingAsync("back", 10, At(10_000), Minute, Ct));
+        Assert.Equal(2, second.Attempts);
+        Assert.True(await store.ReleaseAsync(second.Entry.EventId, "back", second.Lease, Ct));
+        Assert.False(await store.ReleaseAsync(second.Entry.EventId, "back", second.Lease, Ct));
+        Assert.Equal(2, Assert.Single(await store.ClaimPendingAsync("back", 10, At(10_001), Minute, Ct)).Attempts);
     }
 
     [Fact]
@@ -108,7 +148,7 @@ public abstract class OutboxStoreTests
         var r = NewReport();
         await store.SaveWithEventsAsync(r, [Entry(r, "done")], Ct);
         var d = Assert.Single(await store.ClaimPendingAsync("done", 10, At(0), TimeSpan.FromSeconds(1), Ct));
-        await store.MarkDeliveredAsync(d.Entry.EventId, "done", At(10), Ct);
+        Assert.True(await store.MarkDeliveredAsync(d.Entry.EventId, "done", d.Lease, At(10), Ct));
         Assert.Empty(await store.ClaimPendingAsync("done", 10, At(5_000), TimeSpan.FromSeconds(1), Ct));
         Assert.Equal(new OutboxStats(0, 0, null), await store.GetOutboxStatsAsync("done", Ct));
     }
@@ -120,7 +160,7 @@ public abstract class OutboxStoreTests
         var r = NewReport();
         await store.SaveWithEventsAsync(r, [Entry(r, "retry")], Ct);
         var d = Assert.Single(await store.ClaimPendingAsync("retry", 10, At(0), Minute, Ct));
-        await store.MarkFailedAsync(d.Entry.EventId, "retry", "HTTP 500", At(30_000), Ct);
+        Assert.True(await store.MarkFailedAsync(d.Entry.EventId, "retry", d.Lease, "HTTP 500", At(30_000), Ct));
         Assert.Empty(await store.ClaimPendingAsync("retry", 10, At(29_000), Minute, Ct));
         Assert.Equal([2], (await store.ClaimPendingAsync("retry", 10, At(30_000), Minute, Ct)).Select(x => x.Attempts));
     }
@@ -134,7 +174,7 @@ public abstract class OutboxStoreTests
         await store.SaveWithEventsAsync(r, [Entry(r, "dead")], Ct);
         await store.SaveWithEventsAsync(s, [Entry(s, "dead")], Ct);
         foreach (var d in await store.ClaimPendingAsync("dead", 10, At(0), Minute, Ct))
-            await store.MarkDeadAsync(d.Entry.EventId, "dead", "gave up", At(1), Ct);
+            await store.MarkDeadAsync(d.Entry.EventId, "dead", d.Lease, "gave up", At(1), Ct);
         Assert.Empty(await store.ClaimPendingAsync("dead", 10, At(120_000), Minute, Ct));
         Assert.Equal(new OutboxStats(0, 2, null), await store.GetOutboxStatsAsync("dead", Ct));
 

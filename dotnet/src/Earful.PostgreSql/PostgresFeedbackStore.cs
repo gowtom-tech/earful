@@ -84,6 +84,7 @@ namespace Earful.PostgreSql
               attempts integer NOT NULL DEFAULT 0,
               next_attempt_at timestamptz,
               locked_until timestamptz NOT NULL DEFAULT '{Epoch}',
+              lease text,
               created_at timestamptz NOT NULL,
               delivered_at timestamptz,
               dead_at timestamptz,
@@ -222,7 +223,7 @@ namespace Earful.PostgreSql
             string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default)
         {
             await using var command = _dataSource.CreateCommand($"""
-                UPDATE {_outbox} AS o SET attempts = o.attempts + 1, locked_until = $4
+                UPDATE {_outbox} AS o SET attempts = o.attempts + 1, locked_until = $4, lease = $5
                 FROM (
                   SELECT event_id, publisher FROM {_outbox}
                   WHERE publisher = $1 AND state = 'pending' AND next_attempt_at <= $2 AND locked_until <= $2
@@ -233,10 +234,12 @@ namespace Earful.PostgreSql
                 WHERE o.event_id = due.event_id AND o.publisher = due.publisher
                 RETURNING o.event_id, o.publisher, o.type, o.report_id, o.payload, o.created_at, o.attempts
                 """);
+            var token = Guid.NewGuid().ToString();
             command.Parameters.Add(Text(publisher));
             command.Parameters.Add(new NpgsqlParameter { Value = now.UtcDateTime });
             command.Parameters.Add(new NpgsqlParameter { Value = limit });
             command.Parameters.Add(new NpgsqlParameter { Value = (now + lease).UtcDateTime });
+            command.Parameters.Add(Text(token));
             var claimed = new List<ClaimedDelivery>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -244,42 +247,46 @@ namespace Earful.PostgreSql
                 claimed.Add(new ClaimedDelivery(
                     new OutboxEntry(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetGuid(3), reader.GetString(4),
                         new DateTimeOffset(reader.GetDateTime(5), TimeSpan.Zero)),
-                    reader.GetInt32(6)));
+                    reader.GetInt32(6),
+                    token));
             }
 
             return [.. claimed.OrderBy(c => c.Entry.CreatedAt).ThenBy(c => c.Entry.EventId, StringComparer.Ordinal)];
         }
 
-        private async Task MarkAsync(string sql, string eventId, string publisher, DateTimeOffset at, string? lastError, CancellationToken cancellationToken)
+        /// <summary>Updates the delivery only while it is pending under <paramref name="lease"/>; $4 and on are <paramref name="values"/>.</summary>
+        private async Task<bool> MarkAsync(string eventId, string publisher, string lease, string set, CancellationToken cancellationToken, params NpgsqlParameter[] values)
         {
-            await using var command = _dataSource.CreateCommand(sql);
+            await using var command = _dataSource.CreateCommand($"""
+                UPDATE {_outbox} SET {set}, locked_until = '{Epoch}', lease = NULL
+                WHERE event_id = $1 AND publisher = $2 AND state = 'pending' AND lease = $3
+                """);
             command.Parameters.Add(Text(eventId));
             command.Parameters.Add(Text(publisher));
-            command.Parameters.Add(new NpgsqlParameter { Value = at.UtcDateTime });
-            command.Parameters.Add(Text(lastError));
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            command.Parameters.Add(Text(lease));
+            command.Parameters.AddRange(values);
+            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0;
         }
 
         /// <inheritdoc />
-        public Task MarkDeliveredAsync(string eventId, string publisher, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            MarkAsync($"""
-                UPDATE {_outbox} SET state = 'delivered', delivered_at = $3, next_attempt_at = NULL, locked_until = '{Epoch}', last_error = $4
-                WHERE event_id = $1 AND publisher = $2
-                """, eventId, publisher, at, null, cancellationToken);
+        public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            MarkAsync(eventId, publisher, lease, "state = 'delivered', delivered_at = $4, next_attempt_at = NULL, last_error = NULL", cancellationToken,
+                new NpgsqlParameter { Value = at.UtcDateTime });
 
         /// <inheritdoc />
-        public Task MarkFailedAsync(string eventId, string publisher, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
-            MarkAsync($"""
-                UPDATE {_outbox} SET next_attempt_at = $3, locked_until = '{Epoch}', last_error = $4
-                WHERE event_id = $1 AND publisher = $2 AND state = 'pending'
-                """, eventId, publisher, nextAttemptAt, lastError, cancellationToken);
+        public Task<bool> MarkFailedAsync(
+            string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+            MarkAsync(eventId, publisher, lease, "next_attempt_at = $4, last_error = $5", cancellationToken,
+                new NpgsqlParameter { Value = nextAttemptAt.UtcDateTime }, Text(lastError));
 
         /// <inheritdoc />
-        public Task MarkDeadAsync(string eventId, string publisher, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            MarkAsync($"""
-                UPDATE {_outbox} SET state = 'dead', dead_at = $3, next_attempt_at = NULL, locked_until = '{Epoch}', last_error = $4
-                WHERE event_id = $1 AND publisher = $2 AND state = 'pending'
-                """, eventId, publisher, at, lastError, cancellationToken);
+        public Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            MarkAsync(eventId, publisher, lease, "state = 'dead', dead_at = $4, next_attempt_at = NULL, last_error = $5", cancellationToken,
+                new NpgsqlParameter { Value = at.UtcDateTime }, Text(lastError));
+
+        /// <inheritdoc />
+        public Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default) =>
+            MarkAsync(eventId, publisher, lease, "attempts = attempts - 1", cancellationToken);
 
         /// <inheritdoc />
         public async Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default)
