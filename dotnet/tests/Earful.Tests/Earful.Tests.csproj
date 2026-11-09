@@ -7,6 +7,7 @@
          tests cannot pass. Raise it when you add tests; lower it only with a reason in the commit. -->
     <TestingPlatformCommandLineArguments>--minimum-expected-tests 302</TestingPlatformCommandLineArguments>
     <!-- Opting in to the experimental attachment and events APIs, as a host would. -->
+    <!-- The tests use the experimental events API on purpose (docs/versioning.md). -->
     <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>
   <ItemGroup>

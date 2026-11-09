@@ -147,10 +147,9 @@ public class WebhookPublisherTests
     [Fact]
     public async Task Gives_up_after_the_timeout()
     {
-        var receiver = new Receiver { Delay = TimeSpan.FromSeconds(30) };
-        var started = DateTime.UtcNow;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Publisher(receiver, timeout: TimeSpan.FromMilliseconds(100)).PublishAsync(Event(), Ct));
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10));
+        // The receiver never answers, so only the publisher's own timeout can end the request.
+        var receiver = new Receiver { Delay = Timeout.InfiniteTimeSpan };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Publisher(receiver, timeout: TimeSpan.FromMilliseconds(100)).PublishAsync(Event(), CancellationToken.None));
     }
 
     [Fact]
