@@ -15,6 +15,17 @@
     <PackageValidationBaselinePath>$(MSBuildThisFileDirectory)../.baseline/$(PackageValidationBaselineVersion)/$(MSBuildProjectName).$(PackageValidationBaselineVersion).nupkg</PackageValidationBaselinePath>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Reproducible packages a debugger can step into: Source Link (built into the SDK) records the
+         commit, untracked generated sources are embedded, symbols go in a .snupkg beside the .nupkg,
+         and a CI build normalises paths so the same commit builds the same bytes. -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- PublicAPI.Shipped.txt (released) and PublicAPI.Unshipped.txt (since) list every public API;
          a public change that is not in them fails the build (RS0016, RS0017), so it shows in review. -->
