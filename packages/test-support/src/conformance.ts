@@ -84,6 +84,22 @@ export function triageStoreConformance(name: string, make: () => Promise<TriageS
       expect(await store.setStatus(uuid(), "dismissed")).toBe(false);
     });
 
+    it("keeps in_progress open and treats declined as resolved, for agents recording decisions", async () => {
+      const ids = (rs: FeedbackReport[]) => rs.map((x) => x.id);
+      const store = await make();
+      const r = report();
+      await store.save(r);
+      expect(await store.setStatus(r.id, "in_progress", "draft PR opened")).toBe(true);
+      expect(await store.find(r.id)).toMatchObject({ status: "in_progress", resolution: "draft PR opened", resolvedAt: null });
+      expect(ids(await store.list({ status: "in_progress" }))).toContain(r.id);
+      expect(await store.setStatus(r.id, "declined", "not worth doing")).toBe(true);
+      const declined = await store.find(r.id);
+      expect(declined).toMatchObject({ status: "declined", resolution: "not worth doing" });
+      expect(declined?.resolvedAt).toBeInstanceOf(Date);
+      expect(ids(await store.list({ status: "declined" }))).toContain(r.id);
+      expect(ids(await store.list({ status: "in_progress" }))).not.toContain(r.id);
+    });
+
     it("anonymises a reporter's reports but keeps them and their triage state", async () => {
       const store = await make();
       const reporterId = `user-${uuid()}`;

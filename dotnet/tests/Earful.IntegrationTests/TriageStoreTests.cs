@@ -68,6 +68,23 @@ public abstract class TriageStoreTests
     }
 
     [Fact]
+    public async Task Keeps_in_progress_open_and_treats_declined_as_resolved()
+    {
+        var store = await CreateStoreAsync();
+        var report = Services.Report();
+        await store.SaveAsync(report, Ct);
+        Assert.True(await store.SetStatusAsync(report.Id, FeedbackStatus.InProgress, "draft PR opened", Ct));
+        var working = await store.FindAsync(report.Id.ToString(), Ct);
+        Assert.Equal(("in_progress", "draft PR opened", (DateTimeOffset?)null), (working!.Status, working.Resolution, working.ResolvedAt));
+        Assert.Contains(await store.ListAsync(FeedbackStatus.InProgress, 200, Ct), r => r.Id == report.Id);
+        Assert.True(await store.SetStatusAsync(report.Id, FeedbackStatus.Declined, "not worth doing", Ct));
+        var declined = await store.FindAsync(report.Id.ToString(), Ct);
+        Assert.Equal(("declined", "not worth doing"), (declined!.Status, declined.Resolution));
+        Assert.NotNull(declined.ResolvedAt);
+        Assert.Contains(await store.ListAsync(FeedbackStatus.Declined, 200, Ct), r => r.Id == report.Id);
+    }
+
+    [Fact]
     public async Task Anonymizes_a_reporter_but_keeps_the_reports_and_triage()
     {
         var store = await CreateStoreAsync();

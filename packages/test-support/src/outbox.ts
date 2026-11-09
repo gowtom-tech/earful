@@ -244,6 +244,16 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       expect((await store.find(r.id))?.resolvedAt?.getTime()).toBe(changedAt?.getTime());
     });
 
+    it("leaves an in_progress report unresolved", async () => {
+      const store = await make();
+      const r = report();
+      await store.save(r);
+      await store.setStatusWithEvents(r.id, "declined", "not worth doing", () => []);
+      expect((await store.find(r.id))?.resolvedAt).toBeInstanceOf(Date);
+      await store.setStatusWithEvents(r.id, "in_progress", null, () => []);
+      expect(await store.find(r.id)).toMatchObject({ status: "in_progress", resolvedAt: null });
+    });
+
     it("removes what identifies the reporter from their waiting events too", async () => {
       const store = await make();
       const reporterId = `user-${crypto.randomUUID()}`;

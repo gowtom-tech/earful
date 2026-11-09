@@ -266,6 +266,28 @@ public abstract class OutboxStoreTests
     }
 
     [Fact]
+    public async Task Leaves_an_in_progress_report_unresolved()
+    {
+        var store = await CreateStoreAsync();
+        var r = NewReport();
+        await store.SaveWithEventsAsync(r, [], Ct);
+        await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.Declined, "not worth doing", _ => [], Ct);
+        Assert.NotNull((await store.FindAsync(r.Id.ToString(), Ct))!.ResolvedAt);
+        await store.SetStatusWithEventsAsync(r.Id, FeedbackStatus.InProgress, null, _ => [], Ct);
+        var found = await store.FindAsync(r.Id.ToString(), Ct);
+        Assert.Equal(("in_progress", (DateTimeOffset?)null), (found!.Status, found.ResolvedAt));
+    }
+
+    [Fact]
+    public void Knows_every_status_and_which_ones_are_open()
+    {
+        Assert.Equal(["new", "in_progress", "addressed", "declined", "dismissed"], FeedbackStatus.All);
+        Assert.All(FeedbackStatus.All, s => Assert.True(FeedbackStatus.IsValid(s)));
+        Assert.False(FeedbackStatus.IsValid("closed"));
+        Assert.Equal(["new", "in_progress"], FeedbackStatus.All.Where(FeedbackStatus.IsOpen));
+    }
+
+    [Fact]
     public async Task Removes_what_identifies_the_reporter_from_their_waiting_events()
     {
         var store = await CreateStoreAsync();
