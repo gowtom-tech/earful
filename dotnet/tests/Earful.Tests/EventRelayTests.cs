@@ -231,6 +231,45 @@ public class EventRelayTests
         Assert.Equal(6, slow.Sent.Distinct().Count());
     }
 
+    [Fact]
+    public async Task Hands_back_what_it_leased_but_had_not_sent_when_stopped_without_spending_an_attempt_or_losing_the_last_error()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var down = new RecordingPublisher("hook") { Down = true };
+        var (raw, store, _) = await Setup([down], time, reports: 2);
+        using (var first = new EventRelay(store, [down], Options(), time))
+            await first.RelayOnceAsync(Ct);
+        time.Advance(TimeSpan.FromDays(1));
+        var lastError = raw.Outbox.Values.First().LastError;
+
+        var hook = new GatePublisher("hook");
+        using var relay = new EventRelay(store, [hook], Options(), time);
+        using var stopping = new CancellationTokenSource();
+        var pass = relay.RelayOnceAsync(stopping.Token);
+        await hook.Started.Task.WaitAsync(Ct);
+        await stopping.CancelAsync();
+        hook.Finish.SetResult();
+        Assert.Equal(new PublisherPass(2, 1, 0, 0, 1), (await pass)["hook"]);
+        var back = Assert.Single(raw.Outbox.Values, d => d.State == "pending");
+        Assert.Equal((1, lastError, (string?)null), (back.Attempts, back.LastError, back.Lease));
+        Assert.True(back.NextAttemptAt <= time.GetUtcNow());
+    }
+
+    private sealed class GatePublisher(string name) : IEventPublisher
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string Name => name;
+
+        public Task PublishAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            return Finish.Task;
+        }
+    }
+
     private sealed class ClockPublisher(string name, FakeTimeProvider time, TimeSpan each) : IEventPublisher
     {
         public List<string> Sent { get; } = [];

@@ -202,6 +202,33 @@ describe("startEventRelay", () => {
     await relay.stop();
   });
 
+  it("hands back what it leased but had not sent when stopped, without spending an attempt or losing the last error", async () => {
+    const down = new RecordingPublisher("hook");
+    down.down = true;
+    const { c, raw, store } = await setup([down], 2);
+    await relayOnce({ store, publishers: [down], now: c.now, logger: silentLogger });
+    c.advance(24 * 3_600_000);
+    let started = () => {};
+    let finish = () => {};
+    const publishing = new Promise<void>((r) => (started = r));
+    const hook: EventPublisher = {
+      name: "hook",
+      publish: () => {
+        started();
+        return new Promise<void>((r) => (finish = r));
+      },
+    };
+    const relay = startEventRelay({ store, publishers: [hook], now: c.now, logger: silentLogger });
+    await publishing;
+    const stopped = relay.stop();
+    finish();
+    await stopped;
+    const [sent, back] = [...raw.outbox.values()].sort((a, b) => a.state.localeCompare(b.state));
+    expect(sent).toMatchObject({ state: "delivered" });
+    expect(back).toMatchObject({ state: "pending", attempts: 1, lastError: "hook is down", lease: null });
+    expect(back!.nextAttemptAt.getTime()).toBeLessThanOrEqual(c.now().getTime());
+  });
+
   // Fake timers: the relay's intervals, backoff and clock all run on test time, so the outcome
   // does not depend on how fast the machine is.
   afterEach(() => {

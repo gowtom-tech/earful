@@ -296,18 +296,10 @@ public sealed partial class EventRelay : IDisposable
         foreach (var delivery in claimed)
         {
             var entry = delivery.Entry;
-            if (stopping.IsCancellationRequested)
+            // Stopping, or a publish running to its timeout would outlast the lease (and another relay
+            // could claim and send the event meanwhile): hand it back now for the next claim, attempt not spent.
+            if (stopping.IsCancellationRequested || leaseEnds - _time.GetUtcNow() < _options.PublishTimeout)
             {
-                // Stopping: hand the rest back now rather than leave them leased until the lease runs out.
-                await IgnoreFailure(_store.MarkFailedAsync(entry.EventId, publisher.Name, delivery.Lease, "the relay stopped before sending it", _time.GetUtcNow(), CancellationToken.None))
-                    .ConfigureAwait(false);
-                continue;
-            }
-
-            if (leaseEnds - _time.GetUtcNow() < _options.PublishTimeout)
-            {
-                // A publish running to its timeout would outlast the lease, and another relay could
-                // claim and send the event meanwhile. Hand it back for the next claim, attempt not spent.
                 if (await IgnoreFailure(_store.ReleaseAsync(entry.EventId, publisher.Name, delivery.Lease, CancellationToken.None)).ConfigureAwait(false))
                     released++;
                 continue;

@@ -105,16 +105,9 @@ async function passFor(r: Resolved, publisher: EventPublisher, signal?: AbortSig
   const leaseEnds = claimedAt.getTime() + r.leaseMs;
   for (const delivery of claimed) {
     const ref = { publisher: publisher.name, eventId: delivery.eventId, attempts: delivery.attempts };
-    if (signal?.aborted) {
-      // Stopping: hand the rest back now rather than leave them leased until the lease runs out.
-      await r.store
-        .markFailed(delivery.eventId, publisher.name, delivery.lease, "the relay stopped before sending it", r.now())
-        .catch(() => false);
-      continue;
-    }
-    if (leaseEnds - r.now().getTime() < r.publishTimeoutMs) {
-      // A publish running to its timeout would outlast the lease, and another relay could claim and
-      // send the event meanwhile. Hand it back for the next claim, attempt not spent.
+    // Stopping, or a publish running to its timeout would outlast the lease (and another relay could
+    // claim and send the event meanwhile): hand it back now for the next claim, attempt not spent.
+    if (signal?.aborted || leaseEnds - r.now().getTime() < r.publishTimeoutMs) {
       if (await r.store.release(delivery.eventId, publisher.name, delivery.lease).catch(() => false)) pass.released += 1;
       continue;
     }
