@@ -54,11 +54,20 @@ export class SqsPublisher implements EventPublisher {
     await this.client.send(
       new SendMessageCommand({
         QueueUrl: this.queueUrl,
-        MessageBody: event.json,
+        MessageBody: sqsSafe(event.json),
         MessageAttributes: attributesOf(event),
         ...(fifo ? { MessageDeduplicationId: event.id, MessageGroupId: event.reportId } : {}),
       }),
       { abortSignal: signal },
     );
   }
+}
+
+/**
+ * SQS refuses a message holding any character outside #x9, #xA, #xD, #x20-#xD7FF, #xE000-#xFFFD
+ * and #x10000-#x10FFFF (U+FFFE and U+FFFF, which visitor text can carry, included), and would
+ * refuse it on every retry. Those become U+FFFD in the body SQS gets; the stored event is unchanged.
+ */
+function sqsSafe(text: string): string {
+  return text.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "\uFFFD");
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using Amazon.SimpleNotificationService;
 using Amazon.SimpleNotificationService.Model;
@@ -12,6 +13,27 @@ namespace Earful.Aws;
 internal static class AwsEvents
 {
     public const string Experimental = "EARFUL001";
+
+    /// <summary>
+    /// SQS refuses a message holding any character outside #x9, #xA, #xD, #x20-#xD7FF, #xE000-#xFFFD
+    /// and #x10000-#x10FFFF (U+FFFE and U+FFFF, which visitor text can carry, included), and would
+    /// refuse it on every retry. Those become U+FFFD in the body SQS gets; the stored event is unchanged.
+    /// </summary>
+    public static string SqsSafe(string text)
+    {
+        var builder = new StringBuilder(text.Length);
+        Span<char> chars = stackalloc char[2];
+
+        // EnumerateRunes already turns a lone surrogate into U+FFFD.
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var c = rune.Value;
+            var allowed = c is 0x9 or 0xA or 0xD or (>= 0x20 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or >= 0x10000;
+            builder.Append(chars[..(allowed ? rune : Rune.ReplacementChar).EncodeToUtf16(chars)]);
+        }
+
+        return builder.ToString();
+    }
     public const string Url = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10";
 
     /// <summary>The report's category, when the event has one (created events do; status changes do not).</summary>
@@ -93,7 +115,7 @@ public sealed class SqsPublisher : IEventPublisher
         var request = new SendMessageRequest
         {
             QueueUrl = _options.QueueUrl,
-            MessageBody = outboxEvent.Json,
+            MessageBody = AwsEvents.SqsSafe(outboxEvent.Json),
             MessageAttributes = AwsEvents.Attributes(outboxEvent)
                 .ToDictionary(a => a.Name, a => new Amazon.SQS.Model.MessageAttributeValue { DataType = "String", StringValue = a.Value }, StringComparer.Ordinal),
         };

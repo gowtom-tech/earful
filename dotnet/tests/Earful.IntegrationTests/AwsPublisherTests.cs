@@ -82,6 +82,16 @@ public sealed class AwsPublisherTests : IDisposable
     }
 
     [Fact]
+    public async Task SQS_gets_U_FFFD_for_the_characters_it_refuses_so_visitor_text_cannot_dead_letter_an_event()
+    {
+        var url = await Queue();
+        var e = Event() with { Json = "{\"data\":{\"message\":\"a\uFFFEb\uFFFFc \U0001F600 ok\"}}" };
+        await new SqsPublisher(_sqs, new SqsPublisherOptions { QueueUrl = url }).PublishAsync(e, Ct);
+        var m = Assert.Single(await Receive(url, 1, TimeSpan.FromSeconds(10)));
+        Assert.Equal("{\"data\":{\"message\":\"a\uFFFDb\uFFFDc \U0001F600 ok\"}}", m.Body);
+    }
+
+    [Fact]
     public async Task A_FIFO_queue_deduplicates_by_event_id_and_groups_by_report_id()
     {
         var url = await Queue(fifo: true);

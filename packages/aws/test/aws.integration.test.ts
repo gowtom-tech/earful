@@ -74,6 +74,14 @@ describe("SQS", () => {
     });
   });
 
+  it("replaces the characters SQS refuses with U+FFFD, so visitor text cannot dead-letter an event", async () => {
+    const url = await queue();
+    const e = { ...event(), json: `{"data":{"message":"a\uFFFEb\uFFFFc \u{1F600} ok"}}` };
+    await new SqsPublisher({ queueUrl: url, region, endpoint }).publish(e, AbortSignal.timeout(10_000));
+    const [m] = await receive(url, 1);
+    expect(m?.Body).toBe(`{"data":{"message":"a\uFFFDb\uFFFDc \u{1F600} ok"}}`);
+  });
+
   it("on a FIFO queue, deduplicates by event id and groups by report id", async () => {
     const url = await queue(true);
     const e = event();
