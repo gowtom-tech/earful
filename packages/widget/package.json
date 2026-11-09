@@ -24,7 +24,10 @@
       "types": "./dist/attachments.d.ts",
       "default": "./dist/attachments.js"
     },
-    "./earful.js": "./dist/earful.js"
+    "./earful.js": {
+      "types": "./dist/earful.d.ts",
+      "default": "./dist/earful.js"
+    }
   },
   "unpkg": "./dist/earful.js",
   "files": [

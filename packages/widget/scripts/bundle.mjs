@@ -1,4 +1,5 @@
 // The single-file build for a plain <script> tag: defines <earful-feedback> on load.
+import { writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 await build({
@@ -12,3 +13,10 @@ await build({
   sourcemap: true,
   legalComments: "none",
 });
+
+// The script exports nothing; importing it only defines the element. Declaring that lets TypeScript
+// resolve `import "@earful/widget/earful.js"` (noUncheckedSideEffectImports) and bundlers type it.
+writeFileSync(
+  new URL("../dist/earful.d.ts", import.meta.url),
+  "// Side-effect only: defines <earful-feedback>. See ./auto.d.ts.\nexport {};\n",
+);
