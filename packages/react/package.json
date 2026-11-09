@@ -1,6 +1,6 @@
 {
   "name": "@earful/react",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "React wrapper for the Earful widget. Works in Next.js (client component).",
   "license": "MIT",
   "type": "module",

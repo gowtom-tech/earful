@@ -1,6 +1,6 @@
 {
   "name": "@earful/mongodb",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for Earful reports.",
   "license": "MIT",
   "type": "module",

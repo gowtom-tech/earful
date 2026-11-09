@@ -1,6 +1,6 @@
 {
   "name": "@earful/widget",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A framework-free feedback widget (web component): a right-edge tab, bug/idea/other, optional reply email, paste or capture a screenshot, record 30 s of screen. Posts to your own endpoint.",
   "license": "MIT",
   "type": "module",

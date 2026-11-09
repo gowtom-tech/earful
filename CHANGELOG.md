@@ -3,6 +3,11 @@
 Each package keeps its own changelog (`packages/*/CHANGELOG.md`, `dotnet/CHANGELOG.md`), written by
 Release Please from conventional commits. This file records repository-wide milestones.
 
+## 0.2.1 (2026-11-09)
+
+- `Earful.SkiaSharp` re-encodes PNGs compressed (zlib level 6, all filters). 0.2.0 wrote raw pixels:
+  an 11 KB screenshot became 8.3 MB.
+
 ## 0.2.0 (2026-11-09)
 
 Vendored into ChooseLocal and Algomancer; not yet published to npm or NuGet.
