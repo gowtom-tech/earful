@@ -141,6 +141,32 @@ describe("FeedbackService", () => {
     expect([...files.files.keys()]).toEqual([]);
   });
 
+  // The .NET service once skipped cleanup on cancellation (411150d). Here submit takes no signal, but a
+  // store may still abort on its own deadline or a host's: an AbortError must clean up like any error.
+  it("removes the files it wrote when the file store aborts partway", async () => {
+    const files = new MemoryFileStore();
+    const save = files.save.bind(files);
+    files.save = async (reportId, accepted) => {
+      await save(reportId, accepted.slice(0, 1));
+      throw new DOMException("The client went away", "AbortError");
+    };
+    const { store, service } = setup({ files });
+    expect(await service.submit({ message: "x", files: [sampleFile("png"), sampleFile("gif")] })).toEqual({ ok: true, id: ID });
+    expect([...files.files.keys()]).toEqual([]);
+    expect(store.reports.get(ID)?.files).toEqual([]);
+  });
+
+  it("removes the stored files when the report store aborts", async () => {
+    const files = new MemoryFileStore();
+    const store = new MemoryFeedbackStore();
+    store.save = async () => {
+      throw new DOMException("The client went away", "AbortError");
+    };
+    const { service } = setup({ files, store });
+    await expect(service.submit({ message: "x", files: [sampleFile("png"), sampleFile("webm")] })).rejects.toThrow("The client went away");
+    expect([...files.files.keys()]).toEqual([]);
+  });
+
   it("still reports the original failure when cleaning up the files fails too", async () => {
     const files = new MemoryFileStore();
     files.delete = async () => {
