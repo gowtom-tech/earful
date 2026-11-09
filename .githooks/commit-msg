@@ -1,0 +1,5 @@
+#!/bin/sh
+# The subject must be a Conventional Commit: Release Please reads the type to pick the version bump.
+# Installed by `pnpm install` (scripts/install-hooks.mjs). Bypassing it with --no-verify only moves the
+# failure to the pre-push hook and CI.
+exec node "$(git rev-parse --show-toplevel)/scripts/check-conventional-commit.mjs" "$1"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Every commit being pushed has a Conventional Commit subject: catches amends, rebases and
+# --no-verify commits the commit-msg hook did not see. git passes the refs being pushed on stdin.
+exec node "$(git rev-parse --show-toplevel)/scripts/check-conventional-commit.mjs" --pre-push

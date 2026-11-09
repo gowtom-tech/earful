@@ -31,7 +31,7 @@ export default defineConfig({
         test: {
           name: "unit",
           environment: "node",
-          include: ["packages/*/test/**/*.test.ts", "contract/test/**/*.test.ts"],
+          include: ["packages/*/test/**/*.test.ts", "contract/test/**/*.test.ts", "scripts/test/**/*.test.ts"],
           exclude: ["**/*.integration.test.ts", "packages/widget/**", "packages/react/**"],
         },
       },

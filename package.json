@@ -15,7 +15,9 @@
     "format": "biome check --write .",
     "test": "vitest run --project unit --project dom --project server",
     "test:adapters": "vitest run --project adapters",
-    "contract": "node contract/suite/run.mjs"
+    "contract": "node contract/suite/run.mjs",
+    "prepare": "node scripts/install-hooks.mjs",
+    "commits": "node scripts/check-conventional-commit.mjs --range"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
