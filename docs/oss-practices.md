@@ -115,13 +115,14 @@ waits for the repository to be public (most need GitHub settings or public visib
 
 | Practice | Source | Status | In Earful |
 |---|---|---|---|
-| Automated release notes grouped by change type | [Release Drafter in Java](https://github.com/testcontainers/testcontainers-java/blob/main/.github/release-drafter.yml) and [.NET](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/.github/release-drafter.yml) | Already (Release Please), polished now | Release Please fits a many-package monorepo better (per-package versions and changelogs); [changelog sections](../release-please-config.json) now set |
+| Automated release notes grouped by change type | [Release Drafter in Java](https://github.com/testcontainers/testcontainers-java/blob/main/.github/release-drafter.yml) and [.NET](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/.github/release-drafter.yml) | Already (Release Please), polished now | Release Please fits a many-package monorepo better (per-package versions and changelogs); [changelog sections](../release-please-config.json) now set. Per-package changelogs from 0.1.0, and a local flow while Actions are off ([RELEASING.md](../RELEASING.md)) |
+| Conventional Commits enforced, so the version bump cannot be skipped | ChooseLocal's `check-conventional-commit.mjs`; [Conventional Commits](https://www.conventionalcommits.org/) (none of Testcontainers, vitest, Polly or TanStack checks this: they use release labels or changesets) | Now | commit-msg and pre-push hooks installed by `pnpm install`; [commits.yml](../.github/workflows/commits.yml) checks commits and the PR title |
 | Semantic versioning, per package | [JUnit: version and status](https://docs.junit.org/current/api-evolution.html) | Already | Release Please manifest |
 | Written stability levels (Stable / Experimental / Deprecated / Internal) | [JUnit API evolution](https://docs.junit.org/current/api-evolution.html), [Testcontainers `@UnstableAPI`](https://github.com/testcontainers/testcontainers-java/blob/main/core/src/main/java/org/testcontainers/UnstableAPI.java) | Now (policy) | [docs/versioning.md](versioning.md); markers on the code are a follow-up |
 | Deprecation process and window | [JUnit CONTRIBUTING: deprecation](https://github.com/junit-team/junit-framework/blob/main/CONTRIBUTING.md#deprecation) | Now | [docs/versioning.md](versioning.md#deprecation) |
 | Supported runtimes and supported versions, written down | [JUnit SECURITY.md](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md), [Node release schedule](https://github.com/nodejs/Release), [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) | Now | [docs/versioning.md](versioning.md#supported-runtimes), [SECURITY.md](../SECURITY.md) |
 | Compatibility matrix (peer dependencies, services, contract) | Testcontainers module pages list dependency information ([Java contributing](https://java.testcontainers.org/contributing/)) | Now | [docs/versioning.md](versioning.md#compatibility-matrix) |
-| Written release process anyone with rights can follow | [Java RELEASING.md](https://github.com/testcontainers/testcontainers-java/blob/main/RELEASING.md) | Now | CONTRIBUTING, "Releases"; the workflow does the rest |
+| Written release process anyone with rights can follow | [Java RELEASING.md](https://github.com/testcontainers/testcontainers-java/blob/main/RELEASING.md) | Now | [RELEASING.md](../RELEASING.md): the workflow, or `scripts/release.sh` while Actions are off |
 | Publish from CI on release, never from a laptop | [Node npm-publish.yml](https://github.com/testcontainers/testcontainers-node/blob/main/.github/workflows/npm-publish.yml) | Now (off) | Jobs in [release-please.yml](../.github/workflows/release-please.yml), off until `EARFUL_PUBLISH` is `true` |
 
 ### Security and supply chain (OpenSSF)
@@ -147,7 +148,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 | OpenSSF Best Practices badge | [Criteria](https://www.bestpractices.dev/en/criteria/0), [JUnit's badge](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md) | When public | Self-assessment at bestpractices.dev; most "passing" criteria are met by this checklist |
 | Reserve package namespaces | [NuGet ID prefix reservation](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) | When public | `Earful.` prefix on NuGet, `@earful` org on npm |
 | SPDX licence headers / REUSE | [reuse.software](https://reuse.software/) | Later | Would touch every source file in `packages/*/src` and `dotnet/src`; follow-up after the migrations land |
-| Fuzzing | [Scorecard: Fuzzing](https://github.com/ossf/scorecard/blob/main/docs/checks.md#fuzzing) | Later | File sniffing and multipart parsing are good targets (property tests with fast-check / FsCheck) |
+| Fuzzing | [Scorecard: Fuzzing](https://github.com/ossf/scorecard/blob/main/docs/checks.md#fuzzing) | Now | Fixed-seed fuzz tests of both sanitizers in every test run; a weekly long run with a fresh seed and a differential check between the servers ([fuzz.yml](../.github/workflows/fuzz.yml), `scripts/fuzz.sh`) |
 | Reproducible builds check | [JUnit reproducible-build workflow](https://github.com/junit-team/junit-framework/blob/main/.github/workflows/_reproducible-build.yml) | Later | After publishing exists |
 
 ### CI
@@ -159,7 +160,29 @@ waits for the repository to be public (most need GitHub settings or public visib
 | Tests against real services in containers | Testcontainers itself | Already | `docker-compose.test.yml`, adapter jobs |
 | Concurrency groups cancel superseded runs | [.NET workflows](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/.github/workflows/codeql-analysis.yml) | Now | All PR workflows |
 | Docs build and link check in CI | Testcontainers deploys its docs with Netlify ([Java README badge](https://github.com/testcontainers/testcontainers-java/blob/main/README.md)) | Now | [docs.yml](../.github/workflows/docs.yml), [scripts/check-links.mjs](../scripts/check-links.mjs) |
-| Coverage reporting | [.NET README: SonarCloud](https://github.com/testcontainers/testcontainers-dotnet/blob/develop/README.md) | Later | Needs an external service; CodeQL covers static analysis for now |
+| Coverage, with floors that fail the build | [Polly: per-project thresholds](https://github.com/App-vNext/Polly/blob/HEAD/cake.cs), offline; Testcontainers .NET reports to SonarCloud, Node collects without a threshold ([test-template.yml](https://github.com/testcontainers/testcontainers-node/blob/HEAD/.github/workflows/test-template.yml)) | Now | `pnpm test:coverage` (thresholds in `vitest.config.ts`), `pnpm test:dotnet:coverage` (`dotnet/coverage-floor.json`); offline, no hosted service. On 2026-11-09: TypeScript lines 87.5%, branches 79.4%; .NET lines 83.8%, branches 80.8% |
+| Everything CI runs, in one local command | Polly's `build.ps1`/Cake, Testcontainers .NET's Cake build | Now | `pnpm check` ([scripts/check.mjs](../scripts/check.mjs)); Actions are off while private, so this is the gate |
+
+### Package and API quality
+
+| Practice | Source | Status | In Earful |
+|---|---|---|---|
+| publint and @arethetypeswrong/cli on every package | [TanStack Query `test:build`](https://github.com/TanStack/query/blob/HEAD/packages/query-core/package.json) | Now | `pnpm check:packages` packs each package as published and runs both (attw with the `esm-only` profile: the packages are ESM) |
+| Smoke test of the packed package, installed apart from the workspace | [Testcontainers Node smoke-test job](https://github.com/testcontainers/testcontainers-node/blob/HEAD/.github/workflows/checks.yml) | Now | `pnpm check:packages` imports every export of every tarball in plain Node, and checks the shipped imports against the declared dependencies |
+| Public API reports for TypeScript, checked in | [API Extractor](https://api-extractor.com/) | Now | `packages/*/api/*.api.md`, `pnpm api` |
+| .NET public API files (PublicApiAnalyzers) | [Polly eng/Library.targets](https://github.com/App-vNext/Polly/blob/HEAD/eng/Library.targets) | Now | `dotnet/src/*/PublicAPI.Shipped.txt` and `Unshipped.txt` |
+| NuGet package validation against the last release | [Polly eng/Library.targets](https://github.com/App-vNext/Polly/blob/HEAD/eng/Library.targets) (`PackageValidationBaselineVersion`) | Now | Baseline 0.2.1, packed from its tag by `scripts/dotnet-baseline.sh` (offline, nothing on nuget.org yet) |
+| Deterministic, Source Link-ed packages with symbols | [Polly Directory.Build.props](https://github.com/App-vNext/Polly/blob/HEAD/Directory.Build.props) | Now | `dotnet/src/Directory.Build.props`: `ContinuousIntegrationBuild` in CI, embedded sources, `.snupkg` |
+| Bundle size budgets | [TanStack Query .size-limit.json](https://github.com/TanStack/query/blob/HEAD/.size-limit.json) | Now | `.size-limit.json`: the widget's `<script>` build, entries and the React wrapper, about 5% over today's 6.8 to 7.3 kB (brotli) |
+| Lockfile deduplication check | [vitest ci.yml](https://github.com/vitest-dev/vitest/blob/HEAD/.github/workflows/ci.yml) (`pnpm dedupe --check`) | Now | node.yml lint job, `pnpm check` |
+| actionlint on the workflows | [vitest ci.yml](https://github.com/vitest-dev/vitest/blob/HEAD/.github/workflows/ci.yml), [Polly lint.yml](https://github.com/App-vNext/Polly/blob/HEAD/.github/workflows/lint.yml) | Now | zizmor.yml, `pnpm check` (Docker image pinned by digest) |
+| Unused files, exports and dependencies (knip) | [Testcontainers Node knip.jsonc](https://github.com/testcontainers/testcontainers-node/blob/HEAD/knip.jsonc), vitest, TanStack | Later | `check:packages` already catches an undeclared runtime import; knip needs a config for the workspace's test helpers |
+| Mutation testing | [Polly mutation-tests.yml](https://github.com/App-vNext/Polly/blob/HEAD/.github/workflows/mutation-tests.yml) (Stryker.NET) | Later | Worth it for the sanitizers once the parsers settle; slow, so weekly |
+| AOT and trimming validation | [Polly: an AOT test app with warnings as errors](https://github.com/App-vNext/Polly/blob/HEAD/cake.cs) | Later | The adapters' client libraries (MongoDB driver, Npgsql) are not all trim-safe; start with `Earful.Core` |
+| Type tests against several TypeScript versions | [TanStack Query](https://github.com/TanStack/query/blob/HEAD/packages/query-core/package.json) | Later | The declarations are plain; add when a consumer reports an old-compiler break |
+| Tests on Windows and macOS for the TypeScript packages | [vitest ci.yml](https://github.com/vitest-dev/vitest/blob/HEAD/.github/workflows/ci.yml) | Later | .NET already runs on Windows; the TypeScript code has no path handling to speak of |
+| Preview packages per pull request (pkg-pr-new) | [vitest](https://github.com/vitest-dev/vitest/blob/HEAD/.github/workflows/cr.yml), [TanStack](https://github.com/TanStack/query/blob/HEAD/.github/workflows/pr.yml) | When public | Needs the hosted pkg.pr.new app and a public repository |
+| Spell check and Markdown lint | [Polly gh-pages.yml](https://github.com/App-vNext/Polly/blob/HEAD/.github/workflows/gh-pages.yml) | Later | The docs are small and reviewed; revisit with outside contributors |
 
 ## When public
 
@@ -174,9 +197,9 @@ In order, once Kevin decides to open the repository:
    to repository admins (CODE_OF_CONDUCT.md relies on it). Settings, General: turn on Discussions;
    allow squash or rebase merges only; delete branches on merge.
 4. A ruleset on `main`: no deletion, no force push, linear history, required status checks (node
-   `lint`, `test` matrix, `adapters`, `browser`; dotnet `build-test`, `contract`, `adapters`; `docs`;
-   `zizmor`; `codeql`), and, once there is a second maintainer, one approving review with code owner
-   review.
+   `lint`, `test` matrix, `packages`, `adapters`, `browser`; dotnet `build-test`, `pack`, `contract`,
+   `adapters`; commits `conventional`; `docs`; zizmor `zizmor` and `actionlint`; `codeql`), and, once
+   there is a second maintainer, one approving review with code owner review.
 5. Reserve the names: create the `@earful` npm organisation and apply for the `Earful.` NuGet ID
    prefix.
 6. First publish. npm trusted publishing is configured per existing package, so publish 0.1.0 once
@@ -195,10 +218,6 @@ Not done on this branch, because the ChooseLocal and Algomancer migrations are c
   exports; .NET: `[Experimental("EARFUL0xx")]` and `[Obsolete]`. Started: the report events API
   carries `@experimental` and `EARFUL001` ([events.md](events.md)); the rest of the API is not
   marked yet.
-- **Public API checks in CI.** TypeScript: API Extractor reports (`*.api.md`) checked in and
-  compared on every PR. .NET: `Microsoft.CodeAnalysis.PublicApiAnalyzers` (`PublicAPI.Shipped.txt`)
-  and NuGet package validation against the last published version (`EnablePackageValidation`,
-  `PackageValidationBaselineVersion`). This is what turns the stability promise into a failing build.
 - **`repository` field in every `packages/*/package.json`**, matching `gowtom-tech/earful`. npm
   provenance refuses to publish without it.
 - **Raise `engines.node` to `>=22`** in every package: Node 20 is no longer supported upstream, and

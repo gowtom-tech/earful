@@ -17,6 +17,8 @@ often get wrong:
 Checks to run before you say you are done:
 
 ```sh
-pnpm install && pnpm lint && pnpm typecheck && pnpm test
-cd dotnet && dotnet build Earful.slnx && dotnet test && ./tests/run-contract.sh
+pnpm install && pnpm check     # every CI gate; --skip services without Docker
 ```
+
+A public API change shows up as a diff in `packages/*/api/*.api.md` (`pnpm api:update`) or
+`dotnet/src/*/PublicAPI.Unshipped.txt`; commit it with the change.

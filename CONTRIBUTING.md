@@ -20,9 +20,10 @@ Thanks for helping. Small, focused changes with tests are the easiest to review 
 Node 20+, pnpm 10, Docker (for adapter tests), .NET 10 SDK (for `dotnet/`).
 
 ```sh
-pnpm install
+pnpm install              # also points git at .githooks (Conventional Commit subjects)
 pnpm test                 # unit + widget + contract suite (TypeScript server)
 pnpm typecheck && pnpm lint
+pnpm check                # every gate CI runs, see "Checks" below
 ```
 
 Adapter tests need real services:
@@ -74,6 +75,9 @@ cd dotnet && EARFUL_FUZZ_SEED=$RANDOM EARFUL_FUZZ_RUNS=400000 EARFUL_FUZZ_SECOND
 A filtered run has fewer tests than the project's `--minimum-expected-tests`, so it lowers that
 for the run (an MSBuild property: passed after `--`, the option is given twice and nothing runs).
 
+`scripts/fuzz.sh [seconds]` does all of this, including the differential check below, with a
+random seed it prints; the [fuzz workflow](.github/workflows/fuzz.yml) runs it every Sunday.
+
 `EARFUL_FUZZ_SECONDS` is per property. A failure prints the input in base64: add it to
 `packages/test-support/src/corpus.ts` as a `fuzz-*` case, regenerate the golden files
 (`EARFUL_UPDATE_GOLDEN=1`), and fix both implementations.
@@ -86,6 +90,30 @@ EARFUL_FUZZ_RUNS=20000 EARFUL_FUZZ_DIFF=$PWD/fuzz-diff.jsonl pnpm vitest run pac
 cd dotnet && EARFUL_FUZZ_DIFF=$PWD/../fuzz-diff.jsonl dotnet test --project tests/Earful.Tests \
   -p:TestingPlatformCommandLineArguments="--minimum-expected-tests 1" -- --filter-class "*StructuralSanitizerFuzzTests"
 ```
+
+## Checks
+
+`pnpm check` runs every gate CI runs, in order, and prints a summary ([scripts/check.mjs](scripts/check.mjs));
+`--list` shows them, `--only a,b` and `--skip a,b` pick some, and `--skip services` (or `slow`)
+leaves out what needs Docker services. The adapter tests run on their own Compose project
+(`earful-check`), removed afterwards. Besides lint, typecheck and the tests:
+
+| Gate | Command | Fails when |
+|---|---|---|
+| Commit subjects | `pnpm commits` (and the commit-msg and pre-push hooks) | a subject is not a Conventional Commit |
+| Lockfile | `pnpm dedupe --check` | the lockfile has versions pnpm could deduplicate |
+| Coverage | `pnpm test:coverage`, `pnpm test:dotnet:coverage` | coverage drops under the floors in `vitest.config.ts` and `dotnet/coverage-floor.json` |
+| npm packages | `pnpm check:packages` | publint or @arethetypeswrong/cli find a problem in a packed package, it imports something it does not depend on, or an export cannot be imported |
+| TypeScript public API | `pnpm api` (`pnpm api:update` after an intended change) | `packages/*/api/*.api.md` no longer match the code |
+| .NET public API | `dotnet build` | a public change is not in `PublicAPI.Unshipped.txt` |
+| .NET package validation | `scripts/dotnet-baseline.sh && dotnet pack` | a package breaks compatibility with the last release |
+| Bundle size | `pnpm size` | a browser bundle grows past its budget in `.size-limit.json` |
+| Workflows | actionlint and zizmor | a workflow is invalid or unsafe |
+| Docs | `node scripts/check-links.mjs`, `mkdocs build --strict` | a link is broken or the site does not build |
+
+Raise a coverage floor when coverage rises, and a size budget only with a reason in the commit
+message. An API report or `PublicAPI.Unshipped.txt` change is part of the change that causes it:
+reviewers read it to see what the public API gains or loses.
 
 ## How the repository is organised
 
@@ -116,7 +144,12 @@ cd dotnet && EARFUL_FUZZ_DIFF=$PWD/../fuzz-diff.jsonl dotnet test --project test
 `fix(core): ...`). Release Please reads them to version each package and write the changelogs, so
 the type decides the version bump: `fix` patch, `feat` minor, `feat!` or `BREAKING CHANGE:` major
 (one level lower while a package is 0.x; see [docs/versioning.md](docs/versioning.md)). Use the
-package as the scope.
+package as the scope. A subject Release Please cannot parse (`Merge branch ...`, `Revert "..."`,
+`update stuff`) is skipped without a word, so the commit-msg and pre-push hooks, installed by
+`pnpm install`, refuse one, and CI checks every commit and the pull request title. Only commits that
+touch a package's directory count for it, and `docs` is a visible changelog section: a
+`docs(core)` commit to `packages/core` releases core, so use `chore` for changes no user needs to read
+about.
 
 ## Breaking changes and deprecations
 
@@ -136,18 +169,14 @@ pinned by commit SHA with the version in a comment; keep it that way when you ed
 
 ## Releases
 
-Maintainers only, and mostly automatic:
-
-1. Release Please keeps a release pull request open on `main`, listing every package whose version
-   will change and its changelog.
-2. Merging it tags each changed package (`core-v0.2.0`, `dotnet-v0.2.0`, ...) and creates its GitHub
-   Release.
-3. When publishing is switched on, the same workflow publishes the changed npm packages with
-   provenance and the NuGet packages with attestations, and attaches an SBOM to each release
-   (`.github/workflows/release-please.yml`).
-
-Nobody publishes from a laptop: every published version can be traced to the commit and workflow
-that built it.
+Maintainers only: [RELEASING.md](RELEASING.md). In short, Release Please keeps one release pull
+request with every package whose version will change and its changelog; merging it tags each
+changed package (`core-v0.2.2`, `dotnet-v0.2.2`, ...) and creates its GitHub Release. While Actions
+are off, `scripts/release.sh` does this from a maintainer's machine, and `pnpm release:dry-run`
+shows the next release without touching GitHub. When publishing is switched on, the workflow
+publishes the changed npm packages with provenance and the NuGet packages with attestations, and
+attaches an SBOM to each release. Nobody publishes from a laptop: every published version can be
+traced to the commit and workflow that built it.
 
 ## Pull requests
 
