@@ -247,6 +247,24 @@ export class MongoFeedbackStore implements OutboxStore {
   }
 
   /** @experimental */
+  async purgeDelivered(before: Date): Promise<number> {
+    const delivered = { state: "delivered" as const, deliveredAt: { $lt: before } };
+    const isPurged = (d: DeliveryDocument) => d.state === "delivered" && d.deliveredAt !== null && new Date(d.deliveredAt) < before;
+    // One report at a time, reading each one as it was before the pull, so the count is exactly
+    // what this call removed (Cosmos DB has no aggregation that would report it for an updateMany).
+    let count = 0;
+    for (;;) {
+      const doc = await this.collection.findOneAndUpdate(
+        { outbox: { $elemMatch: delivered } } as Filter<FeedbackDocument>,
+        { $pull: { outbox: delivered } } as UpdateFilter<FeedbackDocument>,
+        { projection: { outbox: 1 }, returnDocument: "before", includeResultMetadata: false },
+      );
+      if (!doc) return count;
+      count += (doc.outbox ?? []).filter(isPurged).length;
+    }
+  }
+
+  /** @experimental */
   async outboxStats(publisher: string): Promise<OutboxStats> {
     const groups = await this.collection
       .aggregate<{ _id: string; n: number; oldest: Date | null }>([

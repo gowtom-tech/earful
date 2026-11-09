@@ -44,6 +44,8 @@ export class PostgresFeedbackStore implements OutboxStore {
     // (undocumented)
     outboxStats(publisher: string): Promise<OutboxStats>;
     // (undocumented)
+    purgeDelivered(before: Date): Promise<number>;
+    // (undocumented)
     redrive(filter: RedriveFilter, now: Date): Promise<number>;
     // (undocumented)
     release(eventId: string, publisher: string, lease: string): Promise<boolean>;

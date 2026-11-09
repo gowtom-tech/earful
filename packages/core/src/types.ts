@@ -319,5 +319,11 @@ export interface OutboxStore extends TriageStore {
   release(eventId: string, publisher: string, lease: string): Promise<boolean>;
   /** Makes matching dead deliveries pending again, due at `now`, with their attempts reset. Returns how many. */
   redrive(filter: RedriveFilter, now: Date): Promise<number>;
+  /**
+   * Deletes deliveries delivered before `before` (strictly earlier) and returns how many. Pending
+   * and dead deliveries, and reports, are never removed. For a host to run on a schedule: until it
+   * does, delivered events keep their payloads (the message, the page, the reporter id).
+   */
+  purgeDelivered(before: Date): Promise<number>;
   outboxStats(publisher: string): Promise<OutboxStats>;
 }

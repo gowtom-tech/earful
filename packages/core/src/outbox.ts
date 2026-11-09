@@ -170,6 +170,10 @@ class EventingStore implements OutboxStore {
   redrive(filter: RedriveFilter, now: Date) {
     return this.inner.redrive(filter, now);
   }
+
+  purgeDelivered(before: Date) {
+    return this.inner.purgeDelivered(before);
+  }
   outboxStats(publisher: string): Promise<OutboxStats> {
     return this.inner.outboxStats(publisher);
   }

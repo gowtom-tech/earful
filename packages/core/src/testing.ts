@@ -162,6 +162,17 @@ export class MemoryFeedbackStore implements OutboxStore {
   }
 
   /** @experimental */
+  async purgeDelivered(before: Date): Promise<number> {
+    let count = 0;
+    for (const [key, d] of this.outbox) {
+      if (d.state !== "delivered" || d.deliveredAt === null || d.deliveredAt >= before) continue;
+      this.outbox.delete(key);
+      count += 1;
+    }
+    return count;
+  }
+
+  /** @experimental */
   async outboxStats(publisher: string): Promise<OutboxStats> {
     const mine = [...this.outbox.values()].filter((d) => d.publisher === publisher);
     const pending = mine.filter((d) => d.state === "pending");

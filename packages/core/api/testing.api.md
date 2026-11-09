@@ -91,6 +91,8 @@ export class MemoryFeedbackStore implements OutboxStore {
     //
     // (undocumented)
     outboxStats(publisher: string): Promise<OutboxStats>;
+    // (undocumented)
+    purgeDelivered(before: Date): Promise<number>;
     // Warning: (ae-forgotten-export) The symbol "RedriveFilter" needs to be exported by the entry point testing.d.ts
     //
     // (undocumented)

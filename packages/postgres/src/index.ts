@@ -339,6 +339,14 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
   }
 
   /** @experimental */
+  async purgeDelivered(before: Date): Promise<number> {
+    const { rowCount } = await this.#db.query(`DELETE FROM ${this.#outbox} WHERE state = 'delivered' AND delivered_at < $1::timestamptz`, [
+      before,
+    ]);
+    return rowCount ?? 0;
+  }
+
+  /** @experimental */
   async outboxStats(publisher: string): Promise<OutboxStats> {
     const { rows } = await this.#db.query(
       `SELECT state, count(*)::int AS n, min(created_at) AS oldest FROM ${this.#outbox}
