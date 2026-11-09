@@ -68,12 +68,19 @@ public class ManyPartsTests
     {
         var bytes = ManyParts(kind, 3 * MiB);
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         var outcome = StructuralSanitizer.Sanitize(kind, bytes, FeedbackLimits.Default);
-        var elapsed = clock.ElapsedMilliseconds;
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Null(outcome.Error);
         Assert.True(allocated < 8L * bytes.Length, $"allocated {allocated / MiB} MiB for {bytes.Length / MiB} MiB");
-        Assert.True(elapsed < 2000, $"took {elapsed} ms");
+
+        // Time: the fastest of three runs, so a busy machine does not fail it but a slow parser does.
+        var fastest = long.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            StructuralSanitizer.Sanitize(kind, bytes, FeedbackLimits.Default);
+            fastest = Math.Min(fastest, clock.ElapsedMilliseconds);
+        }
+        Assert.True(fastest < 2000, $"fastest of three runs took {fastest} ms");
     }
 }
