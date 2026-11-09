@@ -48,11 +48,7 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
     private readonly ServiceBusSettings? _serviceBus;
     private readonly Address _address;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, SenderLink> _senders = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTimeOffset> _tokens = new(StringComparer.Ordinal);
-    private Connection? _connection;
-    private Session? _session;
-    private (SenderLink Sender, ReceiverLink Receiver, string ReplyTo)? _cbs;
+    private Channel? _channel;
 
     /// <summary>Creates the publisher; it connects on first use.</summary>
     public AmqpPublisher(AmqpPublisherOptions options, TimeProvider? timeProvider = null)
@@ -97,13 +93,29 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await SendAsync(address, AmqpMessages.ToMessage(outboxEvent)).WaitAsync(_options.Timeout, _time, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Whatever went wrong (refused, lost, timed out), start afresh next time.
-            await ResetAsync().ConfigureAwait(false);
-            throw;
+            if (_channel is { Broken: true })
+            {
+                _ = _channel.CloseAsync();
+                _channel = null;
+            }
+
+            var channel = _channel ??= new Channel();
+            using var abandoned = new CancellationTokenSource();
+            var work = SendAsync(channel, address, AmqpMessages.ToMessage(outboxEvent), abandoned.Token);
+            try
+            {
+                await work.WaitAsync(_options.Timeout, _time, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Whatever went wrong (refused, lost, timed out), start afresh next time. Work given up
+                // on may still be running: it only ever touches its own channel, never sends once
+                // abandoned, and closes the channel when it ends.
+                await abandoned.CancelAsync().ConfigureAwait(false);
+                _channel = null;
+                _ = work.ContinueWith(_ => channel.CloseAsync(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+                throw;
+            }
         }
         finally
         {
@@ -111,53 +123,58 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
         }
     }
 
-    private async Task SendAsync(string address, Message message)
+    private async Task SendAsync(Channel channel, string address, Message message, CancellationToken abandoned)
     {
-        var session = await OpenAsync().ConfigureAwait(false);
+        var session = await OpenAsync(channel).ConfigureAwait(false);
+        abandoned.ThrowIfCancellationRequested();
         if (_serviceBus is not null)
-            await AuthoriseAsync(session, address).ConfigureAwait(false);
-        if (!_senders.TryGetValue(address, out var sender) || sender.IsClosed)
+            await AuthoriseAsync(channel, session, address).ConfigureAwait(false);
+        abandoned.ThrowIfCancellationRequested();
+        if (!channel.Senders.TryGetValue(address, out var sender) || sender.IsClosed)
         {
             sender = new SenderLink(session, "earful-" + Guid.NewGuid().ToString("N"), address);
-            _senders[address] = sender;
+            channel.Senders[address] = sender;
         }
+
+        // A message sent after the relay gave up on it would arrive as a duplicate of the retry.
+        abandoned.ThrowIfCancellationRequested();
 
         // Settled: completes only when the broker accepts the message; a rejection or release throws.
         await sender.SendAsync(message).ConfigureAwait(false);
     }
 
-    private async Task<Session> OpenAsync()
+    private async Task<Session> OpenAsync(Channel channel)
     {
-        if (_connection is { IsClosed: false } && _session is not null)
-            return _session;
+        if (channel.Session is not null)
+            return channel.Session;
         var factory = new ConnectionFactory();
         if (_address.User is null)
             factory.SASL.Profile = SaslProfile.Anonymous;
         if (_serviceBus is not null)
             factory.AMQP.HostName = _serviceBus.Host;
-        _connection = await factory.CreateAsync(_address).ConfigureAwait(false);
-        _session = new Session(_connection);
-        return _session;
+        channel.Connection = await factory.CreateAsync(_address).ConfigureAwait(false);
+        channel.Session = new Session(channel.Connection);
+        return channel.Session;
     }
 
     /// <summary>Puts a CBS token for the entity on the connection, again shortly before it expires.</summary>
-    private async Task AuthoriseAsync(Session session, string address)
+    private async Task AuthoriseAsync(Channel channel, Session session, string address)
     {
         var audience = $"sb://{_serviceBus!.Host}/{address.TrimStart('/')}";
         var now = _time.GetUtcNow();
-        if (_tokens.TryGetValue(audience, out var expires) && expires - now > TimeSpan.FromMinutes(5))
+        if (channel.Tokens.TryGetValue(audience, out var expires) && expires - now > TimeSpan.FromMinutes(5))
             return;
         var expiresAt = now + _options.TokenLifetime;
         var token = ServiceBusSas.Token(audience, _serviceBus.KeyName, _serviceBus.Key, expiresAt.ToUnixTimeSeconds());
 
-        if (_cbs is null)
+        if (channel.Cbs is null)
         {
             var replyTo = "cbs-" + Guid.NewGuid().ToString("N");
             var receiver = new ReceiverLink(session, replyTo, new Attach { Source = new Source { Address = "$cbs" }, Target = new Target { Address = replyTo } }, null);
-            _cbs = (new SenderLink(session, "cbs-" + Guid.NewGuid().ToString("N"), "$cbs"), receiver, replyTo);
+            channel.Cbs = (new SenderLink(session, "cbs-" + Guid.NewGuid().ToString("N"), "$cbs"), receiver, replyTo);
         }
 
-        var (cbsSender, cbsReceiver, cbsReplyTo) = _cbs.Value;
+        var (cbsSender, cbsReceiver, cbsReplyTo) = channel.Cbs.Value;
         var id = Guid.NewGuid().ToString("N");
         var request = new Message(token)
         {
@@ -182,51 +199,17 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
                 {
                     Description = $"Service Bus refused the token: {status} {reply.ApplicationProperties?["status-description"]}".Trim(),
                 });
-            _tokens[audience] = expiresAt;
+            channel.Tokens[audience] = expiresAt;
             return;
-        }
-    }
-
-    private async Task ResetAsync()
-    {
-        var connection = _connection;
-        _connection = null;
-        _session = null;
-        _cbs = null;
-        _senders.Clear();
-        _tokens.Clear();
-        if (connection is { IsClosed: false })
-        {
-            try
-            {
-                await connection.CloseAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is AmqpException or TimeoutException or ObjectDisposedException or IOException)
-            {
-                // Already broken; nothing more to close.
-            }
         }
     }
 
     /// <summary>Closes the connection (for containers that dispose synchronously).</summary>
     public void Dispose()
     {
-        var connection = _connection;
-        _connection = null;
-        _session = null;
-        _cbs = null;
-        _senders.Clear();
-        _tokens.Clear();
-        try
-        {
-            if (connection is { IsClosed: false })
-                connection.Close(TimeSpan.FromSeconds(2), null);
-        }
-        catch (Exception ex) when (ex is AmqpException or TimeoutException or ObjectDisposedException or IOException)
-        {
-            // Already broken; nothing more to close.
-        }
-
+        var channel = _channel;
+        _channel = null;
+        channel?.Close();
         _gate.Dispose();
     }
 
@@ -236,7 +219,10 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await ResetAsync().ConfigureAwait(false);
+            var channel = _channel;
+            _channel = null;
+            if (channel is not null)
+                await channel.CloseAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -244,5 +230,52 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
         }
 
         _gate.Dispose();
+    }
+
+    /// <summary>
+    /// One connection and what was opened on it. A publish works on the channel it started with, so
+    /// work abandoned on a timeout never touches the one the next publish uses.
+    /// </summary>
+    private sealed class Channel
+    {
+        public Connection? Connection { get; set; }
+
+        public Session? Session { get; set; }
+
+        public Dictionary<string, SenderLink> Senders { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, DateTimeOffset> Tokens { get; } = new(StringComparer.Ordinal);
+
+        public (SenderLink Sender, ReceiverLink Receiver, string ReplyTo)? Cbs { get; set; }
+
+        /// <summary>Opened once, and lost since.</summary>
+        public bool Broken => Connection is { IsClosed: true };
+
+        public async Task CloseAsync()
+        {
+            if (Connection is not { IsClosed: false } connection)
+                return;
+            try
+            {
+                await connection.CloseAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is AmqpException or TimeoutException or ObjectDisposedException or IOException)
+            {
+                // Already broken; nothing more to close.
+            }
+        }
+
+        public void Close()
+        {
+            try
+            {
+                if (Connection is { IsClosed: false } connection)
+                    connection.Close(TimeSpan.FromSeconds(2), null);
+            }
+            catch (Exception ex) when (ex is AmqpException or TimeoutException or ObjectDisposedException or IOException)
+            {
+                // Already broken; nothing more to close.
+            }
+        }
     }
 }

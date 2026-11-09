@@ -172,3 +172,59 @@ describe("Service Bus CBS against a fake $cbs node", { timeout: 20_000 }, () => 
     expect(sb.sent).toHaveLength(0);
   });
 });
+
+/** A broker that refuses every sender, or gives no credit until told to. */
+async function fakeBroker(mode: "refuse" | "no-credit") {
+  const container = rhea.create_container();
+  const sent: Message[] = [];
+  const receivers: rhea.Receiver[] = [];
+  let closed = 0;
+  container.on("receiver_open", (c: EventContext) => {
+    if (mode === "refuse") c.receiver!.close({ condition: "amqp:not-found", description: "no such queue" });
+    else receivers.push(c.receiver!);
+  });
+  container.on("message", (c: EventContext) => sent.push(c.message!));
+  // The client closing the connection (the socket may linger after the close handshake).
+  container.on("connection_close", () => {
+    closed += 1;
+  });
+  const server = container.listen({ port: 0, host: "127.0.0.1", receiver_options: { credit_window: 0 } });
+  await new Promise<void>((r) => server.once("listening", () => r()));
+  return {
+    url: `amqp://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    sent,
+    receivers,
+    closed: () => closed,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+const until = async (done: () => boolean, ms = 5_000) => {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+};
+
+describe("AMQP connections against a fake broker", { timeout: 20_000 }, () => {
+  it("closes a connection it gives up on, rather than leaking it", async () => {
+    const broker = await fakeBroker("refuse");
+    const p = new AmqpPublisher({ url: broker.url, address: "q", timeoutMs: 3_000 });
+    await expect(p.publish(created, AbortSignal.timeout(5_000))).rejects.toThrow(/no such queue/);
+    await until(() => broker.closed() === 1);
+    expect(broker.closed()).toBe(1);
+    await p.close();
+    await broker.close();
+  });
+
+  it("does not send a message after its publish timed out waiting for credit", async () => {
+    const broker = await fakeBroker("no-credit");
+    const p = new AmqpPublisher({ url: broker.url, address: "q", timeoutMs: 200 });
+    await expect(p.publish(created, AbortSignal.timeout(5_000))).rejects.toThrow();
+    // Credit arrives late; then a second publish goes through. Only the second may arrive.
+    for (const r of broker.receivers) r.add_credit(10);
+    await p.publish(status, AbortSignal.timeout(5_000));
+    await until(() => broker.sent.length >= 1);
+    await p.close();
+    await broker.close();
+    expect(broker.sent.map((m) => m.message_id)).toEqual([status.id]);
+  });
+});

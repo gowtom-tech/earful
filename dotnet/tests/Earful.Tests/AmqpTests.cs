@@ -224,3 +224,133 @@ public sealed class AmqpCbsTests
         Assert.Equal("tasks", publisher.Name);
     }
 }
+
+/// <summary>A publish that times out while its connection is still opening.</summary>
+public sealed class AmqpAbandonedWorkTests
+{
+    private sealed class Queue : IMessageProcessor
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<Message> Messages { get; } = new();
+
+        public int Credit => 10;
+
+        public void Process(MessageContext messageContext)
+        {
+            Messages.Enqueue(messageContext.Message);
+            messageContext.Complete();
+        }
+    }
+
+    /// <summary>
+    /// Forwards to <paramref name="upstream"/>, holding what the first client sends until
+    /// <c>Release</c>, and tells when that first client closes its side.
+    /// </summary>
+    private sealed class SlowProxy : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
+
+        public SlowProxy(int upstream)
+        {
+            _listener.Start();
+            _ = AcceptAsync(upstream);
+        }
+
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource FirstClientClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private async Task AcceptAsync(int upstream)
+        {
+            var first = true;
+            while (!_stop.IsCancellationRequested)
+            {
+                TcpClient client;
+                try
+                {
+                    client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                var server = new TcpClient();
+                await server.ConnectAsync(IPAddress.Loopback, upstream);
+                var isFirst = first;
+                first = false;
+                _ = PumpAsync(server.GetStream(), client.GetStream(), null);
+                _ = Task.Run(async () =>
+                {
+                    await Release.Task;
+                    await PumpAsync(client.GetStream(), server.GetStream(), isFirst ? FirstClientClosed : null);
+                });
+            }
+        }
+
+        private async Task PumpAsync(Stream from, Stream to, TaskCompletionSource? closed)
+        {
+            var buffer = new byte[8192];
+            try
+            {
+                int read;
+                while ((read = await from.ReadAsync(buffer, _stop.Token)) > 0)
+                    await to.WriteAsync(buffer.AsMemory(0, read), _stop.Token);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or SocketException)
+            {
+                // A side went away.
+            }
+
+            closed?.TrySetResult();
+        }
+
+        public void Dispose()
+        {
+            _stop.Cancel();
+            _listener.Stop();
+            _stop.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Closes_the_connection_of_a_publish_that_timed_out_while_opening_and_never_sends_its_message()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var host = new ContainerHost(new Address($"amqp://127.0.0.1:{port}"));
+        host.Listeners[0].SASL.EnableAnonymousMechanism = true;
+        var queue = new Queue();
+        host.RegisterMessageProcessor("q", queue);
+        host.Open();
+        using var proxy = new SlowProxy(port);
+        try
+        {
+            await using var publisher = new AmqpPublisher(new AmqpPublisherOptions
+            {
+                Url = new Uri($"amqp://127.0.0.1:{proxy.Port}"),
+                Address = "q",
+                Timeout = TimeSpan.FromMilliseconds(300),
+            });
+            var late = AmqpMessageTests.Created();
+            await Assert.ThrowsAnyAsync<TimeoutException>(() => publisher.PublishAsync(late, ct));
+
+            // The broker answers after all; the abandoned open completes in the background.
+            proxy.Release.SetResult();
+            await proxy.FirstClientClosed.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+            var next = AmqpMessageTests.Created();
+            await publisher.PublishAsync(next, ct);
+            Assert.Equal([next.Id], queue.Messages.Select(m => (string)m.Properties.MessageId));
+        }
+        finally
+        {
+            host.Close();
+        }
+    }
+}

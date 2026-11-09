@@ -144,6 +144,10 @@ interface Session {
   cbs?: Promise<{ sender: Sender; receiver: Receiver; replyTo: string }>;
   cbsReplies: Map<string, Pending>;
   deliveries: Map<Delivery, Pending>;
+  /** Waits for credit, so a lost session can end them. */
+  waiters: Set<(error: Error) => void>;
+  /** Ends the session: rejects what waits on it and closes the connection. */
+  fail: (error: Error) => void;
   failed?: Error;
 }
 
@@ -212,7 +216,7 @@ export class AmqpPublisher implements EventPublisher {
         const session = await this.open();
         if (this.serviceBus) await this.authorise(session, address);
         const sender = await this.sender(session, address);
-        await this.send(session, sender, toAmqpMessage(event));
+        await this.send(session, sender, toAmqpMessage(event), deadline);
       });
     } catch (error) {
       // A connection that never opened (a broker that accepts TCP but does not answer) is dropped,
@@ -264,15 +268,22 @@ export class AmqpPublisher implements EventPublisher {
       tokens: new Map(),
       cbsReplies: new Map(),
       deliveries: new Map(),
+      waiters: new Set(),
+      fail: () => {},
     };
     const fail = (error: Error) => {
       if (session.failed) return;
       session.failed = error;
       if (this.session === session) this.session = undefined;
       for (const p of [...session.deliveries.values(), ...session.cbsReplies.values()]) p.reject(error);
+      for (const stop of session.waiters) stop(error);
       session.deliveries.clear();
       session.cbsReplies.clear();
+      session.waiters.clear();
+      // The next publish opens a new connection; this one must not stay open beside it.
+      if (!connection.is_closed()) connection.close();
     };
+    session.fail = fail;
     session.opened = new Promise<void>((resolve, reject) => {
       connection.once("connection_open", () => resolve());
       const lost = (context: EventContext) => {
@@ -321,9 +332,13 @@ export class AmqpPublisher implements EventPublisher {
       sender = new Promise<Sender>((resolve, reject) => {
         const link = session.connection.open_sender({ target: { address }, autosettle: true });
         link.once("sender_open", () => resolve(link));
-        link.once("sender_error", (c: EventContext) => {
+        // An error on the link (before or after it opened) stops at the link in rhea, so the
+        // session's own handler never sees it: end the session here, closing its connection.
+        link.on("sender_error", (c: EventContext) => {
+          const error = toError(c.sender?.error, `the AMQP sender to ${address} was closed`);
           session.senders.delete(address);
-          reject(toError(c.sender?.error, `could not open a sender to ${address}`));
+          reject(error);
+          session.fail(error);
         });
       });
       session.senders.set(address, sender);
@@ -332,9 +347,35 @@ export class AmqpPublisher implements EventPublisher {
     return sender;
   }
 
-  private async send(session: Session, sender: Sender, message: Message): Promise<void> {
-    if (!sender.sendable()) await new Promise<void>((resolve) => sender.once("sendable", () => resolve()));
+  private async send(session: Session, sender: Sender, message: Message, signal: AbortSignal): Promise<void> {
+    if (!sender.sendable()) {
+      // Wait for credit only as long as the publish may run: a message sent after the relay gave up
+      // on it would arrive as a duplicate of the retry.
+      await new Promise<void>((resolve, reject) => {
+        const done = () => {
+          sender.removeListener("sendable", onSendable);
+          signal.removeEventListener("abort", onAbort);
+          session.waiters.delete(onLost);
+        };
+        const onSendable = () => {
+          done();
+          resolve();
+        };
+        const onAbort = () => {
+          done();
+          reject(signal.reason ?? new Error("aborted"));
+        };
+        const onLost = (error: Error) => {
+          done();
+          reject(error);
+        };
+        sender.once("sendable", onSendable);
+        signal.addEventListener("abort", onAbort, { once: true });
+        session.waiters.add(onLost);
+      });
+    }
     await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) return reject(signal.reason ?? new Error("aborted"));
       if (session.failed) return reject(session.failed);
       session.deliveries.set(sender.send(message), { resolve, reject });
     });
