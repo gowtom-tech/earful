@@ -1,0 +1,15 @@
+{
+  "$comment": "Floors for dotnet test coverage (scripts/coverage-floor.mjs), just under Earful.Tests on 2026-11-09: total lines 83.8%, branches 80.8%; Earful.Core 89.7%, 87.7%. Raise them when coverage rises; lower one only with a reason in the commit. MongoDB, PostgreSql and AzureBlob are reached mostly by the integration tests, so they have no floor here.",
+  "total": {
+    "lines": 83,
+    "branches": 80
+  },
+  "Earful.Core": {
+    "lines": 89,
+    "branches": 87
+  },
+  "Earful.AspNetCore": {
+    "lines": 89.5,
+    "branches": 73
+  }
+}

@@ -23,7 +23,9 @@
     "size": "size-limit",
     "api": "node scripts/api-report.mjs",
     "api:update": "node scripts/api-report.mjs --update",
-    "dotnet:baseline": "scripts/dotnet-baseline.sh"
+    "dotnet:baseline": "scripts/dotnet-baseline.sh",
+    "test:coverage": "vitest run --coverage --project unit --project dom --project server",
+    "test:dotnet:coverage": "cd dotnet && dotnet test -c Release --coverage --coverage-output-format cobertura --coverage-output earful-tests.cobertura.xml && node ../scripts/coverage-floor.mjs tests/Earful.Tests/bin/Release/net10.0/TestResults/earful-tests.cobertura.xml"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
@@ -32,6 +34,7 @@
     "@playwright/test": "^1.65.0",
     "@size-limit/preset-small-lib": "14.3.0",
     "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "5.1.0",
     "happy-dom": "^21.0.4",
     "publint": "0.3.25",
     "release-please": "17.11.2",
