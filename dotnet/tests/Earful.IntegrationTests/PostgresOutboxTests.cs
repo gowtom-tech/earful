@@ -98,6 +98,26 @@ public sealed class PostgresEventTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Still_removes_the_reporter_from_their_waiting_events_when_anonymizing_is_retried_after_a_failure()
+    {
+        var (store, table) = await Fresh();
+        var reporterId = $"user-{Guid.NewGuid()}";
+        var r = Services.Report(reporterId);
+        await store.SaveWithEventsAsync(r, [Entry(r, "hook", ReportEvents.Created(r, "https://shop.example", includeContactEmail: true))], Ct);
+
+        // The outbox is out of reach for the first attempt.
+        await Scalar($"ALTER TABLE {table}_outbox RENAME TO {table}_away; SELECT 0");
+        await Assert.ThrowsAnyAsync<Exception>(() => store.AnonymizeReporterAsync(reporterId, Ct));
+        await Scalar($"ALTER TABLE {table}_away RENAME TO {table}_outbox; SELECT 0");
+
+        Assert.Equal(1, (await store.AnonymizeReporterAsync(reporterId, Ct)).Reports);
+        var claimed = Assert.Single(await store.ClaimPendingAsync("hook", 1, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), Ct));
+        var data = System.Text.Json.JsonDocument.Parse(claimed.Entry.Payload).RootElement.GetProperty("data");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, data.GetProperty("reporterId").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, data.GetProperty("contactEmail").ValueKind);
+    }
+
+    [Fact]
     public async Task Upgrades_a_table_made_before_events_existed()
     {
         var table = Services.Unique("ev_old_");

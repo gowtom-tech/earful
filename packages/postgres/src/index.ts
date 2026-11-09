@@ -353,6 +353,9 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
+    // Events first: once the reports forget their reporter, nothing finds these events by reporter
+    // again, so a failure here must leave the reports as they were for a retry to find.
+    await this.#anonymizeEvents(`SELECT id FROM ${this.#table} WHERE reporter_id = $1`, reporterId);
     // The CTE reads the file lists before the update clears them. One statement is one transaction:
     // with filesTable, the files go in it too, or nothing changes.
     const deleteFiles = this.#filesTable ? `, gone AS (DELETE FROM ${this.#filesTable} WHERE report_id IN (SELECT id FROM old))` : "";
@@ -364,21 +367,25 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
       [reporterId],
     );
     const fileKeys = rows.flatMap((row) => parseFiles(row.files).map((f) => f.key));
-    await this.#anonymizeEvents(rows.map((row) => String(row.id)));
+    // Again, for events written between the two statements.
+    if (rows.length > 0) {
+      await this.#anonymizeEvents(
+        "SELECT value::uuid FROM json_array_elements_text($1::text::json)",
+        JSON.stringify(rows.map((row) => String(row.id))),
+      );
+    }
     return { reports: rows.length, fileKeys };
   }
 
   /**
-   * Events still in the outbox lose the same fields. A second statement: the payloads are rebuilt
-   * in the same canonical form both languages write, which SQL cannot do. Running it again is
-   * harmless, so a failure here is fixed by retrying anonymizeReporter.
+   * Events still in the outbox for the reports `reports` selects (with `$1` = `param`) lose the
+   * same fields. Separate statements: the payloads are rebuilt in the same canonical form both
+   * languages write, which SQL cannot do. Running it again is harmless.
    */
-  async #anonymizeEvents(reportIds: string[]): Promise<void> {
-    if (reportIds.length === 0) return;
-    const { rows } = await this.#db.query(
-      `SELECT event_id, publisher, payload FROM ${this.#outbox} WHERE report_id IN (SELECT value::uuid FROM json_array_elements_text($1::text::json))`,
-      [JSON.stringify(reportIds)],
-    );
+  async #anonymizeEvents(reports: string, param: string): Promise<void> {
+    const { rows } = await this.#db.query(`SELECT event_id, publisher, payload FROM ${this.#outbox} WHERE report_id IN (${reports})`, [
+      param,
+    ]);
     if (rows.length === 0) return;
     const scrubbed = rows.map((row) => ({
       event_id: row.event_id,

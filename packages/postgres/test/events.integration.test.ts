@@ -15,7 +15,7 @@ import {
   withEvents,
 } from "@earful/core";
 import { RecordingPublisher, silentLogger } from "@earful/core/testing";
-import { entry, report, services, uniqueName } from "@earful/test-support";
+import { createdPayload, entry, report, services, uniqueName } from "@earful/test-support";
 import pg from "pg";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
@@ -63,6 +63,20 @@ describe("PostgreSQL outbox", () => {
     };
     await expect(store.setStatusWithEvents(r.id, "addressed", "x", twice)).rejects.toThrow();
     expect(await store.find(r.id)).toMatchObject({ status: "new", resolution: null });
+  });
+
+  it("still removes the reporter from their waiting events when anonymizeReporter is retried after a failure", async () => {
+    const { store, table } = await fresh();
+    const reporterId = `user-${crypto.randomUUID()}`;
+    const r = report({ reporterId });
+    await store.saveWithEvents(r, [entry(r, "hook", { payload: createdPayload(r) })]);
+    // The outbox is out of reach for the first attempt.
+    await pool.query(`ALTER TABLE ${table}_outbox RENAME TO ${table}_away`);
+    await expect(store.anonymizeReporter(reporterId)).rejects.toThrow();
+    await pool.query(`ALTER TABLE ${table}_away RENAME TO ${table}_outbox`);
+    expect(await store.anonymizeReporter(reporterId)).toMatchObject({ reports: 1 });
+    const [claimed] = await store.claimPending("hook", 1, new Date(), 60_000);
+    expect(JSON.parse(claimed!.payload).data).toMatchObject({ reporterId: null, contactEmail: null });
   });
 
   it("upgrades a table made before events existed", async () => {

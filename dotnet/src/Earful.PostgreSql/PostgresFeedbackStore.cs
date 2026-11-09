@@ -352,6 +352,10 @@ namespace Earful.PostgreSql
         public async Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reporterId);
+            // Events first: once the reports forget their reporter, nothing finds these events by
+            // reporter again, so a failure here must leave the reports as they were for a retry to find.
+            await AnonymizeEventsAsync($"SELECT id FROM {_table} WHERE reporter_id = $1", new NpgsqlParameter { Value = reporterId }, cancellationToken)
+                .ConfigureAwait(false);
             // The CTE reads the file lists before the update clears them.
             await using var command = _dataSource.CreateCommand($"""
                 WITH old AS (SELECT id, files FROM {_table} WHERE reporter_id = $1 FOR UPDATE)
@@ -372,22 +376,23 @@ namespace Earful.PostgreSql
                 }
             }
 
-            await AnonymizeEventsAsync(ids, cancellationToken).ConfigureAwait(false);
+            // Again, for events written between the two statements.
+            if (ids.Count > 0)
+                await AnonymizeEventsAsync("SELECT unnest($1)", new NpgsqlParameter { Value = ids.ToArray() }, cancellationToken).ConfigureAwait(false);
             return new AnonymizeResult(ids.Count, keys);
         }
 
         /// <summary>
-        /// Events still in the outbox lose the same fields. A second statement: the payloads are rebuilt
-        /// in the canonical form both languages write, which SQL cannot do. Running it again is harmless.
+        /// Events still in the outbox for the reports <paramref name="reports"/> selects (with $1 =
+        /// <paramref name="parameter"/>) lose the same fields. Separate statements: the payloads are
+        /// rebuilt in the canonical form both languages write, which SQL cannot do. Running it again is harmless.
         /// </summary>
-        private async Task AnonymizeEventsAsync(List<Guid> reportIds, CancellationToken cancellationToken)
+        private async Task AnonymizeEventsAsync(string reports, NpgsqlParameter parameter, CancellationToken cancellationToken)
         {
-            if (reportIds.Count == 0)
-                return;
             var scrubbed = new List<Dictionary<string, string>>();
-            await using (var read = _dataSource.CreateCommand($"SELECT event_id, publisher, payload FROM {_outbox} WHERE report_id = ANY($1)"))
+            await using (var read = _dataSource.CreateCommand($"SELECT event_id, publisher, payload FROM {_outbox} WHERE report_id IN ({reports})"))
             {
-                read.Parameters.Add(new NpgsqlParameter { Value = reportIds.ToArray() });
+                read.Parameters.Add(parameter);
                 await using var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {

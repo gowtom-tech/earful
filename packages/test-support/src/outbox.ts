@@ -22,7 +22,7 @@ export function entry(r: FeedbackReport, publisher: string, over: Partial<Outbox
 }
 
 /** A real created event, so anonymisation has something to scrub. */
-function createdPayload(r: FeedbackReport): string {
+export function createdPayload(r: FeedbackReport): string {
   return JSON.stringify({
     specversion: "1.0",
     id: `${r.id}:dev.earful.report.created.v1:1`,
