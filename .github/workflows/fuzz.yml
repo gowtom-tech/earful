@@ -1,0 +1,53 @@
+name: fuzz
+
+# The long fuzz run of both structural sanitizers, weekly and by hand: a fresh seed, far more runs
+# than the fixed-seed fuzz tests in every PR, and the differential check that the TypeScript and
+# .NET servers sanitize the same mutated files identically. scripts/fuzz.sh is the whole job, so it
+# runs the same locally. A failure prints the seed and the input in base64 (CONTRIBUTING.md, "Fuzzing").
+on:
+  schedule:
+    - cron: "17 3 * * 0" # Sundays 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per property
+        default: "60"
+        required: true
+      seed:
+        description: Seed (empty for a random one)
+        default: ""
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Long fuzz, both sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: dotnet/global.json
+      - run: pnpm install --frozen-lockfile
+      - name: Fuzz
+        env:
+          SECONDS_PER_PROPERTY: ${{ inputs.seconds || '60' }}
+          EARFUL_FUZZ_SEED: ${{ inputs.seed }}
+        run: |
+          [ -n "$EARFUL_FUZZ_SEED" ] || unset EARFUL_FUZZ_SEED
+          scripts/fuzz.sh "$SECONDS_PER_PROPERTY"
