@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -201,6 +202,52 @@ public class DiscordNotifierTests
         await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook }).NotifyAsync(WithPicture(), cancelled.Token);
 
         Assert.Equal(0, handler.TextPosts);
+    }
+
+    [Fact]
+    public async Task A_picture_shown_inside_the_embed_counts_as_attached()
+    {
+        // Discord moves a file the embed shows (attachment://1.png) out of the message's attachment list
+        // and into the embed's image, on its CDN: the echo has "attachments":[] and the picture is there.
+        const string echo = "{\"mention_everyone\":true,\"attachments\":[],\"embeds\":[{\"image\":{\"url\":\"https://cdn.discordapp.com/attachments/1/2/1.png\"}}]}";
+        var handler = new EchoHandler(echo);
+        var logger = new ListLogger();
+
+        await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook, MentionEveryone = true }, logger)
+            .NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+
+        Assert.Contains(logger.Lines, l => l.Level == LogLevel.Information && l.Message.Contains("delivered", StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Lines, l => l.Message.Contains("incomplete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_picture_missing_from_both_the_embed_and_the_attachments_is_reported()
+    {
+        const string echo = "{\"mention_everyone\":true,\"attachments\":[],\"embeds\":[{\"title\":\"Feedback: bug\"}]}";
+        var logger = new ListLogger();
+
+        await new DiscordNotifier(new HttpClient(new EchoHandler(echo)), new DiscordNotifierOptions { WebhookUrl = Hook, MentionEveryone = true }, logger)
+            .NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+
+        Assert.Contains(logger.Lines, l => l.Level == LogLevel.Warning && l.Message.Contains("incomplete", StringComparison.Ordinal));
+    }
+
+    private sealed class EchoHandler(string echo) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(echo, Encoding.UTF8, "application/json") });
+    }
+
+    private sealed class ListLogger : ILogger<DiscordNotifier>
+    {
+        public List<(LogLevel Level, string Message)> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add((logLevel, formatter(state, exception)));
     }
 
     private sealed class FakeHandler(params HttpStatusCode?[] answers) : HttpMessageHandler

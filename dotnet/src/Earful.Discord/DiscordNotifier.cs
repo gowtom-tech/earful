@@ -188,7 +188,11 @@ public sealed class DiscordNotifier : INotifier
     private async Task LogDeliveryAsync(HttpResponseMessage response, FeedbackNotification notification, CancellationToken cancellationToken)
     {
         var echoed = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        var attached = notification.Files.Count == 0 || echoed.Contains("\"attachments\":[{", StringComparison.Ordinal);
+        // A file the embed shows (attachment://…) leaves the attachment list for the embed's image, on
+        // Discord's CDN, so either place counts.
+        var attached = notification.Files.Count == 0
+            || echoed.Contains("\"attachments\":[{", StringComparison.Ordinal)
+            || echoed.Contains("\"image\":{\"url\":\"https://cdn.discordapp.com/attachments/", StringComparison.Ordinal);
         var pinged = !_options.MentionEveryone || echoed.Contains("\"mention_everyone\":true", StringComparison.Ordinal);
         if (attached && pinged)
             _logger.LogInformation("Discord notification delivered for {ReportId}", notification.ReportId);

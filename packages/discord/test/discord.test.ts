@@ -147,4 +147,20 @@ describe("DiscordNotifier", () => {
     );
     expect(warnings).toEqual(["discord notification incomplete"]);
   });
+
+  it("counts a picture shown inside the embed as attached", async () => {
+    // Discord moves a file the embed shows (attachment://1.png) out of the attachment list and into
+    // the embed's image, on its CDN.
+    const warnings: string[] = [];
+    const infos: string[] = [];
+    const logger = { info: (m: string) => void infos.push(m), warn: (m: string) => void warnings.push(m) };
+    const echo =
+      '{"id":"1","mention_everyone":true,"attachments":[],"embeds":[{"image":{"url":"https://cdn.discordapp.com/attachments/1/2/1.png"}}]}';
+    const { fn } = fakeFetch(new Response(echo));
+    await new DiscordNotifier({ webhookUrl: "https://discord.test/hook", mentionEveryone: true, fetch: fn, logger }).notify(
+      notification({ files: [png] }),
+    );
+    expect(warnings).toEqual([]);
+    expect(infos).toEqual(["discord notification delivered"]);
+  });
 });

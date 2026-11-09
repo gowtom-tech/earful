@@ -147,7 +147,12 @@ export class DiscordNotifier implements Notifier {
   /** Checks Discord's echo of the message: files attached and the ping parsed, when expected. */
   async #logDelivery(res: Response, n: FeedbackNotification): Promise<void> {
     const echoed = await res.text().catch(() => "");
-    const attached = n.files.length === 0 || echoed.includes('"attachments":[{');
+    // A file the embed shows (attachment://…) leaves the attachment list for the embed's image, on
+    // Discord's CDN, so either place counts.
+    const attached =
+      n.files.length === 0 ||
+      echoed.includes('"attachments":[{') ||
+      echoed.includes('"image":{"url":"https://cdn.discordapp.com/attachments/');
     const pinged = !this.#options.mentionEveryone || echoed.includes('"mention_everyone":true');
     if (attached && pinged) this.#logger.info("discord notification delivered", { reportId: n.reportId });
     else this.#logger.warn("discord notification incomplete", { reportId: n.reportId, attached, pinged });
