@@ -140,6 +140,32 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       expect(await store.outboxStats("done")).toEqual({ pending: 0, dead: 0, oldestPendingAt: null });
     });
 
+    it("purges only deliveries delivered before the cutoff, and returns how many", async () => {
+      const store = await make();
+      const publisher = `purge-${crypto.randomUUID()}`;
+      const early = report();
+      const late = report();
+      const waiting = report();
+      const dead = report();
+      for (const r of [early, late, waiting, dead]) await store.saveWithEvents(r, [entry(r, publisher)]);
+      const claimed = await store.claimPending(publisher, 10, at(0), 60_000);
+      const lease = (r: FeedbackReport) => claimed.find((d) => d.reportId === r.id)!.lease;
+      await store.markDelivered(entry(early, publisher).eventId, publisher, lease(early), at(1_000));
+      await store.markDelivered(entry(late, publisher).eventId, publisher, lease(late), at(3_000));
+      await store.markDead(entry(dead, publisher).eventId, publisher, lease(dead), "gave up", at(1_000));
+      await store.release(entry(waiting, publisher).eventId, publisher, lease(waiting));
+
+      expect(await store.purgeDelivered(at(3_000))).toBe(1); // delivered exactly at the cutoff stays
+      expect(await store.purgeDelivered(at(3_000))).toBe(0);
+      expect(await store.outboxStats(publisher)).toEqual({ pending: 1, dead: 1, oldestPendingAt: T0 });
+      expect(await store.redrive({ publisher }, at(5_000))).toBe(1); // the dead one is still there
+      expect(await store.purgeDelivered(at(3_001))).toBe(1);
+      expect((await store.claimPending(publisher, 10, at(5_000), 60_000)).map((d) => d.reportId).sort()).toEqual(
+        [waiting.id, dead.id].sort(),
+      );
+      expect(await store.find(early.id)).toEqual(early); // purging events never removes reports
+    });
+
     it("releases a failed delivery and retries it when it is due", async () => {
       const store = await make();
       const r = report();
