@@ -121,25 +121,28 @@ pr_mergeable() {
 
 # After a .NET release: what shipped becomes the baseline the next build is checked against.
 #   - PublicAPI.Unshipped.txt moves into PublicAPI.Shipped.txt (Microsoft.CodeAnalysis.PublicApiAnalyzers)
-#   - PackageValidationBaselineVersion becomes the new version (dotnet/Directory.Build.props), and
+#   - PackageValidationBaselineVersion becomes the new version (dotnet/src/Directory.Build.props), and
 #     scripts/dotnet-baseline.sh packs that version from its tag for package validation.
 # Committed locally as a chore, which Release Please does not release; push it with the next change.
 ship_dotnet_api() {
   local version="$1" shipped unshipped
   for unshipped in dotnet/src/*/PublicAPI.Unshipped.txt; do
     shipped="${unshipped%Unshipped.txt}Shipped.txt"
-    { cat "$shipped"; grep -v '^#nullable enable$' "$unshipped" || true; } \
-      | { echo '#nullable enable'; grep -v '^#nullable enable$' | grep -v '^$' | LC_ALL=C sort -u; } > "$shipped.new"
+    # Unshipped lines join Shipped; a `*REMOVED*<symbol>` line takes <symbol> out of it.
+    awk 'FNR == NR { if ($0 ~ /^\*REMOVED\*/) gone[substr($0, 10)] = 1; else if ($0 != "#nullable enable" && $0 != "") add[$0] = 1; next }
+         $0 != "#nullable enable" && $0 != "" && !($0 in gone) { keep[$0] = 1 }
+         END { for (k in add) keep[k] = 1; for (k in keep) print k }' "$unshipped" "$shipped" \
+      | LC_ALL=C sort | { echo '#nullable enable'; cat; } > "$shipped.new"
     mv "$shipped.new" "$shipped"
     echo '#nullable enable' > "$unshipped"
   done
   sed -i "s|<PackageValidationBaselineVersion>[^<]*</PackageValidationBaselineVersion>|<PackageValidationBaselineVersion>${version}</PackageValidationBaselineVersion>|" \
-    dotnet/Directory.Build.props
+    dotnet/src/Directory.Build.props
   if git diff --quiet -- dotnet; then
     ok ".NET API baseline already at ${version}"
     return
   fi
-  git add dotnet/src/*/PublicAPI.*.txt dotnet/Directory.Build.props
+  git add dotnet/src/*/PublicAPI.*.txt dotnet/src/Directory.Build.props
   git commit -q -m "chore(dotnet): baseline the public API and package validation on ${version}"
   ok "committed the .NET API baseline for ${version} (push it with your next change)"
 }
@@ -180,7 +183,7 @@ if [ "$PHASE" = "tag" ] || [ "$PHASE" = "all" ]; then
   retry git pull --ff-only --quiet origin "$BRANCH" || die "could not fast-forward $BRANCH"
   retry git fetch --quiet --tags origin || die "could not fetch the new tags"
   dotnet_now="$(node -p "require('./$MANIFEST').dotnet")"
-  baseline="$(sed -n 's|.*<PackageValidationBaselineVersion>\(.*\)</PackageValidationBaselineVersion>.*|\1|p' dotnet/Directory.Build.props)"
+  baseline="$(sed -n 's|.*<PackageValidationBaselineVersion>\(.*\)</PackageValidationBaselineVersion>.*|\1|p' dotnet/src/Directory.Build.props)"
   if git rev-parse -q --verify "refs/tags/dotnet-v${dotnet_now}" >/dev/null && [ "$dotnet_now" != "$baseline" ]; then
     ship_dotnet_api "$dotnet_now"
   fi

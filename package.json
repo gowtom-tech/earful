@@ -22,7 +22,8 @@
     "check:packages": "node scripts/check-packages.mjs",
     "size": "size-limit",
     "api": "node scripts/api-report.mjs",
-    "api:update": "node scripts/api-report.mjs --update"
+    "api:update": "node scripts/api-report.mjs --update",
+    "dotnet:baseline": "scripts/dotnet-baseline.sh"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

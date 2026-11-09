@@ -1,7 +1,19 @@
 <Project>
   <!-- The published libraries: everything in ../Directory.Build.props, plus the checks that keep their
-       public API compatible from one release to the next. -->
+       public API and packages compatible from one release to the next. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- NuGet package validation on every `dotnet pack`: the package against the last release's
+         (breaking changes fail the pack), and its own compatibility rules. The baseline is packed
+         from that release's tag into dotnet/.baseline by scripts/dotnet-baseline.sh, so it works
+         offline and before anything is on nuget.org. scripts/release.sh moves the version on after
+         each .NET release. A package that did not exist in the baseline sets
+         DisablePackageBaselineValidation to true in its project until it has been released. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>0.2.1</PackageValidationBaselineVersion>
+    <PackageValidationBaselinePath>$(MSBuildThisFileDirectory)../.baseline/$(PackageValidationBaselineVersion)/$(MSBuildProjectName).$(PackageValidationBaselineVersion).nupkg</PackageValidationBaselinePath>
+  </PropertyGroup>
 
   <ItemGroup>
     <!-- PublicAPI.Shipped.txt (released) and PublicAPI.Unshipped.txt (since) list every public API;

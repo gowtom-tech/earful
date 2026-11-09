@@ -1,0 +1,7 @@
+<Project>
+  <!-- Package validation without its baseline would silently check nothing against the last release. -->
+  <Target Name="EarfulRequirePackageBaseline" BeforeTargets="RunPackageValidation"
+          Condition="'$(EnablePackageValidation)' == 'true' and '$(DisablePackageBaselineValidation)' != 'true' and !Exists('$(PackageValidationBaselinePath)')">
+    <Error Text="No baseline package at $(PackageValidationBaselinePath). Run scripts/dotnet-baseline.sh: it packs $(PackageValidationBaselineVersion) from its tag (RELEASING.md)." />
+  </Target>
+</Project>
