@@ -15,6 +15,7 @@ database.
 | `Earful.AzureBlob` | File store in a private Azure Blob container. |
 | `Earful.Discord` | Discord webhook notifier. |
 | `Earful.Slack` | Slack incoming-webhook notifier (no files: the message says how many were not shown). |
+| `Earful.Email` | Email notifier: bring your own transport (SMTP, SES, Resend...), files attached, never the reply email. |
 | `Earful.SkiaSharp` | Experimental. Re-encodes picture attachments with SkiaSharp (`AddSkiaReencoder()`). |
 | `Earful.ClamAV` | Experimental. Scans attachments with ClamAV's clamd (`UseClamAvScanner(o => o.Host = "clamav")`). |
 

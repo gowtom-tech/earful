@@ -50,7 +50,8 @@ public class EmailTests
         Assert.Equal(NotificationText.Render(Notification()), email.Text);
         Assert.Contains("Reply possible: yes, email stored", email.Text, StringComparison.Ordinal);
         var attachment = Assert.Single(email.Attachments);
-        Assert.Equal(("1.png", "image/png", new byte[] { 1, 2 }), (attachment.FileName, attachment.ContentType, attachment.Content));
+        Assert.Equal(("1.png", "image/png"), (attachment.FileName, attachment.ContentType));
+        Assert.Equal(new byte[] { 1, 2 }, attachment.Content);
     }
 
     [Fact]

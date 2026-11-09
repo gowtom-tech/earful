@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Email notifier for earful: bring your own transport (SMTP, SES, Resend...), files attached, never the reply email.</Description>
+    <RootNamespace>Earful.Email</RootNamespace>
+    <!-- New in this release: no earlier package to validate against yet. -->
+    <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

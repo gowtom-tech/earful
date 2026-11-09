@@ -7,6 +7,7 @@
     <Project Path="src/Earful.Core/Earful.Core.csproj" />
     <Project Path="src/Earful.Discord/Earful.Discord.csproj" />
     <Project Path="src/Earful.Slack/Earful.Slack.csproj" />
+    <Project Path="src/Earful.Email/Earful.Email.csproj" />
     <Project Path="src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <Project Path="src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <Project Path="src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
