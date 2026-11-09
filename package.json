@@ -20,11 +20,14 @@
     "commits": "node scripts/check-conventional-commit.mjs --range",
     "release:dry-run": "scripts/release.sh --dry-run",
     "check:packages": "node scripts/check-packages.mjs",
-    "size": "size-limit"
+    "size": "size-limit",
+    "api": "node scripts/api-report.mjs",
+    "api:update": "node scripts/api-report.mjs --update"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "2.6.6",
+    "@microsoft/api-extractor": "7.60.1",
     "@playwright/test": "^1.65.0",
     "@size-limit/preset-small-lib": "14.3.0",
     "@types/node": "^24.19.2",
