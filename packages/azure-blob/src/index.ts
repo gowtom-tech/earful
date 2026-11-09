@@ -48,6 +48,14 @@ export class AzureBlobFileStore implements FileStore {
   }
 
   async delete(keys: readonly string[]): Promise<void> {
-    for (const key of keys) await this.#container.getBlockBlobClient(key).deleteIfExists();
+    for (const key of keys) {
+      try {
+        await this.#container.getBlockBlobClient(key).deleteIfExists();
+      } catch (error) {
+        // deleteIfExists only absorbs BlobNotFound; with no container there is nothing to delete.
+        if ((error as { code?: string }).code === "ContainerNotFound") return;
+        throw error;
+      }
+    }
   }
 }
