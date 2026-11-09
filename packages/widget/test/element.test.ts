@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CAPTURE_EVENT, defineEarful, type EarfulElement, openFeedback, SENT_EVENT } from "../src/index.js";
+import { CAPTURE_EVENT, CLOSE_EVENT, defineEarful, type EarfulElement, openFeedback, SENT_EVENT } from "../src/index.js";
 
 beforeAll(() => defineEarful("earful-test"));
 afterEach(() => document.body.replaceChildren());
@@ -238,6 +238,34 @@ describe("<earful-feedback>", () => {
     expect(el.isOpen).toBe(false);
     el.open();
     expect(q("[data-form]").hidden).toBe(false);
+  });
+
+  it("fires the close event once each time the form closes, however it closes", async () => {
+    const { el, q } = mount();
+    let closes = 0;
+    document.addEventListener(CLOSE_EVENT, () => closes++);
+    expect(CLOSE_EVENT).toBe("earful:close");
+
+    el.close();
+    expect(closes).toBe(0);
+
+    el.open();
+    q("[data-close]").click();
+    expect(closes).toBe(1);
+
+    el.open();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(closes).toBe(2);
+
+    el.open();
+    type(q("[data-message]"), "x");
+    await submit(q);
+    expect(closes).toBe(2);
+    q("[data-close-sent]").click();
+    expect(closes).toBe(3);
+
+    el.close();
+    expect(closes).toBe(3);
   });
 
   it("opens from the window event, for other parts of the page", () => {

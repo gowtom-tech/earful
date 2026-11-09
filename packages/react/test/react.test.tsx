@@ -2,7 +2,7 @@ import type { EarfulElement } from "@earful/widget";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CAPTURE_EVENT, Earful, openFeedback } from "../src/index.js";
+import { CAPTURE_EVENT, CLOSE_EVENT, Earful, openFeedback } from "../src/index.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => document.body.replaceChildren());
@@ -54,6 +54,13 @@ describe("<Earful>", () => {
     const el = await render(<Earful endpoint="/api/feedback" onSent={onSent} />);
     el.dispatchEvent(new CustomEvent("earful:sent", { detail: { id: "abc" } }));
     expect(onSent).toHaveBeenCalledWith("abc");
+  });
+
+  it("calls onClose when the form closes", async () => {
+    const onClose = vi.fn();
+    const el = await render(<Earful endpoint="/api/feedback" onClose={onClose} />);
+    el.dispatchEvent(new CustomEvent(CLOSE_EVENT));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("opens through openFeedback()", async () => {
