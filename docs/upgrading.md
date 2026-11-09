@@ -48,9 +48,9 @@ Damaged files and header bombs are still refused with that setting; add
 `dangerouslySkipDimensionLimits` only if you have a reason to accept bombs.
 ### PostgreSQL: a column and a table for report events
 The PostgreSQL store (`@earful/postgres`, `Earful.PostgreSql`) needs one new column on the reports
-table and a new outbox table, even if you never use events: `setStatus` now keeps a count of status
-changes. `ensureSchema()` / `EnsureSchemaAsync()` adds both, idempotently, so a host that calls it at
-startup has nothing to do. With your own migrations, add this (shown for the default table names;
+table and a new outbox table before you turn report events on. Without events, nothing changes:
+`setStatus` and `anonymizeReporter` work on a table that has neither. `ensureSchema()` /
+`EnsureSchemaAsync()` adds both, idempotently, so a host that calls it at startup has nothing to do. With your own migrations, add this (shown for the default table names;
 `schemaSql()` prints it for yours):
 ```sql
 ALTER TABLE feedback_reports ADD COLUMN IF NOT EXISTS status_change_count integer NOT NULL DEFAULT 0;

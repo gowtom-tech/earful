@@ -352,17 +352,42 @@ namespace Earful.PostgreSql
         }
 
         /// <inheritdoc />
-        public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
-            SetStatusWithEventsAsync(id, status, resolution, _ => [], cancellationToken);
+        public async Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default)
+        {
+            if (!FeedbackStatus.IsValid(status))
+                throw new ArgumentOutOfRangeException(nameof(status), status, "new | addressed | dismissed");
+
+            // With events off there is nothing to number, so this needs neither the change count nor
+            // the outbox, and works on a table the events migration has not reached.
+            await using var command = _dataSource.CreateCommand(
+                $"UPDATE {_table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1");
+            command.Parameters.Add(new NpgsqlParameter { Value = id });
+            command.Parameters.Add(new NpgsqlParameter { Value = status });
+            command.Parameters.Add(Text(resolution));
+            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+        }
 
         /// <inheritdoc />
         public async Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reporterId);
+            // Without the outbox table (events never set up) there are no events to scrub, and account
+            // deletion must not fail for it.
+            bool events;
+            await using (var present = _dataSource.CreateCommand("SELECT to_regclass($1) IS NOT NULL"))
+            {
+                present.Parameters.Add(Text(_outbox));
+                events = (bool)(await present.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+            }
+
             // Events first: once the reports forget their reporter, nothing finds these events by
             // reporter again, so a failure here must leave the reports as they were for a retry to find.
-            await AnonymizeEventsAsync($"SELECT id FROM {_table} WHERE reporter_id = $1", new NpgsqlParameter { Value = reporterId }, cancellationToken)
-                .ConfigureAwait(false);
+            if (events)
+            {
+                await AnonymizeEventsAsync($"SELECT id FROM {_table} WHERE reporter_id = $1", new NpgsqlParameter { Value = reporterId }, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             // The CTE reads the file lists before the update clears them.
             await using var command = _dataSource.CreateCommand($"""
                 WITH old AS (SELECT id, files FROM {_table} WHERE reporter_id = $1 FOR UPDATE)
@@ -384,7 +409,7 @@ namespace Earful.PostgreSql
             }
 
             // Again, for events written between the two statements.
-            if (ids.Count > 0)
+            if (events && ids.Count > 0)
                 await AnonymizeEventsAsync("SELECT unnest($1)", new NpgsqlParameter { Value = ids.ToArray() }, cancellationToken).ConfigureAwait(false);
             return new AnonymizeResult(ids.Count, keys);
         }

@@ -366,13 +366,24 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
-    return this.setStatusWithEvents(id, status, resolution, () => []);
+    if (!STATUSES.includes(status)) throw new RangeError(`status must be one of ${STATUSES.join(", ")}`);
+    // With events off there is nothing to number, so this needs neither the change count nor the
+    // outbox, and works on a table the events migration has not reached.
+    const { rowCount } = await this.#db.query(
+      `UPDATE ${this.#table} SET status = $2, resolution = $3, resolved_at = CASE WHEN $2 = 'new' THEN NULL ELSE now() END WHERE id = $1`,
+      [id, status, resolution],
+    );
+    return rowCount === 1;
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
+    // Without the outbox table (events never set up) there are no events to scrub, and account
+    // deletion must not fail for it.
+    const { rows: outbox } = await this.#db.query("SELECT to_regclass($1) IS NOT NULL AS present", [this.#outbox]);
+    const events = outbox[0]?.present === true;
     // Events first: once the reports forget their reporter, nothing finds these events by reporter
     // again, so a failure here must leave the reports as they were for a retry to find.
-    await this.#anonymizeEvents(`SELECT id FROM ${this.#table} WHERE reporter_id = $1`, reporterId);
+    if (events) await this.#anonymizeEvents(`SELECT id FROM ${this.#table} WHERE reporter_id = $1`, reporterId);
     // The CTE reads the file lists before the update clears them. One statement is one transaction:
     // with filesTable, the files go in it too, or nothing changes.
     const deleteFiles = this.#filesTable ? `, gone AS (DELETE FROM ${this.#filesTable} WHERE report_id IN (SELECT id FROM old))` : "";
@@ -385,7 +396,7 @@ CREATE INDEX IF NOT EXISTS ${due} ON ${this.#outbox} (publisher, next_attempt_at
     );
     const fileKeys = rows.flatMap((row) => parseFiles(row.files).map((f) => f.key));
     // Again, for events written between the two statements.
-    if (rows.length > 0) {
+    if (events && rows.length > 0) {
       await this.#anonymizeEvents(
         "SELECT value::uuid FROM json_array_elements_text($1::text::json)",
         JSON.stringify(rows.map((row) => String(row.id))),

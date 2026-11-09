@@ -105,16 +105,43 @@ public sealed class PostgresEventTests : IAsyncLifetime
         var r = Services.Report(reporterId);
         await store.SaveWithEventsAsync(r, [Entry(r, "hook", ReportEvents.Created(r, "https://shop.example", includeContactEmail: true))], Ct);
 
-        // The outbox is out of reach for the first attempt.
-        await Scalar($"ALTER TABLE {table}_outbox RENAME TO {table}_away; SELECT 0");
-        await Assert.ThrowsAnyAsync<Exception>(() => store.AnonymizeReporterAsync(reporterId, Ct));
-        await Scalar($"ALTER TABLE {table}_away RENAME TO {table}_outbox; SELECT 0");
+        // The outbox refuses the scrub on the first attempt.
+        await Scalar($"""
+            CREATE FUNCTION {table}_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+            CREATE TRIGGER refuse BEFORE UPDATE ON {table}_outbox FOR EACH ROW EXECUTE FUNCTION {table}_refuse();
+            SELECT 0
+            """);
+        var refused = await Assert.ThrowsAnyAsync<PostgresException>(() => store.AnonymizeReporterAsync(reporterId, Ct));
+        Assert.Contains("refused", refused.MessageText, StringComparison.Ordinal);
+        await Scalar($"DROP TRIGGER refuse ON {table}_outbox; DROP FUNCTION {table}_refuse(); SELECT 0");
 
         Assert.Equal(1, (await store.AnonymizeReporterAsync(reporterId, Ct)).Reports);
         var claimed = Assert.Single(await store.ClaimPendingAsync("hook", 1, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), Ct));
         var data = System.Text.Json.JsonDocument.Parse(claimed.Entry.Payload).RootElement.GetProperty("data");
         Assert.Equal(System.Text.Json.JsonValueKind.Null, data.GetProperty("reporterId").ValueKind);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, data.GetProperty("contactEmail").ValueKind);
+    }
+
+    [Fact]
+    public async Task Keeps_SetStatus_and_AnonymizeReporter_working_on_a_table_from_before_events_migration_not_run()
+    {
+        var table = Services.Unique("ev_unmigrated_");
+        _tables.Add(table);
+        await Scalar($"""
+            CREATE TABLE {table} (
+              id uuid PRIMARY KEY, category text NOT NULL, message text NOT NULL, contact_email text, page text, reporter_id text,
+              user_agent text, files jsonb NOT NULL DEFAULT '[]'::jsonb, status text NOT NULL DEFAULT 'new',
+              created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, resolution text);
+            SELECT 0
+            """);
+        var store = new PostgresFeedbackStore(_dataSource, new PostgresFeedbackStoreOptions { TableName = table });
+        var r = Services.Report("leaving");
+        await store.SaveAsync(r, Ct);
+        Assert.True(await store.SetStatusAsync(r.Id, FeedbackStatus.Addressed, "fixed", Ct));
+        var found = await store.FindAsync(r.Id.ToString(), Ct);
+        Assert.Equal((FeedbackStatus.Addressed, "fixed"), (found!.Status, found.Resolution));
+        Assert.Equal(1, (await store.AnonymizeReporterAsync("leaving", Ct)).Reports);
+        Assert.Null((await store.FindAsync(r.Id.ToString(), Ct))!.ReporterId);
     }
 
     [Fact]

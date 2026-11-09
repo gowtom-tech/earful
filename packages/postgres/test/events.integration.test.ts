@@ -70,13 +70,30 @@ describe("PostgreSQL outbox", () => {
     const reporterId = `user-${crypto.randomUUID()}`;
     const r = report({ reporterId });
     await store.saveWithEvents(r, [entry(r, "hook", { payload: createdPayload(r) })]);
-    // The outbox is out of reach for the first attempt.
-    await pool.query(`ALTER TABLE ${table}_outbox RENAME TO ${table}_away`);
-    await expect(store.anonymizeReporter(reporterId)).rejects.toThrow();
-    await pool.query(`ALTER TABLE ${table}_away RENAME TO ${table}_outbox`);
+    // The outbox refuses the scrub on the first attempt.
+    await pool.query(`CREATE FUNCTION ${table}_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+      CREATE TRIGGER refuse BEFORE UPDATE ON ${table}_outbox FOR EACH ROW EXECUTE FUNCTION ${table}_refuse()`);
+    await expect(store.anonymizeReporter(reporterId)).rejects.toThrow(/refused/);
+    await pool.query(`DROP TRIGGER refuse ON ${table}_outbox; DROP FUNCTION ${table}_refuse()`);
     expect(await store.anonymizeReporter(reporterId)).toMatchObject({ reports: 1 });
     const [claimed] = await store.claimPending("hook", 1, new Date(), 60_000);
     expect(JSON.parse(claimed!.payload).data).toMatchObject({ reporterId: null, contactEmail: null });
+  });
+
+  it("keeps setStatus and anonymizeReporter working on a table from before events, migration not run", async () => {
+    const table = uniqueName("ev_unmigrated");
+    tables.push(table);
+    await pool.query(`CREATE TABLE ${table} (
+      id uuid PRIMARY KEY, category text NOT NULL, message text NOT NULL, contact_email text, page text, reporter_id text,
+      user_agent text, files jsonb NOT NULL DEFAULT '[]'::jsonb, status text NOT NULL DEFAULT 'new',
+      created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, resolution text)`);
+    const store = new PostgresFeedbackStore(pool, { table });
+    const r = report({ reporterId: "leaving" });
+    await store.save(r);
+    expect(await store.setStatus(r.id, "addressed", "fixed")).toBe(true);
+    expect(await store.find(r.id)).toMatchObject({ status: "addressed", resolution: "fixed" });
+    expect(await store.anonymizeReporter("leaving")).toMatchObject({ reports: 1 });
+    expect(await store.find(r.id)).toMatchObject({ reporterId: null, contactEmail: null });
   });
 
   it("upgrades a table made before events existed", async () => {
