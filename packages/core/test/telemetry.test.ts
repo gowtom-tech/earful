@@ -132,10 +132,16 @@ describe("telemetry", () => {
     const slow = () => new Promise<void>((r) => setTimeout(r, 20));
     const files = new MemoryFileStore();
     const save = files.save.bind(files);
-    files.save = async (id, f) => (await slow(), save(id, f));
+    files.save = async (id, f) => {
+      await slow();
+      return save(id, f);
+    };
     const store = new MemoryFeedbackStore();
     const keep = store.save.bind(store);
-    store.save = async (report) => (await slow(), keep(report));
+    store.save = async (report) => {
+      await slow();
+      return keep(report);
+    };
     const notifier: Notifier = { name: "slow", notify: slow };
     await createFeedbackService({ store, files, notifiers: [notifier], dispatcher: inlineDispatcher }).submit({
       message: "m",
