@@ -85,6 +85,14 @@ export interface StatusChangeDetails {
   links?: EventLink[];
 }
 
+/** CloudEvents distributed tracing extension: the W3C trace context captured when an event was built. @experimental */
+export interface EventTraceContext {
+  /** W3C traceparent: `00-{32 hex traceId}-{16 hex spanId}-{2 hex flags}`. */
+  traceparent: string;
+  /** W3C tracestate, present only when the upstream span carried one. */
+  tracestate?: string;
+}
+
 /** One event, as it is sent. @experimental */
 export interface ReportEvent<T extends ReportEventType = ReportEventType> {
   specversion: "1.0";
@@ -97,6 +105,10 @@ export interface ReportEvent<T extends ReportEventType = ReportEventType> {
   time: string;
   datacontenttype: "application/json";
   dataschema: string;
+  /** W3C traceparent, present only when the event was built inside a valid span. */
+  traceparent?: string;
+  /** W3C tracestate, present only when `traceparent` was kept and a state was carried. */
+  tracestate?: string;
   data: T extends typeof REPORT_CREATED ? ReportCreatedData : ReportStatusChangedData;
 }
 
@@ -119,12 +131,29 @@ const shortRefOf = (id: string) => id.replaceAll("-", "").slice(0, 8);
 /** ISO 8601 in UTC with milliseconds, as both languages write it: 2026-11-07T10:00:00.123Z. */
 const iso = (d: Date) => d.toISOString();
 
+/** W3C traceparent pattern (only version `00`, non-zero traceId and spanId, 2-hex flags). */
+const TRACEPARENT_RE = /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/;
+
+/** Whether `tracestate` is valid: printable ASCII, at most 512 chars. */
+const TRACESTATE_RE = /^[\x20-\x7e]{1,512}$/;
+
+/** The trace context to put on an event: a malformed traceparent drops both, a malformed tracestate drops itself. */
+function normaliseTraceContext(ctx: EventTraceContext | undefined): EventTraceContext | undefined {
+  if (!ctx) return undefined;
+  if (!TRACEPARENT_RE.test(ctx.traceparent)) return undefined;
+  if (ctx.tracestate === undefined || ctx.tracestate === "") return { traceparent: ctx.traceparent };
+  if (!TRACESTATE_RE.test(ctx.tracestate)) return { traceparent: ctx.traceparent };
+  return { traceparent: ctx.traceparent, tracestate: ctx.tracestate };
+}
+
 /** Options that change what an event carries. @experimental */
 export interface EventBuildOptions {
   /** The CloudEvents `source`, e.g. "https://shop.example". */
   source: string;
   /** Carry the reply email. Off by default; turn it on per publisher (docs/events.md#privacy). */
   includeContactEmail?: boolean;
+  /** W3C distributed tracing context captured at event-build time. */
+  traceContext?: EventTraceContext;
 }
 
 /**
@@ -146,7 +175,7 @@ export function reportCreatedEvent(report: FeedbackReport, options: EventBuildOp
     files: report.files.map((f) => ({ key: f.key, contentType: f.contentType, size: f.size })),
   };
   if (options.includeContactEmail) data.contactEmail = report.contactEmail;
-  return envelope(REPORT_CREATED, report.id, 1, options.source, report.createdAt, data);
+  return envelope(REPORT_CREATED, report.id, 1, options.source, report.createdAt, data, options.traceContext);
 }
 
 /** Builds `dev.earful.report.status_changed.v1`. @experimental */
@@ -168,6 +197,7 @@ export function reportStatusChangedEvent(change: StatusChange, options: EventBui
       reason: change.reason,
       links: change.links,
     }),
+    options.traceContext,
   );
 }
 
@@ -178,9 +208,11 @@ function envelope<T extends ReportEventType>(
   source: string,
   time: Date,
   data: ReportEvent<T>["data"],
+  traceContext?: EventTraceContext,
 ): ReportEvent<T> {
   if (!source) throw new Error("earful events need a source, e.g. the site's https URL.");
-  return {
+  const ctx = normaliseTraceContext(traceContext);
+  const event: ReportEvent<T> = {
     specversion: "1.0",
     id: eventId(reportId, type, sequence),
     source,
@@ -191,6 +223,11 @@ function envelope<T extends ReportEventType>(
     dataschema: EVENT_SCHEMAS[type],
     data,
   };
+  if (ctx) {
+    event.traceparent = ctx.traceparent;
+    if (ctx.tracestate !== undefined) event.tracestate = ctx.tracestate;
+  }
+  return event;
 }
 
 /**
@@ -202,7 +239,7 @@ function envelope<T extends ReportEventType>(
 export function serializeEvent(event: ReportEvent): string {
   const e = event as ReportEvent;
   const data = e.type === REPORT_CREATED ? createdData(e.data as ReportCreatedData) : statusData(e.data as ReportStatusChangedData);
-  return JSON.stringify({
+  const obj: Record<string, unknown> = {
     specversion: e.specversion,
     id: e.id,
     source: e.source,
@@ -211,8 +248,11 @@ export function serializeEvent(event: ReportEvent): string {
     time: e.time,
     datacontenttype: e.datacontenttype,
     dataschema: e.dataschema,
-    data,
-  });
+  };
+  if (e.traceparent !== undefined) obj.traceparent = e.traceparent;
+  if (e.tracestate !== undefined) obj.tracestate = e.tracestate;
+  obj.data = data;
+  return JSON.stringify(obj);
 }
 
 function createdData(d: ReportCreatedData): ReportCreatedData {
