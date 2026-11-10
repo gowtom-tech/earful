@@ -1,6 +1,8 @@
 // Earful's own OpenTelemetry signals, the same names as .NET (docs/telemetry.md), through
 // @opentelemetry/api only: a peer dependency that is a no-op until the app registers an SDK.
-import { context, metrics, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+
+import { context, isSpanContextValid, metrics, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import type { EventTraceContext } from "./events.js";
 
 /** The tracer and meter name apps listen to: `"Earful"`. */
 export const TELEMETRY_NAME = "Earful";
@@ -50,4 +52,18 @@ export function countNotification(notifier: string, outcome: "sent" | "failed"):
       description: "Notifier deliveries, by notifier and outcome (sent, failed).",
     })
     .add(1, { "earful.notifier": notifier, "earful.notification.outcome": outcome });
+}
+
+/** The W3C trace context of the active span, for an event's CloudEvents tracing attributes; none outside a span. */
+export function currentTraceContext(): EventTraceContext | undefined {
+  const span = trace.getActiveSpan();
+  if (!span) return undefined;
+  const ctx = span.spanContext();
+  if (!isSpanContextValid(ctx)) return undefined;
+  const traceparent = `00-${ctx.traceId}-${ctx.spanId}-${(ctx.traceFlags & 0xff).toString(16).padStart(2, "0")}`;
+  const tracestate = ctx.traceState?.serialize();
+  return {
+    traceparent,
+    tracestate: tracestate || undefined,
+  };
 }

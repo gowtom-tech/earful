@@ -12,6 +12,7 @@ export {
   type EventBuildOptions,
   type EventFile,
   type EventLink,
+  type EventTraceContext,
   eventId,
   REPORT_CREATED,
   REPORT_STATUS_CHANGED,

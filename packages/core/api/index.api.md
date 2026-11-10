@@ -83,6 +83,7 @@ export const EVENT_SCHEMAS: Readonly<Record<ReportEventType, string>>;
 export interface EventBuildOptions {
     includeContactEmail?: boolean;
     source: string;
+    traceContext?: EventTraceContext;
 }
 
 // @public
@@ -135,6 +136,12 @@ export interface EventsOptions {
     now?: () => Date;
     publishers: readonly EventPublisher[];
     source: string;
+}
+
+// @public
+export interface EventTraceContext {
+    traceparent: string;
+    tracestate?: string;
 }
 
 // @public (undocumented)
@@ -551,6 +558,8 @@ export interface ReportEvent<T extends ReportEventType = ReportEventType> {
     subject: string;
     // (undocumented)
     time: string;
+    traceparent?: string;
+    tracestate?: string;
     // (undocumented)
     type: T;
 }

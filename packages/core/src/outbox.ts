@@ -13,6 +13,7 @@ import {
   type StatusChangeDetails,
   serializeEvent,
 } from "./events.js";
+import { currentTraceContext } from "./telemetry.js";
 import type {
   ClaimedDelivery,
   EventPublisher,
@@ -101,6 +102,7 @@ class EventingStore implements OutboxStore {
   }
 
   save(report: FeedbackReport): Promise<void> {
+    const traceContext = currentTraceContext();
     const createdAt = this.now();
     const entries = this.options.publishers.map(
       (p): OutboxEntry => ({
@@ -109,7 +111,7 @@ class EventingStore implements OutboxStore {
         type: REPORT_CREATED,
         reportId: report.id,
         payload: serializeEvent(
-          reportCreatedEvent(report, { source: this.options.source, includeContactEmail: p.includeContactEmail === true }),
+          reportCreatedEvent(report, { source: this.options.source, includeContactEmail: p.includeContactEmail === true, traceContext }),
         ),
         createdAt,
       }),
@@ -118,11 +120,13 @@ class EventingStore implements OutboxStore {
   }
 
   setStatus(id: string, status: FeedbackStatus, resolution: string | null = null, details: StatusChangeDetails = {}): Promise<boolean> {
+    // Read now, in the caller's context: the store may run the callback somewhere else.
+    const traceContext = currentTraceContext();
     return this.inner.setStatusWithEvents(id, status, resolution, (change) => {
       if (change.previousStatus === change.status) return [];
       const event = reportStatusChangedEvent(
         { ...change, actor: details.actor, reason: details.reason, links: details.links },
-        { source: this.options.source },
+        { source: this.options.source, traceContext },
       );
       const payload = serializeEvent(event);
       const createdAt = this.now();
