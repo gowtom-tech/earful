@@ -37,13 +37,31 @@ describe("createTriageHandler", () => {
 
   it("accepts any of its tokens", async () => {
     const store = new MemoryFeedbackStore();
-    const handler = createTriageHandler({ store, files: new MemoryFileStore(), tokens: ["agent-token", "owner-token"], basePath: "/api/triage" });
+    const handler = createTriageHandler({
+      store,
+      files: new MemoryFileStore(),
+      tokens: ["agent-token", "owner-token"],
+      basePath: "/api/triage",
+    });
     for (const token of ["agent-token", "owner-token"]) {
       const res = await handler(new Request("http://app.test/api/triage/reports", { headers: { authorization: `Bearer ${token}` } }));
       expect(res.status).toBe(200);
     }
     const outside = await handler(new Request("http://app.test/elsewhere/reports", { headers: { authorization: "Bearer agent-token" } }));
     expect(outside.status).toBe(404);
+    const lookalike = await handler(
+      new Request("http://app.test/api/triagex/reports", { headers: { authorization: "Bearer agent-token" } }),
+    );
+    expect(lookalike.status).toBe(404);
+    const wrong = await handler(new Request("http://app.test/api/triage/reports", { headers: { authorization: "Bearer agent-tokenx" } }));
+    expect(wrong.status).toBe(401);
+  });
+
+  it("serves from the root when there is no base path", async () => {
+    const handler = createTriageHandler({ store: new MemoryFeedbackStore(), tokens: ["t"] });
+    const res = await handler(new Request("http://app.test/reports", { headers: { authorization: "Bearer t" } }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
   });
 
   it("puts who decided, why and the links on the status_changed event", async () => {

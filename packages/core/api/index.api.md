@@ -56,6 +56,9 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions): Feedback
 export function createFeedbackService(options: FeedbackServiceOptions): FeedbackService;
 
 // @public
+export function createTriageHandler(options: TriageHandlerOptions): (request: Request) => Promise<Response>;
+
+// @public
 export const DEFAULT_LIMITS: Readonly<Limits>;
 
 // @public
@@ -708,6 +711,14 @@ export class TokenBucketRateLimiter implements RateLimiter {
         allowed: false;
         retryAfterSeconds: number;
     }>;
+}
+
+// @public
+export interface TriageHandlerOptions {
+    basePath?: string;
+    files?: FileStore;
+    store: TriageStore;
+    tokens: readonly string[];
 }
 
 // @public

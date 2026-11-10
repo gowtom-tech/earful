@@ -3,7 +3,14 @@
  * ways over in-memory adapters, plus the inspection routes the suite reads. Test-only.
  */
 import { createServer, type Server } from "node:http";
-import { createFeedbackHandler, type FeedbackHandlerOptions, inlineDispatcher, renderText, TokenBucketRateLimiter } from "@earful/core";
+import {
+  createFeedbackHandler,
+  createTriageHandler,
+  type FeedbackHandlerOptions,
+  inlineDispatcher,
+  renderText,
+  TokenBucketRateLimiter,
+} from "@earful/core";
 import { toNodeListener } from "@earful/core/node";
 import {
   FailingFileStore,
@@ -34,6 +41,8 @@ export function createContractHost(): Server {
       }),
     );
 
+  const triageHandler = toNodeListener(createTriageHandler({ store, files, tokens: ["contract-token"], basePath: "/triage" }));
+
   const routes: Record<string, ReturnType<typeof mount>> = {
     "/feedback": mount({}),
     "/feedback-limited": mount({ rateLimiter: limited }),
@@ -44,6 +53,12 @@ export function createContractHost(): Server {
 
   return createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://host").pathname;
+
+    // Triage routes: /triage and /triage/...
+    if (path === "/triage" || path.startsWith("/triage/")) {
+      return triageHandler(req, res);
+    }
+
     const route = routes[path];
     if (route) return route(req, res);
 

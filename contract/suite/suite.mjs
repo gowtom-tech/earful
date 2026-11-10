@@ -391,24 +391,56 @@ test("triage: every route needs the bearer token", async (c) => {
 });
 
 test("triage: lists reports newest first, filtered by status, never with the reply email", async (c) => {
-  const first = await accepted(await c.postJson({ message: "first", category: "bug", contactEmail: "private.person@example.com", page: "/a" }));
+  const first = await accepted(
+    await c.postJson({ message: "first", category: "bug", contactEmail: "private.person@example.com", page: "/a" }),
+  );
   await new Promise((resolve) => setTimeout(resolve, 20));
   const second = await accepted(await c.postJson({ message: "second" }));
   const res = await triage(c, "/reports");
   const list = await triageJson(res);
-  equal(list.map((r) => r.id), [second, first], "newest first");
+  equal(
+    list.map((r) => r.id),
+    [second, first],
+    "newest first",
+  );
   assert(!JSON.stringify(list).includes("private.person"), "the reply email is never returned");
   assert(!JSON.stringify(list).includes("contactEmail"), "no contactEmail field at all");
   const r = list[1];
   equal(
-    { id: r.id, shortRef: r.shortRef, category: r.category, message: r.message, page: r.page, status: r.status, resolution: r.resolution, resolvedAt: r.resolvedAt, replyPossible: r.replyPossible, files: r.files },
-    { id: first, shortRef: shortRefOf(first), category: "bug", message: "first", page: "/a", status: "new", resolution: null, resolvedAt: null, replyPossible: true, files: [] },
+    {
+      id: r.id,
+      shortRef: r.shortRef,
+      category: r.category,
+      message: r.message,
+      page: r.page,
+      status: r.status,
+      resolution: r.resolution,
+      resolvedAt: r.resolvedAt,
+      replyPossible: r.replyPossible,
+      files: r.files,
+    },
+    {
+      id: first,
+      shortRef: shortRefOf(first),
+      category: "bug",
+      message: "first",
+      page: "/a",
+      status: "new",
+      resolution: null,
+      resolvedAt: null,
+      replyPossible: true,
+      files: [],
+    },
     "report fields",
   );
   assert(!Number.isNaN(Date.parse(r.createdAt)), "createdAt is ISO 8601");
   equal(list[0].replyPossible, false, "replyPossible without an email");
   equal(await triageJson(await triage(c, "/reports?status=declined")), [], "status filter");
-  equal((await triageJson(await triage(c, "/reports?status=new&limit=1"))).map((x) => x.id), [second], "limit");
+  equal(
+    (await triageJson(await triage(c, "/reports?status=new&limit=1"))).map((x) => x.id),
+    [second],
+    "limit",
+  );
 });
 
 test("triage: the list refuses an unknown status and a limit outside 1 to 200", async (c) => {
@@ -429,7 +461,14 @@ test("triage: finds one report by id or short ref; 404 otherwise", async (c) => 
 test("triage: serves a report's stored files as downloads, by position", async (c) => {
   const id = await accepted(await c.postForm({ message: "with pics" }, [{ bytes: sample("png") }, { bytes: sample("webm", 3000) }]));
   const report = await triageJson(await triage(c, `/reports/${id}`));
-  equal(report.files.map((f) => [f.index, f.contentType]), [[1, "image/png"], [2, "video/webm"]], "files listed with their position");
+  equal(
+    report.files.map((f) => [f.index, f.contentType]),
+    [
+      [1, "image/png"],
+      [2, "video/webm"],
+    ],
+    "files listed with their position",
+  );
   for (const f of report.files) {
     const res = await triage(c, `/reports/${id}/files/${f.index}`);
     assert(res.status === 200, `file ${f.index}: expected 200, got ${res.status}`);
@@ -457,13 +496,19 @@ test("triage: records a decision with its reason and links", async (c) => {
   const working = await triageJson(await triage(c, `/reports/${id}`));
   equal([working.status, working.resolution, working.resolvedAt], ["in_progress", "draft PR opened", null], "in progress is open");
 
-  const declined = await triage(c, `/reports/${id}/status`, { method: "POST", body: { status: "declined", resolution: "not worth doing" } });
+  const declined = await triage(c, `/reports/${id}/status`, {
+    method: "POST",
+    body: { status: "declined", resolution: "not worth doing" },
+  });
   assert(declined.status === 204, `declined: expected 204, got ${declined.status}`);
   const done = await triageJson(await triage(c, `/reports/${id}`));
   equal([done.status, done.resolution], ["declined", "not worth doing"], "declined");
   assert(!Number.isNaN(Date.parse(done.resolvedAt)), "declined is resolved");
 
-  const reopened = await triage(c, `/reports/${id}/status`, { method: "POST", body: { status: "new", actor: "person:owner", reason: "worth another look" } });
+  const reopened = await triage(c, `/reports/${id}/status`, {
+    method: "POST",
+    body: { status: "new", actor: "person:owner", reason: "worth another look" },
+  });
   assert(reopened.status === 204, `reopen: expected 204, got ${reopened.status}`);
   equal((await triageJson(await triage(c, `/reports/${id}`))).resolvedAt, null, "reopened is open again");
 });
