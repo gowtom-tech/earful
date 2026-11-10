@@ -40,6 +40,7 @@ Earful.AttachmentOptions.ScanTimeout.set -> void
 Earful.AttachmentWarnings
 Earful.DeliverNotification
 Earful.EarfulDiagnostics
+Earful.EarfulTelemetry
 Earful.FeedbackLimits
 Earful.FeedbackLimits.<Clone>$() -> Earful.FeedbackLimits!
 Earful.FeedbackLimits.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -439,6 +440,15 @@ Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
 [EARFUL001]Earful.EventRelay.RelayOnceAsync(System.Threading.CancellationToken stopping = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, Earful.PublisherPass!>!>!
 [EARFUL001]Earful.EventRelayService
 [EARFUL001]Earful.EventRelayService.EventRelayService(Earful.EventRelay! relay, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> void
+[EARFUL001]Earful.EventTraceContext
+[EARFUL001]Earful.EventTraceContext.<Clone>$() -> Earful.EventTraceContext!
+[EARFUL001]Earful.EventTraceContext.Deconstruct(out string! TraceParent, out string? TraceState) -> void
+[EARFUL001]Earful.EventTraceContext.Equals(Earful.EventTraceContext? other) -> bool
+[EARFUL001]Earful.EventTraceContext.EventTraceContext(string! TraceParent, string? TraceState = null) -> void
+[EARFUL001]Earful.EventTraceContext.TraceParent.get -> string!
+[EARFUL001]Earful.EventTraceContext.TraceParent.init -> void
+[EARFUL001]Earful.EventTraceContext.TraceState.get -> string?
+[EARFUL001]Earful.EventTraceContext.TraceState.init -> void
 [EARFUL001]Earful.EventingStore
 [EARFUL001]Earful.IEventPublisher
 [EARFUL001]Earful.IEventPublisher.IncludeContactEmail.get -> bool
@@ -609,6 +619,9 @@ Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
 [EARFUL001]override Earful.EventLink.Equals(object? obj) -> bool
 [EARFUL001]override Earful.EventLink.GetHashCode() -> int
 [EARFUL001]override Earful.EventLink.ToString() -> string!
+[EARFUL001]override Earful.EventTraceContext.Equals(object? obj) -> bool
+[EARFUL001]override Earful.EventTraceContext.GetHashCode() -> int
+[EARFUL001]override Earful.EventTraceContext.ToString() -> string!
 [EARFUL001]override Earful.OutboxEntry.Equals(object? obj) -> bool
 [EARFUL001]override Earful.OutboxEntry.GetHashCode() -> int
 [EARFUL001]override Earful.OutboxEntry.ToString() -> string!
@@ -638,6 +651,9 @@ Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
 [EARFUL001]static Earful.EventLink.operator !=(Earful.EventLink? left, Earful.EventLink? right) -> bool
 [EARFUL001]static Earful.EventLink.operator ==(Earful.EventLink? left, Earful.EventLink? right) -> bool
 [EARFUL001]static Earful.EventRelay.BackoffDelay(int attempts, System.TimeSpan backoffBase, System.TimeSpan backoffMax, double random) -> System.TimeSpan
+[EARFUL001]static Earful.EventTraceContext.Current.get -> Earful.EventTraceContext?
+[EARFUL001]static Earful.EventTraceContext.operator !=(Earful.EventTraceContext? left, Earful.EventTraceContext? right) -> bool
+[EARFUL001]static Earful.EventTraceContext.operator ==(Earful.EventTraceContext? left, Earful.EventTraceContext? right) -> bool
 [EARFUL001]static Earful.EventingStore.Wrap(Earful.IFeedbackStore! store, System.Collections.Generic.IReadOnlyList<Earful.IEventPublisher!>! publishers, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> Earful.IFeedbackStore!
 [EARFUL001]static Earful.OutboxEntry.operator !=(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
 [EARFUL001]static Earful.OutboxEntry.operator ==(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
@@ -651,9 +667,11 @@ Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
 [EARFUL001]static Earful.RedriveFilter.operator ==(Earful.RedriveFilter? left, Earful.RedriveFilter? right) -> bool
 [EARFUL001]static Earful.ReportEventTypes.SchemaOf(string! type) -> string!
 [EARFUL001]static Earful.ReportEvents.Anonymize(string! json) -> string!
-[EARFUL001]static Earful.ReportEvents.Created(Earful.FeedbackReport! report, string! source, bool includeContactEmail = false) -> string!
+[EARFUL001]static Earful.ReportEvents.Created(Earful.FeedbackReport! report, string! source, bool includeContactEmail = false, Earful.EventTraceContext? traceContext = null) -> string!
+[EARFUL001]static Earful.ReportEvents.Created(Earful.FeedbackReport! report, string! source, bool includeContactEmail) -> string!
 [EARFUL001]static Earful.ReportEvents.EventId(System.Guid reportId, string! type, int sequence) -> string!
 [EARFUL001]static Earful.ReportEvents.StatusChanged(Earful.StatusChange! change, string! source) -> string!
+[EARFUL001]static Earful.ReportEvents.StatusChanged(Earful.StatusChange! change, string! source, Earful.EventTraceContext? traceContext) -> string!
 [EARFUL001]static Earful.StatusChange.operator !=(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
 [EARFUL001]static Earful.StatusChange.operator ==(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
 [EARFUL001]static Earful.StatusChangeDetails.operator !=(Earful.StatusChangeDetails? left, Earful.StatusChangeDetails? right) -> bool
@@ -667,6 +685,8 @@ const Earful.AttachmentWarnings.FailOpenOnScanError = "earful: DANGER dangerousl
 const Earful.AttachmentWarnings.KeepOriginalFiles = "earful: DANGER dangerouslyKeepOriginalFiles is on. Attachments are stored and forwarded exactly as uploaded: EXIF and GPS location, XMP, comments and any payload appended after the picture (polyglots) reach your storage, your chat and everyone who opens them. See docs/attachment-security.md." -> string!
 const Earful.AttachmentWarnings.SkipDimensionLimits = "earful: DANGER dangerouslySkipDimensionLimits is on. Pictures and videos declaring huge dimensions or thousands of frames are accepted, so a few kilobytes can make whatever decodes them (thumbnailers, chat clients, browsers) run out of memory. See docs/attachment-security.md." -> string!
 const Earful.EarfulDiagnostics.ExperimentalAttachments = "EARFUL001" -> string!
+const Earful.EarfulTelemetry.MeterName = "Earful" -> string!
+const Earful.EarfulTelemetry.SourceName = "Earful" -> string!
 const Earful.FeedbackStatus.Addressed = "addressed" -> string!
 const Earful.FeedbackStatus.Declined = "declined" -> string!
 const Earful.FeedbackStatus.Dismissed = "dismissed" -> string!
