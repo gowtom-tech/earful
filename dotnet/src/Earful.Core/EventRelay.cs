@@ -197,8 +197,8 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
 public sealed partial class EventRelay : IDisposable
 {
-    /// <summary>The meter name.</summary>
-    public const string MeterName = "Earful";
+    /// <summary>The meter name (same as <see cref="EarfulTelemetry.MeterName"/>).</summary>
+    public const string MeterName = EarfulTelemetry.MeterName;
 
     private readonly IOutboxStore _store;
     private readonly IReadOnlyList<IEventPublisher> _publishers;

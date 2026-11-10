@@ -1,1 +1,4 @@
 #nullable enable
+Earful.EarfulTelemetry
+const Earful.EarfulTelemetry.MeterName = "Earful" -> string!
+const Earful.EarfulTelemetry.SourceName = "Earful" -> string!

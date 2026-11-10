@@ -89,6 +89,26 @@ public sealed class TelemetryTests : IDisposable
     }
 
     [Fact]
+    public async Task Each_step_span_covers_its_step_only()
+    {
+        await Service().SubmitAsync(new RawSubmission { Message = "m", Files = [SampleFiles.Create(FileKind.Png)] }, cancellationToken: Ct);
+        var steps = new[] { "earful.attachments.process", "earful.files.save", "earful.store.save", "earful.notify" }.Select(Span).ToList();
+        for (var i = 1; i < steps.Count; i++)
+        {
+            var before = steps[i - 1];
+            Assert.True(before.StartTimeUtc + before.Duration <= steps[i].StartTimeUtc,
+                $"{before.OperationName} must end before {steps[i].OperationName} starts");
+        }
+    }
+
+    [Fact]
+    public async Task A_refused_reports_category_is_a_known_one_or_unknown_never_free_text()
+    {
+        await Service().SubmitAsync(new RawSubmission { Category = "spam-" + Guid.NewGuid(), Message = "" }, cancellationToken: Ct);
+        Assert.Contains(_counts, c => c.Name == "earful.reports" && (string?)c.Tags["earful.report.category"] == "unknown");
+    }
+
+    [Fact]
     public async Task A_refused_report_is_recorded_as_refused_not_as_an_error()
     {
         await Service().SubmitAsync(new RawSubmission { Message = "" }, cancellationToken: Ct);

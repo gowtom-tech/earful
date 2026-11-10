@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,6 +44,18 @@ public abstract record SubmitResult
 /// </summary>
 public sealed class FeedbackService
 {
+    // One record per report (an OpenTelemetry log event once the app exports logs): ids, category,
+    // page and counts only, never the visitor's words or the reply email.
+    private static readonly Action<ILogger, Guid, string, string, string?, int, bool, Exception?> ReportReceived =
+        LoggerMessage.Define<Guid, string, string, string?, int, bool>(
+            LogLevel.Information,
+            new EventId(1001, "earful.report.received"),
+            "Feedback report {ReportId} ({ShortRef}, {Category}) received on {Page} with {Files} file(s); reply possible: {ReplyPossible}");
+
+    // A refused report's category is whatever the request said: only known ones become a metric tag,
+    // so a stranger cannot mint unlimited series.
+    private static readonly HashSet<string> KnownCategories = new(StringComparer.Ordinal) { "bug", "idea", "other" };
+
     private readonly IFeedbackStore _store;
     private readonly IFileStore? _files;
     private readonly IReadOnlyList<INotifier> _notifiers;
@@ -120,18 +133,40 @@ public sealed class FeedbackService
     {
         ArgumentNullException.ThrowIfNull(raw);
         context ??= new SubmissionContext();
+        using var span = EarfulTelemetry.Source.StartActivity("earful.report.submit", ActivityKind.Internal);
         var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages, _options.Attachments);
         if (outcome.Value is not { } checkedValue)
+        {
+            var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
+            span?.SetTag("earful.report.outcome", "refused");
+            EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "refused"));
             return new SubmitResult.Invalid(outcome.Errors);
+        }
 
         var id = Guid.NewGuid();
+        var shortRef = id.ToString("N")[..8];
+        span?.SetTag("earful.report.id", id.ToString("D"));
+        span?.SetTag("earful.report.short_ref", shortRef);
+        span?.SetTag("earful.report.category", checkedValue.Category);
+        if (checkedValue.Page is not null)
+            span?.SetTag("url.path", checkedValue.Page);
+
         // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
-        var (kept, withheld) = await _attachments.ProcessAsync(checkedValue.Files, id, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AcceptedFile> kept;
+        Withheld withheld;
+        using (var step = EarfulTelemetry.Source.StartActivity("earful.attachments.process", ActivityKind.Internal))
+        {
+            (kept, withheld) = await _attachments.ProcessAsync(checkedValue.Files, id, cancellationToken).ConfigureAwait(false);
+            step?.SetTag("earful.attachments.kept", kept.Count);
+        }
+
         var valid = checkedValue with { Files = kept };
+        span?.SetTag("earful.report.files", valid.Files.Count);
         IReadOnlyList<StoredFile> stored = [];
         var filesLost = false;
         if (valid.Files.Count > 0)
         {
+            using var step = EarfulTelemetry.Source.StartActivity("earful.files.save", ActivityKind.Internal);
             try
             {
                 stored = _files is null
@@ -147,6 +182,7 @@ public sealed class FeedbackService
             catch (Exception ex)
             {
                 // The report matters more than its pictures: keep it, and say in the ping what was lost.
+                step?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 filesLost = true;
                 _logger.LogWarning(ex, "Feedback files could not be stored; keeping report {ReportId} without them", id);
 
@@ -170,16 +206,25 @@ public sealed class FeedbackService
         };
 
         // Stored first: if this throws, nobody is told about a report that was not kept, and its files go.
-        try
+        using (var step = EarfulTelemetry.Source.StartActivity("earful.store.save", ActivityKind.Internal))
         {
-            await _store.SaveAsync(report, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _store.SaveAsync(report, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                step?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                span?.SetStatus(ActivityStatusCode.Error, "the report could not be stored");
+                if (stored.Count > 0)
+                    await RemoveFilesAsync(id, valid.Files).ConfigureAwait(false);
+                throw;
+            }
         }
-        catch
-        {
-            if (stored.Count > 0)
-                await RemoveFilesAsync(id, valid.Files).ConfigureAwait(false);
-            throw;
-        }
+
+        span?.SetTag("earful.report.outcome", "accepted");
+        EarfulTelemetry.Reports.Add(1, new("earful.report.category", report.Category), new("earful.report.outcome", "accepted"));
+        ReportReceived(_logger, id, shortRef, report.Category, report.Page, valid.Files.Count, report.ContactEmail is not null, null);
 
         if (_notifiers.Count > 0)
         {
@@ -252,12 +297,17 @@ public sealed class FeedbackService
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_options.NotifyTimeout);
+            using var step = EarfulTelemetry.Source.StartActivity("earful.notify", ActivityKind.Internal);
+            step?.SetTag("earful.notifier", notifier.Name);
             try
             {
                 await notifier.NotifyAsync(notification, timeout.Token).ConfigureAwait(false);
+                EarfulTelemetry.Notifications.Add(1, new("earful.notifier", notifier.Name), new("earful.notification.outcome", "sent"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                step?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                EarfulTelemetry.Notifications.Add(1, new("earful.notifier", notifier.Name), new("earful.notification.outcome", "failed"));
                 _logger.LogWarning(ex, "Feedback notifier {Notifier} failed ({ReportId})", notifier.Name, notification.ReportId);
             }
         }
