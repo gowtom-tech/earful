@@ -3,11 +3,11 @@
 name: earful-test
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment: { POSTGRES_PASSWORD: feedback, POSTGRES_DB: feedback }
     ports: ["54329:5432"]
   mongo:
-    image: mongo:8
+    image: mongo:9
     ports: ["27217:27017"]
   # The wire version (8) Azure Cosmos DB for MongoDB speaks; the event outbox must work on it.
   mongo42:
@@ -22,12 +22,12 @@ services:
     ports: ["9200:9090"]
   clamav:
     # Multi-arch (amd64, arm64). Ships signatures; clamd needs ~30-60 s to load them before it answers.
-    image: clamav/clamav-debian:1.4.3
+    image: clamav/clamav-debian:1.5.3
     environment: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
     ports: ["33310:3310"]
   # Event publishers over AMQP 1.0 (pnpm test:adapters, dotnet IntegrationTests).
   rabbitmq:
-    image: rabbitmq:4.2.9-management-alpine
+    image: rabbitmq:4.3.6-management-alpine
     environment: { RABBITMQ_DEFAULT_USER: earful, RABBITMQ_DEFAULT_PASS: earful }
     ports: ["56782:5672", "15782:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, retries: 30 }
@@ -37,7 +37,7 @@ services:
     ports: ["56792:5672"]
   # The Azure Service Bus emulator and the SQL it keeps its state in (both run on amd64 and arm64).
   sqledge:
-    image: mcr.microsoft.com/azure-sql-edge:1.0.7
+    image: mcr.microsoft.com/azure-sql-edge:2.0.0
     environment: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Earful-Test-Passw0rd!" }
   servicebus:
     image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
@@ -47,6 +47,6 @@ services:
     depends_on: [sqledge]
   # SQS and SNS for the AWS event publishers. 4.9 runs without a LocalStack account.
   localstack:
-    image: localstack/localstack:4.9.2
+    image: localstack/localstack:4.14.0
     environment: { SERVICES: "sqs,sns" }
     ports: ["4866:4566"]

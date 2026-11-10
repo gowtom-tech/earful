@@ -32,6 +32,19 @@ updates:
     commit-message:
       prefix: fix
       include: scope
+    # A runtime dependency's version is the FLOOR every app using Earful gets, and with central package
+    # management an app pinning lower fails to restore. So it moves only when Earful needs the newer
+    # version; security updates still come (ignore rules never hold them back). MongoDB.Driver 3.13
+    # in particular drops MongoDB 4.2, the wire version Azure Cosmos DB speaks. CONTRIBUTING.md,
+    # "Dependency updates". Test-only packages (xunit, coverage, TestHost, ...) update as usual.
+    ignore:
+      - dependency-name: "Microsoft.Extensions.*"
+      - dependency-name: "MongoDB.Driver"
+      - dependency-name: "Npgsql"
+      - dependency-name: "Azure.Storage.Blobs"
+      - dependency-name: "SkiaSharp*"
+      - dependency-name: "AWSSDK.*"
+      - dependency-name: "AMQPNetLite.Core"
     groups:
       nuget-minor-and-patch:
         update-types: [minor, patch]
@@ -55,6 +68,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # mongo:4.2 stands in for Azure Cosmos DB (wire version 8) and must stay on 4.2; Dependabot cannot
+    # tell it from the current-MongoDB service, so both mongo images are updated by hand.
+    ignore:
+      - dependency-name: "mongo"
     labels: [dependencies, area/ci]
     commit-message:
       prefix: test

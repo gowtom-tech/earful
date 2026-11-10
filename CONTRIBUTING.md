@@ -167,6 +167,14 @@ Dependabot pull request, a maintainer reads the whole diff, checks that CI ran a
 affected packages, and investigates every failure rather than re-running until green. Actions are
 pinned by commit SHA with the version in a comment; keep it that way when you edit a workflow.
 
+**Runtime dependencies are floors.** The version of a package Earful depends on at run time (MongoDB.Driver,
+Npgsql, Azure.Storage.Blobs, SkiaSharp, the AWS SDK, Microsoft.Extensions; for npm, `dependencies` and
+`peerDependencies` ranges) is the lowest version every app using Earful must accept, and with central
+package management an app that pins lower fails to restore. Raise one only when Earful needs the newer
+version or for a security fix, and say which in the commit. Dependabot proposes only security updates for
+them (`.github/dependabot.yml`). The test services may move freely, except `mongo:4.2`, which stands in
+for Azure Cosmos DB and stays on 4.2.
+
 ## Releases
 
 Maintainers only: [RELEASING.md](RELEASING.md). In short, Release Please keeps one release pull
