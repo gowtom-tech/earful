@@ -213,6 +213,11 @@ its own design ([design note 12](#design-notes)).
   (`RedriveAsync(new RedriveFilter("tasks"), now)`) makes its dead deliveries pending again, with
   their attempts reset. Pass an `eventId` to re-drive one.
 - **Renaming a publisher** strands its pending deliveries under the old name; drain them first.
+- **Purging:** delivered events stay in the outbox until you remove them, and their payloads keep
+  the message, page and reporter id. Run `store.purgeDelivered(before)` (TypeScript) or
+  `PurgeDeliveredAsync(before)` (.NET) on a schedule, for example daily with `before` 30 days ago.
+  It deletes deliveries delivered strictly before `before` and returns how many; pending and dead
+  deliveries, and the reports themselves, are never touched.
 
 ## Stores
 
@@ -230,7 +235,8 @@ its own design ([design note 12](#design-notes)).
   notice ([privacy.md](privacy.md)).
 - The user agent is never sent.
 - `anonymizeReporter` also strips the reporter id, reply email and file keys from events still in
-  the outbox. Events already delivered are the target's to delete.
+  the outbox. Events already delivered are the target's to delete; purge the delivered rows
+  themselves on a schedule ([Operating it](#operating-it)).
 
 ## Design notes
 

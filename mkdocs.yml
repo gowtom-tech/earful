@@ -46,6 +46,7 @@ nav:
   - Using Earful:
       - HTTP contract: contract.md
       - Report events (experimental): events.md
+      - Triage API and CLI (experimental): triage.md
       - Privacy: privacy.md
       - Attachment security: attachment-security.md
       - Versioning and support: versioning.md
