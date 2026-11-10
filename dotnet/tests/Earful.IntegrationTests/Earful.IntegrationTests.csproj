@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <ProjectReference Include="../../src/Earful.Aws/Earful.Aws.csproj" />
+    <ProjectReference Include="../../src/Earful.S3/Earful.S3.csproj" />
     <ProjectReference Include="../../src/Earful.PostgreSql/Earful.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />

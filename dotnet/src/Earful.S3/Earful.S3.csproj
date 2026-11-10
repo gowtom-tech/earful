@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Screenshots and recordings in an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2) for Earful, on the official AWS SDK.</Description>
+    <RootNamespace>Earful.S3</RootNamespace>
+    <!-- New package: no earlier version to validate against. -->
+    <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>

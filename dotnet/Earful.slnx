@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Earful.AspNetCore/Earful.AspNetCore.csproj" />
     <Project Path="src/Earful.Aws/Earful.Aws.csproj" />
+    <Project Path="src/Earful.S3/Earful.S3.csproj" />
     <Project Path="src/Earful.AzureBlob/Earful.AzureBlob.csproj" />
     <Project Path="src/Earful.ClamAV/Earful.ClamAV.csproj" />
     <Project Path="src/Earful.Core/Earful.Core.csproj" />

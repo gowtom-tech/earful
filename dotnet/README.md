@@ -13,6 +13,7 @@ database.
 | `Earful.MongoDB` | Report store for MongoDB and Azure Cosmos DB for MongoDB. |
 | `Earful.PostgreSql` | Report store for PostgreSQL (Npgsql). |
 | `Earful.AzureBlob` | File store in a private Azure Blob container. |
+| `Earful.S3` | File store in an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2). |
 | `Earful.Discord` | Discord webhook notifier. |
 | `Earful.Slack` | Slack incoming-webhook notifier (no files: the message says how many were not shown). |
 | `Earful.Email` | Email notifier: bring your own transport (SMTP, SES, Resend...), files attached, never the reply email. |
