@@ -2,6 +2,15 @@
 
 @earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.3](https://github.com/gowtom-tech/earful/compare/core-v0.2.2...core-v0.2.3) (2026-11-10)
+
+
+### Features
+
+* **core:** events carry the W3C trace context they were written in (CloudEvents distributed tracing) ([ef17c88](https://github.com/gowtom-tech/earful/commit/ef17c88b5c16d7d0c1218d471de948ad241c6379))
+* **core:** OpenTelemetry spans and counters from @earful/core, the same names as .NET, through @opentelemetry/api ([a11fcbd](https://github.com/gowtom-tech/earful/commit/a11fcbdd9f3c1d13d572139458d16dfbedebc59b))
+* **events:** merge the TypeScript trace context ([3054474](https://github.com/gowtom-tech/earful/commit/3054474c0c90f1e1b091796b0399e2275b70321c))
+
 ## [0.2.2](https://github.com/gowtom-tech/earful/compare/core-v0.2.1...core-v0.2.2) (2026-11-10)
 
 

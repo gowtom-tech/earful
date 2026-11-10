@@ -2,6 +2,14 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.3](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.2...dotnet-v0.2.3) (2026-11-10)
+
+
+### Features
+
+* **dotnet:** events carry the W3C trace context they were written in (CloudEvents distributed tracing) ([a8e228b](https://github.com/gowtom-tech/earful/commit/a8e228b0c127bf28562b2f36563cf8dd1987cf4d))
+* **dotnet:** OpenTelemetry spans, metrics and a log record per report, from System.Diagnostics only ([73b438e](https://github.com/gowtom-tech/earful/commit/73b438e29c9d1f1e9d3ad4933f2f2db5bfcae0b4))
+
 ## [0.2.2](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.1...dotnet-v0.2.2) (2026-11-10)
 
 

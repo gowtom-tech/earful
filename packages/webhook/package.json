@@ -1,6 +1,6 @@
 {
   "name": "@earful/webhook",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Signed webhook event publisher for earful: report events as CloudEvents, signed per Standard Webhooks, retried until delivered. Experimental.",
   "license": "MIT",
   "type": "module",

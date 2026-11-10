@@ -2,6 +2,15 @@
 
 @earful/react. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.3](https://github.com/gowtom-tech/earful/compare/react-v0.2.2...react-v0.2.3) (2026-11-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful/widget bumped to 0.2.3
+
 ## [0.2.2](https://github.com/gowtom-tech/earful/compare/react-v0.2.1...react-v0.2.2) (2026-11-10)
 
 

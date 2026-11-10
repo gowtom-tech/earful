@@ -2,6 +2,17 @@
 
 @earful/s3. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.3](https://github.com/gowtom-tech/earful/compare/s3-v0.2.2...s3-v0.2.3) (2026-11-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.3
+  * peerDependencies
+    * @earful/core bumped to 0.2.3
+
 ## [0.2.2](https://github.com/gowtom-tech/earful/compare/s3-v0.2.1...s3-v0.2.2) (2026-11-10)
 
 
