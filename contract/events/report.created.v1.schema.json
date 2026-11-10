@@ -15,6 +15,12 @@
     "time": { "type": "string", "format": "date-time" },
     "datacontenttype": { "const": "application/json" },
     "dataschema": { "const": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.created.v1.schema.json" },
+    "traceparent": {
+      "description": "CloudEvents distributed tracing extension: the W3C traceparent of the work that produced the event (the report's submission, the status change's request), so a consumer can join that trace. Absent when there was none.",
+      "type": "string",
+      "pattern": "^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$"
+    },
+    "tracestate": { "description": "The W3C tracestate that came with traceparent, when there was one.", "type": "string", "maxLength": 512, "pattern": "^[\\u0020-\\u007e]*$" },
     "data": {
       "type": "object",
       "additionalProperties": false,

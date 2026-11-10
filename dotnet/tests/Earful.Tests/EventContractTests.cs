@@ -83,6 +83,53 @@ public class EventContractTests
         AssertGolden("report.status_changed.details.json", ReportEvents.StatusChanged(change, Source));
     }
 
+    private static EventTraceContext Trace()
+    {
+        var t = Input.GetProperty("traceContext");
+        return new EventTraceContext(t.GetProperty("traceparent").GetString()!, t.GetProperty("tracestate").GetString());
+    }
+
+    [Fact]
+    public void Created_with_trace_context_matches_the_golden_file_byte_for_byte() =>
+        AssertGolden("report.created.traced.json", ReportEvents.Created(Report(), Source, includeContactEmail: false, Trace()));
+
+    [Fact]
+    public void Status_changed_with_trace_context_matches_the_golden_file_byte_for_byte() =>
+        AssertGolden("report.status_changed.traced.json", ReportEvents.StatusChanged(Change(), Source, Trace()));
+
+    // A malformed value is dropped, never sent; tracestate means nothing without traceparent.
+    [Theory]
+    [InlineData("")]
+    [InlineData("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("00-00000000000000000000000000000000-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")]
+    [InlineData("00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra")]
+    [InlineData(" 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    public void A_malformed_traceparent_is_left_out_with_its_tracestate(string traceparent)
+    {
+        using var e = JsonDocument.Parse(ReportEvents.Created(Report(), Source, includeContactEmail: false, new EventTraceContext(traceparent, "congo=t61rcWkgMzE")));
+        Assert.False(e.RootElement.TryGetProperty("traceparent", out _));
+        Assert.False(e.RootElement.TryGetProperty("tracestate", out _));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("a=b\nc=d")]
+    [InlineData("a=\u00e9")]
+    public void A_bad_or_empty_tracestate_is_left_out_and_the_traceparent_kept(string? tracestate)
+    {
+        var good = Trace().TraceParent;
+        foreach (var s in new[] { tracestate, new string('x', 513) })
+        {
+            using var e = JsonDocument.Parse(ReportEvents.Created(Report(), Source, includeContactEmail: false, new EventTraceContext(good, s)));
+            Assert.Equal(good, e.RootElement.GetProperty("traceparent").GetString());
+            Assert.False(e.RootElement.TryGetProperty("tracestate", out _));
+        }
+    }
+
     [Fact]
     public void The_id_is_report_type_sequence()
     {

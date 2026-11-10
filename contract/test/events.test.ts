@@ -30,6 +30,10 @@ const outputs: Record<string, string> = {
   "report.status_changed.details.json": serializeEvent(
     reportStatusChangedEvent({ ...change, ...input.statusChangeDetails }, { source: input.source }),
   ),
+  "report.created.traced.json": serializeEvent(reportCreatedEvent(report, { source: input.source, traceContext: input.traceContext })),
+  "report.status_changed.traced.json": serializeEvent(
+    reportStatusChangedEvent(change, { source: input.source, traceContext: input.traceContext }),
+  ),
 };
 
 if (process.env.EARFUL_UPDATE_GOLDEN === "1") {
@@ -50,16 +54,47 @@ describe("event contract (golden files)", () => {
   }
 
   it("the golden files match their JSON Schemas", () => {
-    for (const name of ["report.created.json", "report.created.contact-email.json"]) {
+    for (const name of ["report.created.json", "report.created.contact-email.json", "report.created.traced.json"]) {
       const ok = createdSchema(JSON.parse(readFileSync(join(golden, name), "utf8")));
       expect(createdSchema.errors ?? [], name).toEqual([]);
       expect(ok).toBe(true);
     }
-    for (const name of ["report.status_changed.json", "report.status_changed.details.json"]) {
+    for (const name of ["report.status_changed.json", "report.status_changed.details.json", "report.status_changed.traced.json"]) {
       const ok = statusSchema(JSON.parse(readFileSync(join(golden, name), "utf8")));
       expect(statusSchema.errors ?? [], name).toEqual([]);
       expect(ok).toBe(true);
     }
+  });
+
+  // CloudEvents' distributed tracing extension. A malformed value is dropped, never sent: a consumer
+  // must be able to trust what it reads. tracestate means nothing without traceparent.
+  it("carries only a well-formed traceparent, and tracestate only with one", () => {
+    const traced = (traceContext: { traceparent: string; tracestate?: string }) =>
+      JSON.parse(serializeEvent(reportCreatedEvent(report, { source: input.source, traceContext })));
+    const good = input.traceContext.traceparent as string;
+    for (const bad of [
+      "",
+      "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", // only version 00 is defined
+      "00-00000000000000000000000000000000-00f067aa0ba902b7-01", // all-zero trace id is invalid
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01", // all-zero parent id is invalid
+      "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01", // lowercase only
+      "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
+      `${good}-extra`,
+      ` ${good}`,
+    ]) {
+      const e = traced({ traceparent: bad, tracestate: "congo=t61rcWkgMzE" });
+      expect(e, JSON.stringify(bad)).not.toHaveProperty("traceparent");
+      expect(e, JSON.stringify(bad)).not.toHaveProperty("tracestate");
+    }
+    for (const badState of ["x".repeat(513), "a=b\nc=d", "a=\u00e9"]) {
+      const e = traced({ traceparent: good, tracestate: badState });
+      expect(e.traceparent).toBe(good);
+      expect(e).not.toHaveProperty("tracestate");
+    }
+    const noState = traced({ traceparent: good });
+    expect(noState.traceparent).toBe(good);
+    expect(noState).not.toHaveProperty("tracestate");
+    expect(traced({ traceparent: good, tracestate: "" })).not.toHaveProperty("tracestate");
   });
 
   it("treats statuses as an open set, so a status added later validates", () => {
