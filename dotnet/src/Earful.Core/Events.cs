@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Earful;
 
@@ -41,6 +43,52 @@ public static class ReportEventTypes
 /// <param name="Href">Where.</param>
 [Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
 public sealed record EventLink(string Rel, string Href);
+
+/// <summary>
+/// The W3C trace context an event carries (CloudEvents' distributed tracing extension), so a consumer
+/// can join the trace of the work that produced it. A malformed traceparent is left off the event
+/// together with its tracestate; a malformed tracestate is left off alone. See docs/events.md.
+/// </summary>
+/// <param name="TraceParent">W3C <c>traceparent</c>: <c>00-{trace id}-{span id}-{flags}</c>, lowercase hex.</param>
+/// <param name="TraceState">W3C <c>tracestate</c>, when there is one.</param>
+[Experimental(Experimental.Events, UrlFormat = Experimental.Url)]
+public sealed record EventTraceContext(string TraceParent, string? TraceState = null)
+{
+    /// <summary>
+    /// The current activity's W3C trace context, or <c>null</c> when there is no active
+    /// <see cref="Activity"/>, or when it is not in W3C format.
+    /// </summary>
+    public static EventTraceContext? Current
+    {
+        get
+        {
+            var activity = Activity.Current;
+            if (activity is null || activity.IdFormat != ActivityIdFormat.W3C)
+                return null;
+            var traceParent = $"00-{activity.TraceId.ToHexString()}-{activity.SpanId.ToHexString()}-{((activity.ActivityTraceFlags & ActivityTraceFlags.Recorded) != 0 ? "01" : "00")}";
+            var traceState = activity.TraceStateString;
+            if (traceState is not null && traceState.Length == 0)
+                traceState = null;
+            return new EventTraceContext(traceParent, traceState);
+        }
+    }
+
+    // \z, not $: in .NET $ also matches before a final newline.
+    private static readonly Regex TraceParentPattern = new(@"\A00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}\z", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Validates the <see cref="TraceParent"/> format. The tracestate is validated
+    /// separately so a bad tracestate never suppresses a valid traceparent.
+    /// </summary>
+    internal bool IsValidTraceParent() => TraceParentPattern.IsMatch(TraceParent);
+
+    /// <summary>
+    /// Validates <see cref="TraceState"/>: non-empty, at most 512 characters,
+    /// and every character in the printable ASCII range (0x20–0x7E).
+    /// </summary>
+    internal bool IsValidTraceState() =>
+        TraceState is { Length: > 0, Length: <= 512 } && TraceState.All(c => c >= 0x20 && c <= 0x7E);
+}
 
 /// <summary>Who changed a status and why, carried by its event (not stored on the report).</summary>
 /// <param name="Actor">As the host names them, e.g. "user:42" or "agent:triage-bot".</param>
@@ -92,7 +140,14 @@ public static class ReportEvents
     /// <paramref name="includeContactEmail"/> is set. Files are the report's stored files, the keys
     /// the file store returned (after any sanitising), never the uploads as received or their bytes.
     /// </summary>
-    public static string Created(FeedbackReport report, string source, bool includeContactEmail = false)
+    public static string Created(FeedbackReport report, string source, bool includeContactEmail) =>
+        Created(report, source, includeContactEmail, traceContext: null);
+
+    /// <summary>
+    /// <c>dev.earful.report.created.v1</c> as JSON, carrying <paramref name="traceContext"/> as the
+    /// CloudEvents <c>traceparent</c> and <c>tracestate</c> attributes when they are well formed.
+    /// </summary>
+    public static string Created(FeedbackReport report, string source, bool includeContactEmail = false, EventTraceContext? traceContext = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         var data = new List<KeyValuePair<string, object?>>
@@ -109,11 +164,17 @@ public static class ReportEvents
         };
         if (includeContactEmail)
             data.Add(new("contactEmail", report.ContactEmail));
-        return Envelope(ReportEventTypes.Created, report.Id, 1, source, report.CreatedAt, data);
+        return Envelope(ReportEventTypes.Created, report.Id, 1, source, report.CreatedAt, data, traceContext);
     }
 
     /// <summary><c>dev.earful.report.status_changed.v1</c> as JSON.</summary>
-    public static string StatusChanged(StatusChange change, string source)
+    public static string StatusChanged(StatusChange change, string source) => StatusChanged(change, source, traceContext: null);
+
+    /// <summary>
+    /// <c>dev.earful.report.status_changed.v1</c> as JSON, carrying <paramref name="traceContext"/> as
+    /// the CloudEvents <c>traceparent</c> and <c>tracestate</c> attributes when they are well formed.
+    /// </summary>
+    public static string StatusChanged(StatusChange change, string source, EventTraceContext? traceContext)
     {
         ArgumentNullException.ThrowIfNull(change);
         var id = change.ReportId;
@@ -138,7 +199,7 @@ public static class ReportEvents
                 .ToList()));
         }
 
-        return Envelope(ReportEventTypes.StatusChanged, id, change.Sequence, source, change.ChangedAt, data);
+        return Envelope(ReportEventTypes.StatusChanged, id, change.Sequence, source, change.ChangedAt, data, traceContext);
     }
 
     /// <summary>
@@ -190,11 +251,12 @@ public static class ReportEvents
         return file;
     }
 
-    private static string Envelope(string type, Guid reportId, int sequence, string source, DateTimeOffset time, List<KeyValuePair<string, object?>> data)
+    private static string Envelope(string type, Guid reportId, int sequence, string source, DateTimeOffset time, List<KeyValuePair<string, object?>> data, EventTraceContext? traceContext)
     {
         if (string.IsNullOrEmpty(source))
             throw new ArgumentException("Earful events need a source, e.g. the site's https URL.", nameof(source));
-        return Write(
+
+        var props = new List<KeyValuePair<string, object?>>(
         [
             new("specversion", "1.0"),
             new("id", EventId(reportId, type, sequence)),
@@ -206,6 +268,16 @@ public static class ReportEvents
             new("dataschema", ReportEventTypes.SchemaOf(type)),
             new("data", data),
         ]);
+
+        // After dataschema, before data, and only when well formed: a consumer must be able to trust it.
+        if (traceContext is { } tc && tc.IsValidTraceParent())
+        {
+            props.Insert(props.Count - 1, new("traceparent", tc.TraceParent));
+            if (tc.IsValidTraceState())
+                props.Insert(props.Count - 1, new("tracestate", tc.TraceState));
+        }
+
+        return Write(props);
     }
 
     /// <summary>ISO 8601 in UTC with milliseconds, as JavaScript's toISOString writes it.</summary>

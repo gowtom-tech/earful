@@ -121,10 +121,11 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
     public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(report);
+        var traceContext = EventTraceContext.Current;
         var createdAt = time.GetUtcNow();
         var id = ReportEvents.EventId(report.Id, ReportEventTypes.Created, 1);
         var entries = publishers
-            .Select(p => new OutboxEntry(id, p.Name, ReportEventTypes.Created, report.Id, ReportEvents.Created(report, source, p.IncludeContactEmail), createdAt))
+            .Select(p => new OutboxEntry(id, p.Name, ReportEventTypes.Created, report.Id, ReportEvents.Created(report, source, p.IncludeContactEmail, traceContext), createdAt))
             .ToList();
         return inner.SaveWithEventsAsync(report, entries, cancellationToken);
     }
@@ -132,17 +133,21 @@ internal sealed class EventingOutboxStore(IOutboxStore inner, IReadOnlyList<IEve
     public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
         SetStatusAsync(id, status, resolution, details: null, cancellationToken);
 
-    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution, StatusChangeDetails? details, CancellationToken cancellationToken) =>
-        inner.SetStatusWithEventsAsync(id, status, resolution, change =>
+    public Task<bool> SetStatusAsync(Guid id, string status, string? resolution, StatusChangeDetails? details, CancellationToken cancellationToken)
+    {
+        // Read now, in the caller's context: the store may run the callback somewhere else.
+        var traceContext = EventTraceContext.Current;
+        return inner.SetStatusWithEventsAsync(id, status, resolution, change =>
         {
             if (change.PreviousStatus == change.Status)
                 return [];
             var payload = ReportEvents.StatusChanged(
-                change with { Actor = details?.Actor, Reason = details?.Reason, Links = details?.Links }, source);
+                change with { Actor = details?.Actor, Reason = details?.Reason, Links = details?.Links }, source, traceContext);
             var eventId = ReportEvents.EventId(id, ReportEventTypes.StatusChanged, change.Sequence);
             var createdAt = time.GetUtcNow();
             return [.. publishers.Select(p => new OutboxEntry(eventId, p.Name, ReportEventTypes.StatusChanged, id, payload, createdAt))];
         }, cancellationToken);
+    }
 
     public Task<IReadOnlyList<FeedbackReport>> ListAsync(string? status = null, int limit = 50, CancellationToken cancellationToken = default) =>
         inner.ListAsync(status, limit, cancellationToken);

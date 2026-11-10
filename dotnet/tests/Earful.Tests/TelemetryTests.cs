@@ -12,14 +12,18 @@ namespace Earful.Tests;
 /// report (an OpenTelemetry event once an app exports logs). No OpenTelemetry package: System.Diagnostics
 /// only, so an app without OpenTelemetry pays nothing. Never the reply email or the visitor's words.
 /// </summary>
-[Collection(nameof(TelemetryTests))] // ActivitySource and Meter listeners are process-wide.
+// ActivitySource and Meter listeners are process-wide: they also hear every other test that submits a
+// report in parallel. Each test runs its work under its own root activity (InTrace) and reads only
+// the spans and measurements of that trace.
+[Collection(nameof(TelemetryTests))]
 public sealed class TelemetryTests : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private readonly List<Activity> _spans = [];
     private readonly ActivityListener _activities;
     private readonly MeterListener _meters = new();
-    private readonly List<(string Name, long Value, Dictionary<string, object?> Tags)> _counts = [];
+    private readonly List<(ActivityTraceId? Trace, string Name, long Value, Dictionary<string, object?> Tags)> _counts = [];
+    private ActivityTraceId _trace;
     private readonly MemoryFeedbackStore _store = new();
     private readonly CapturingLogger _log = new();
 
@@ -47,7 +51,7 @@ public sealed class TelemetryTests : IDisposable
             foreach (var t in tags)
                 d[t.Key] = t.Value;
             lock (_counts)
-                _counts.Add((i.Name, v, d));
+                _counts.Add((Activity.Current?.TraceId, i.Name, v, d));
         });
         _meters.Start();
     }
@@ -57,14 +61,39 @@ public sealed class TelemetryTests : IDisposable
             new FeedbackServiceOptions { AppName = "Acme" }, new MemoryFileStore(),
             new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 10, 0, 0, TimeSpan.Zero)), _log);
 
-    private Activity Span(string name) => Assert.Single(_spans, s => s.OperationName == name);
+    private async Task<T> InTrace<T>(Func<Task<T>> work)
+    {
+        using var root = new Activity("test").SetIdFormat(ActivityIdFormat.W3C).Start();
+        _trace = root.TraceId;
+        return await work();
+    }
+
+    private List<Activity> Spans
+    {
+        get
+        {
+            lock (_spans)
+                return [.. _spans.Where(s => s.TraceId == _trace)];
+        }
+    }
+
+    private List<(string Name, long Value, Dictionary<string, object?> Tags)> Counts
+    {
+        get
+        {
+            lock (_counts)
+                return [.. _counts.Where(c => c.Trace == _trace).Select(c => (c.Name, c.Value, c.Tags))];
+        }
+    }
+
+    private Activity Span(string name) => Assert.Single(Spans, s => s.OperationName == name);
 
     [Fact]
     public async Task A_report_is_one_span_with_a_child_per_step()
     {
-        var result = await Service().SubmitAsync(
+        var result = await InTrace(() => Service().SubmitAsync(
             new RawSubmission { Category = "bug", Message = "Checkout fails", ContactEmail = "me@example.com", Page = "/checkout?step=2", Files = [SampleFiles.Create(FileKind.Png)] },
-            cancellationToken: Ct);
+            cancellationToken: Ct));
         var id = Assert.IsType<SubmitResult.Accepted>(result).Id;
 
         var root = Span("earful.report.submit");
@@ -78,7 +107,7 @@ public sealed class TelemetryTests : IDisposable
         foreach (var step in new[] { "earful.attachments.process", "earful.files.save", "earful.store.save", "earful.notify" })
             Assert.Equal(root.SpanId, Span(step).ParentSpanId);
         Assert.Equal("recording", Span("earful.notify").GetTagItem("earful.notifier"));
-        foreach (var span in _spans)
+        foreach (var span in Spans)
         {
             foreach (var tag in span.Tags)
             {
@@ -91,7 +120,7 @@ public sealed class TelemetryTests : IDisposable
     [Fact]
     public async Task Each_step_span_covers_its_step_only()
     {
-        await Service().SubmitAsync(new RawSubmission { Message = "m", Files = [SampleFiles.Create(FileKind.Png)] }, cancellationToken: Ct);
+        await InTrace(() => Service().SubmitAsync(new RawSubmission { Message = "m", Files = [SampleFiles.Create(FileKind.Png)] }, cancellationToken: Ct));
         var steps = new[] { "earful.attachments.process", "earful.files.save", "earful.store.save", "earful.notify" }.Select(Span).ToList();
         for (var i = 1; i < steps.Count; i++)
         {
@@ -104,36 +133,36 @@ public sealed class TelemetryTests : IDisposable
     [Fact]
     public async Task A_refused_reports_category_is_a_known_one_or_unknown_never_free_text()
     {
-        await Service().SubmitAsync(new RawSubmission { Category = "spam-" + Guid.NewGuid(), Message = "" }, cancellationToken: Ct);
-        Assert.Contains(_counts, c => c.Name == "earful.reports" && (string?)c.Tags["earful.report.category"] == "unknown");
+        await InTrace(() => Service().SubmitAsync(new RawSubmission { Category = "spam-" + Guid.NewGuid(), Message = "" }, cancellationToken: Ct));
+        Assert.Contains(Counts, c => c.Name == "earful.reports" && (string?)c.Tags["earful.report.category"] == "unknown");
     }
 
     [Fact]
     public async Task A_refused_report_is_recorded_as_refused_not_as_an_error()
     {
-        await Service().SubmitAsync(new RawSubmission { Message = "" }, cancellationToken: Ct);
+        await InTrace(() => Service().SubmitAsync(new RawSubmission { Message = "" }, cancellationToken: Ct));
         var root = Span("earful.report.submit");
         Assert.Equal("refused", root.GetTagItem("earful.report.outcome"));
         Assert.NotEqual(ActivityStatusCode.Error, root.Status);
-        Assert.Contains(_counts, c => c.Name == "earful.reports" && c.Value == 1 && (string?)c.Tags["earful.report.outcome"] == "refused");
+        Assert.Contains(Counts, c => c.Name == "earful.reports" && c.Value == 1 && (string?)c.Tags["earful.report.outcome"] == "refused");
     }
 
     [Fact]
     public async Task Counts_reports_by_category_and_outcome_and_notifications_by_notifier_and_outcome()
     {
-        await Service(new RecordingNotifier(), new FailingNotifier()).SubmitAsync(new RawSubmission { Category = "idea", Message = "Dark mode" }, cancellationToken: Ct);
+        await InTrace(() => Service(new RecordingNotifier(), new FailingNotifier()).SubmitAsync(new RawSubmission { Category = "idea", Message = "Dark mode" }, cancellationToken: Ct));
 
-        Assert.Contains(_counts, c => c.Name == "earful.reports" && (string?)c.Tags["earful.report.category"] == "idea" && (string?)c.Tags["earful.report.outcome"] == "accepted");
-        Assert.Contains(_counts, c => c.Name == "earful.notifications" && (string?)c.Tags["earful.notifier"] == "recording" && (string?)c.Tags["earful.notification.outcome"] == "sent");
-        Assert.Contains(_counts, c => c.Name == "earful.notifications" && (string?)c.Tags["earful.notifier"] == "failing" && (string?)c.Tags["earful.notification.outcome"] == "failed");
-        var failed = Assert.Single(_spans, s => s.OperationName == "earful.notify" && (string?)s.GetTagItem("earful.notifier") == "failing");
+        Assert.Contains(Counts, c => c.Name == "earful.reports" && (string?)c.Tags["earful.report.category"] == "idea" && (string?)c.Tags["earful.report.outcome"] == "accepted");
+        Assert.Contains(Counts, c => c.Name == "earful.notifications" && (string?)c.Tags["earful.notifier"] == "recording" && (string?)c.Tags["earful.notification.outcome"] == "sent");
+        Assert.Contains(Counts, c => c.Name == "earful.notifications" && (string?)c.Tags["earful.notifier"] == "failing" && (string?)c.Tags["earful.notification.outcome"] == "failed");
+        var failed = Assert.Single(Spans, s => s.OperationName == "earful.notify" && (string?)s.GetTagItem("earful.notifier") == "failing");
         Assert.Equal(ActivityStatusCode.Error, failed.Status);
     }
 
     [Fact]
     public async Task One_structured_log_record_per_report_named_earful_report_received_without_the_visitors_words()
     {
-        var result = await Service().SubmitAsync(new RawSubmission { Category = "bug", Message = "Secret words", ContactEmail = "me@example.com", Page = "/a" }, cancellationToken: Ct);
+        var result = await InTrace(() => Service().SubmitAsync(new RawSubmission { Category = "bug", Message = "Secret words", ContactEmail = "me@example.com", Page = "/a" }, cancellationToken: Ct));
         var id = Assert.IsType<SubmitResult.Accepted>(result).Id;
 
         var record = Assert.Single(_log.Records, r => r.EventName == "earful.report.received");

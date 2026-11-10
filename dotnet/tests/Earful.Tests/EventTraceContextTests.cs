@@ -102,10 +102,20 @@ public sealed class EventTraceContextTests
         var (raw, store) = Store();
         var service = new FeedbackService(store, [], InlineDispatcher.Instance, new FeedbackServiceOptions());
 
-        var result = await service.SubmitAsync(new RawSubmission { Category = "bug", Message = "Pay does nothing" }, cancellationToken: Ct);
+        SubmitResult result;
+        ActivityTraceId trace;
+        using (var request = Started("request")) // the app's request; other tests' reports are in other traces
+        {
+            trace = request.TraceId;
+            result = await service.SubmitAsync(new RawSubmission { Category = "bug", Message = "Pay does nothing" }, cancellationToken: Ct);
+        }
 
         var id = Assert.IsType<SubmitResult.Accepted>(result).Id;
-        var submit = Assert.Single(spans, s => s.OperationName == "earful.report.submit" && (string?)s.GetTagItem("earful.report.id") == id.ToString("D"));
+        List<Activity> mine;
+        lock (spans)
+            mine = [.. spans.Where(s => s.TraceId == trace)];
+        var submit = Assert.Single(mine, s => s.OperationName == "earful.report.submit");
+        Assert.Equal(id.ToString("D"), submit.GetTagItem("earful.report.id"));
         var traceparent = Event(raw, ReportEventTypes.Created).GetProperty("traceparent").GetString()!;
         Assert.StartsWith($"00-{submit.TraceId}-", traceparent, StringComparison.Ordinal);
     }

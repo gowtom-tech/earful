@@ -81,6 +81,7 @@ describe("event contract (golden files)", () => {
       "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
       `${good}-extra`,
       ` ${good}`,
+      `${good}\n`,
     ]) {
       const e = traced({ traceparent: bad, tracestate: "congo=t61rcWkgMzE" });
       expect(e, JSON.stringify(bad)).not.toHaveProperty("traceparent");

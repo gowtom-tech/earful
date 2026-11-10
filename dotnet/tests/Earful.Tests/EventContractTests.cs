@@ -107,6 +107,7 @@ public class EventContractTests
     [InlineData("00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01")]
     [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra")]
     [InlineData(" 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\n")] // .NET's $ would allow it
     public void A_malformed_traceparent_is_left_out_with_its_tracestate(string traceparent)
     {
         using var e = JsonDocument.Parse(ReportEvents.Created(Report(), Source, includeContactEmail: false, new EventTraceContext(traceparent, "congo=t61rcWkgMzE")));
