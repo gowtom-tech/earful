@@ -2,6 +2,13 @@
 
 @earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.4](https://github.com/gowtom-tech/earful/compare/core-v0.2.3...core-v0.2.4) (2026-11-10)
+
+
+### Features
+
+* **telemetry:** queued notifications and event deliveries stay in the report's trace ([4c0c2f4](https://github.com/gowtom-tech/earful/commit/4c0c2f475780ccbf7c79aed017a31ce1543d1691))
+
 ## [0.2.3](https://github.com/gowtom-tech/earful/compare/core-v0.2.2...core-v0.2.3) (2026-11-10)
 
 

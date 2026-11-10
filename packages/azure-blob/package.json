@@ -1,6 +1,6 @@
 {
   "name": "@earful/azure-blob",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Azure Blob Storage private file storage for Earful.",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@earful/sharp",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Re-encodes Earful picture attachments with sharp (libvips), so only the picture itself is kept.",
   "license": "MIT",
   "type": "module",

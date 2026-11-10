@@ -1,6 +1,6 @@
 {
   "name": "@earful/slack",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Slack incoming-webhook notifier for Earful. Text only: incoming webhooks cannot carry files.",
   "license": "MIT",
   "type": "module",
