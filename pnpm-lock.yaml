@@ -133,6 +133,12 @@ importers:
         specifier: workspace:*
         version: link:../test-support
 
+  packages/cli:
+    devDependencies:
+      '@earful/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/core:
     devDependencies:
       '@earful/test-support':

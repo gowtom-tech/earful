@@ -29,6 +29,7 @@
     "packages/azure-blob": { "release-type": "node", "component": "azure-blob" },
     "packages/discord": { "release-type": "node", "component": "discord" },
     "packages/slack": { "release-type": "node", "component": "slack" },
+    "packages/cli": { "release-type": "node", "component": "cli" },
     "packages/email": { "release-type": "node", "component": "email" },
     "packages/sharp": { "release-type": "node", "component": "sharp" },
     "packages/clamav": { "release-type": "node", "component": "clamav" },

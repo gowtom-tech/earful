@@ -135,7 +135,12 @@ describe("earful", () => {
     expect(await cli("reopen", shortRef(r), "--reason", "worth another look")).toBe(0);
     expect(await raw.find(r.id)).toMatchObject({ status: "new", resolvedAt: null });
     const [event] = await raw.claimPending("agent", 10, new Date(), 60_000);
-    expect(JSON.parse(event!.payload).data).toMatchObject({ previousStatus: "declined", status: "new", actor: "person:kevin", reason: "worth another look" });
+    expect(JSON.parse(event!.payload).data).toMatchObject({
+      previousStatus: "declined",
+      status: "new",
+      actor: "person:kevin",
+      reason: "worth another look",
+    });
   });
 
   it("says what is wrong: usage 2, API errors 1", async () => {
@@ -150,6 +155,35 @@ describe("earful", () => {
     err.length = 0;
     expect(await cli("set-status", "abcdef12", "closed")).toBe(1);
     expect(err.join("\n")).toMatch(/status/i);
+  });
+
+  it("answers 2, never a stack trace, for an unknown option or a missing argument", async () => {
+    const { cli, err } = await setup();
+    expect(await cli("list", "--colour")).toBe(2);
+    expect(err.join("\n")).toContain("--colour");
+    expect(await cli("show", "--json")).toBe(2);
+    expect(await cli("file", "abcdef12", "first")).toBe(2);
+    expect(await cli("file", "abcdef12", "0")).toBe(2);
+    expect(await cli("set-status", "abcdef12")).toBe(2);
+    expect(await cli("list", "--limit")).toBe(2);
+  });
+
+  it("keeps a ref inside its own route", async () => {
+    const { raw, cli } = await setup();
+    const r = report();
+    await raw.save(r);
+    expect(await cli("show", "../reports")).toBe(1);
+    expect(await cli("set-status", "x/status?", "declined")).toBe(1);
+    expect(await raw.find(r.id)).toMatchObject({ status: "new" });
+  });
+
+  it("says when the token was refused, not that the report is missing", async () => {
+    const { raw, cli, err } = await setup({ EARFUL_URL: `${BASE}/`, EARFUL_TOKEN: "nope" });
+    const r = report();
+    await raw.save(r);
+    expect(await cli("show", shortRef(r))).toBe(1);
+    expect(err.join("\n")).toMatch(/token/i);
+    expect(err.join("\n")).not.toMatch(/not found/i);
   });
 
   it("needs EARFUL_URL and EARFUL_TOKEN, and reports a refused token", async () => {

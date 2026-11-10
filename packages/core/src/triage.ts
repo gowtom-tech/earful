@@ -270,13 +270,7 @@ async function handleGetFile(store: TriageStore, fileStore: FileStore | undefine
 }
 
 async function handleSetStatus(store: TriageStore, ref: string, request: Request): Promise<Response> {
-  // Find the report first (for 404).
-  const report = await store.find(ref);
-  if (!report) {
-    return triageProblem(404, "Report not found.");
-  }
-
-  // Parse JSON body.
+  // Parse and validate the JSON body first.
   let body: unknown;
   try {
     const text = await request.text();
@@ -356,6 +350,12 @@ async function handleSetStatus(store: TriageStore, ref: string, request: Request
   const resolution = resolutionVal === undefined || resolutionVal === null ? null : (resolutionVal as string);
   const actor = actorVal === undefined || actorVal === null ? undefined : (actorVal as string);
   const reason = reasonVal === undefined || reasonVal === null ? undefined : (reasonVal as string);
+
+  // Now find the report (for 404).
+  const report = await store.find(ref);
+  if (!report) {
+    return triageProblem(404, "Report not found.");
+  }
 
   const details: StatusChangeDetails = {};
   if (actor !== undefined) details.actor = actor;

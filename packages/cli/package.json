@@ -1,0 +1,32 @@
+{
+  "name": "@earful/cli",
+  "version": "0.2.1",
+  "description": "The earful command: list, show and triage feedback reports through an Earful triage API.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/cli.ts",
+      "types": "./dist/cli.d.ts",
+      "default": "./dist/cli.js"
+    }
+  },
+  "bin": {
+    "earful": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@earful/core": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
