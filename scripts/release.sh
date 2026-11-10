@@ -103,8 +103,17 @@ check_release_tags() {
   fi
 }
 
+# Found by its head branch, which Release Please sets when it opens the PR; its 'autorelease: pending'
+# label comes in a later call, and GitHub's listing lags a fresh PR by seconds. On 2026-11-10 `pr` then
+# `merge` straight after found nothing and released nothing. So: by branch, and a short wait.
 open_release_pr() {
-  retry gh pr list --repo "$REPO" --label 'autorelease: pending' --state open --json number --jq '.[0].number // empty'
+  local number tries=0
+  while :; do
+    number="$(retry gh pr list --repo "$REPO" --head release-please--branches--main --state open --json number --jq '.[0].number // empty')" || return 1
+    if [ -n "$number" ] || [ "$tries" -ge "${RELEASE_PR_WAIT_TRIES:-6}" ]; then printf '%s' "$number"; return 0; fi
+    tries=$((tries + 1))
+    sleep 5
+  done
 }
 
 # GitHub computes mergeability asynchronously: UNKNOWN straight after a push. Poll until it settles.
