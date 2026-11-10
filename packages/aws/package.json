@@ -1,6 +1,6 @@
 {
   "name": "@earful/aws",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "AWS event publishers for earful: report events to SQS (standard or FIFO) or SNS, on the official AWS SDK. Experimental.",
   "license": "MIT",
   "type": "module",

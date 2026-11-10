@@ -2,6 +2,21 @@
 
 @earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.2](https://github.com/gowtom-tech/earful/compare/core-v0.2.1...core-v0.2.2) (2026-11-10)
+
+
+### Features
+
+* **cli:** the earful command: list, show, download files and record decisions through the triage API ([083d373](https://github.com/gowtom-tech/earful/commit/083d373359b4818fd8e7aab2ccb7043ec516553c))
+* **core:** the triage API, createTriageHandler: list, read, download files and decide on reports with a bearer token ([5c771f8](https://github.com/gowtom-tech/earful/commit/5c771f841a8fdb6b3f7619d24a438f0368b9d298))
+* in_progress and declined statuses, so agents and people can record decisions ([802168f](https://github.com/gowtom-tech/earful/commit/802168ff5c74e34622c2ac4ed397cedaa68b05ea))
+* purgeDelivered removes deliveries delivered before a cutoff (experimental) ([4f30b7f](https://github.com/gowtom-tech/earful/commit/4f30b7f2697d89510fbbff02af29060ed4a73341))
+
+
+### Bug Fixes
+
+* purging delivered events is optional on the outbox interface, so stores written before it still build ([4e82f8c](https://github.com/gowtom-tech/earful/commit/4e82f8c3194368ff3e84804ba35a323072526168))
+
 ## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
 
 No user-facing changes in this package: released in step with the other packages.

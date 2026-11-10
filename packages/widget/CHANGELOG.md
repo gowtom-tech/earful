@@ -2,6 +2,25 @@
 
 @earful/widget. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.2](https://github.com/gowtom-tech/earful/compare/widget-v0.2.1...widget-v0.2.2) (2026-11-10)
+
+
+### Features
+
+* **widget:** an earful:close event, and onClose in React, each time the form closes ([86a23a0](https://github.com/gowtom-tech/earful/commit/86a23a0f4a0773ead9d218fcf64907c5acb94164))
+
+
+### Bug Fixes
+
+* **widget:** declare types for the earful.js export ([59e1ea7](https://github.com/gowtom-tech/earful/commit/59e1ea720f1f9176ee34875f55493a5a546439ef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful/core bumped to 0.2.2
+
 ## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
 
 No user-facing changes in this package: released in step with the other packages.

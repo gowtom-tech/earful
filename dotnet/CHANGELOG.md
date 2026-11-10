@@ -2,6 +2,25 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.2](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.1...dotnet-v0.2.2) (2026-11-10)
+
+
+### Features
+
+* **dotnet:** Earful.Email, an email notifier with your own transport ([d970b3d](https://github.com/gowtom-tech/earful/commit/d970b3d29984fcd483dd6814ecc1067f08e7f1ea))
+* **dotnet:** Earful.S3, screenshots and recordings in an S3-compatible bucket, as the TypeScript store keeps them ([18d589a](https://github.com/gowtom-tech/earful/commit/18d589a77120e66d5defe7cd150fc7ede88cc90e))
+* **dotnet:** Earful.Slack, a Slack incoming-webhook notifier ([33b8dc4](https://github.com/gowtom-tech/earful/commit/33b8dc4b9b99d76ddef7ff0a8a2e1d812ab1637c))
+* **dotnet:** MapEarfulTriage, the triage API: list, read, download files and decide on reports with a bearer token ([d8eee2f](https://github.com/gowtom-tech/earful/commit/d8eee2fa231e4af1832c76b362b9f78c8e0035da))
+* **dotnet:** PostgresFileStore, files as bytea rows in the table the TypeScript store uses ([e11860e](https://github.com/gowtom-tech/earful/commit/e11860e46f30253ec96917eba13821242431bc46))
+* **dotnet:** PurgeDeliveredAsync removes deliveries delivered before a cutoff (experimental) ([7a7eaa9](https://github.com/gowtom-tech/earful/commit/7a7eaa9f75b8ef1c1ff6958d06544d452c1c560b))
+* in_progress and declined statuses, so agents and people can record decisions ([802168f](https://github.com/gowtom-tech/earful/commit/802168ff5c74e34622c2ac4ed397cedaa68b05ea))
+
+
+### Bug Fixes
+
+* **discord:** a picture shown inside the embed counts as delivered ([ec5c6ab](https://github.com/gowtom-tech/earful/commit/ec5c6ab2a60c6daad96f839d77cc6f0f8f45229e))
+* purging delivered events is optional on the outbox interface, so stores written before it still build ([4e82f8c](https://github.com/gowtom-tech/earful/commit/4e82f8c3194368ff3e84804ba35a323072526168))
+
 ## [0.2.1](https://github.com/gowtom-tech/earful/compare/v0.2.0...v0.2.1) (2026-11-09)
 
 ### Bug Fixes

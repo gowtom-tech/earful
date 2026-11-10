@@ -1,0 +1,15 @@
+# Changelog
+
+## [0.2.2](https://github.com/gowtom-tech/earful/compare/cli-v0.2.1...cli-v0.2.2) (2026-11-10)
+
+
+### Features
+
+* **cli:** the earful command: list, show, download files and record decisions through the triage API ([083d373](https://github.com/gowtom-tech/earful/commit/083d373359b4818fd8e7aab2ccb7043ec516553c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.2
