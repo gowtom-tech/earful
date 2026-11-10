@@ -35,6 +35,10 @@ Earful.AspNetCore.FeedbackSubmissionBody.Message.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.Message.init -> void
 Earful.AspNetCore.FeedbackSubmissionBody.Page.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.Page.init -> void
+Earful.AspNetCore.TriageEndpointOptions
+Earful.AspNetCore.TriageEndpointOptions.Tokens.get -> System.Collections.Generic.IList<string!>!
+Earful.AspNetCore.TriageEndpointOptions.TriageEndpointOptions() -> void
+Earful.AspNetCore.TriageEndpointRouteBuilderExtensions
 override Earful.AspNetCore.FeedbackAccepted.Equals(object? obj) -> bool
 override Earful.AspNetCore.FeedbackAccepted.GetHashCode() -> int
 override Earful.AspNetCore.FeedbackAccepted.ToString() -> string!
@@ -46,3 +50,4 @@ static Earful.AspNetCore.FeedbackAccepted.operator ==(Earful.AspNetCore.Feedback
 static Earful.AspNetCore.FeedbackEndpointRouteBuilderExtensions.MapEarful(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern, System.Action<Earful.AspNetCore.FeedbackEndpointOptions!>? configure = null) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
 static Earful.AspNetCore.FeedbackSubmissionBody.operator !=(Earful.AspNetCore.FeedbackSubmissionBody? left, Earful.AspNetCore.FeedbackSubmissionBody? right) -> bool
 static Earful.AspNetCore.FeedbackSubmissionBody.operator ==(Earful.AspNetCore.FeedbackSubmissionBody? left, Earful.AspNetCore.FeedbackSubmissionBody? right) -> bool
+static Earful.AspNetCore.TriageEndpointRouteBuilderExtensions.MapEarfulTriage(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! prefix, System.Action<Earful.AspNetCore.TriageEndpointOptions!>! configure) -> Microsoft.AspNetCore.Routing.RouteGroupBuilder!

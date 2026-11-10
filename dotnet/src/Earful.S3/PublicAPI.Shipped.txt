@@ -1,1 +1,16 @@
 #nullable enable
+Earful.S3.S3FileStore
+Earful.S3.S3FileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.S3.S3FileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.S3.S3FileStore.S3FileStore(Amazon.S3.IAmazonS3! s3, Earful.S3.S3FileStoreOptions! options) -> void
+Earful.S3.S3FileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.S3.S3FileStoreOptions
+Earful.S3.S3FileStoreOptions.Bucket.get -> string!
+Earful.S3.S3FileStoreOptions.Bucket.set -> void
+Earful.S3.S3FileStoreOptions.Prefix.get -> string!
+Earful.S3.S3FileStoreOptions.Prefix.set -> void
+Earful.S3.S3FileStoreOptions.S3FileStoreOptions() -> void
+Earful.S3.S3FileStoreOptions.ServerSideEncryption.get -> string?
+Earful.S3.S3FileStoreOptions.ServerSideEncryption.set -> void
+Microsoft.Extensions.DependencyInjection.S3EarfulBuilderExtensions
+static Microsoft.Extensions.DependencyInjection.S3EarfulBuilderExtensions.AddS3FileStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Amazon.S3.IAmazonS3!>! s3, System.Action<Earful.S3.S3FileStoreOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

@@ -10,6 +10,7 @@ Earful.PostgreSql.PostgresFeedbackStore.MarkDeadAsync(string! eventId, string! p
 Earful.PostgreSql.PostgresFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Earful.PostgreSql.PostgresFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Earful.PostgreSql.PostgresFeedbackStore.PostgresFeedbackStore(Npgsql.NpgsqlDataSource! dataSource, Earful.PostgreSql.PostgresFeedbackStoreOptions? options = null) -> void
+Earful.PostgreSql.PostgresFeedbackStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Earful.PostgreSql.PostgresFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Earful.PostgreSql.PostgresFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Earful.PostgreSql.PostgresFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -23,5 +24,17 @@ Earful.PostgreSql.PostgresFeedbackStoreOptions.OutboxTableName.set -> void
 Earful.PostgreSql.PostgresFeedbackStoreOptions.PostgresFeedbackStoreOptions() -> void
 Earful.PostgreSql.PostgresFeedbackStoreOptions.TableName.get -> string!
 Earful.PostgreSql.PostgresFeedbackStoreOptions.TableName.set -> void
+Earful.PostgreSql.PostgresFileStore
+Earful.PostgreSql.PostgresFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFileStore.EnsureSchemaAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFileStore.PostgresFileStore(Npgsql.NpgsqlDataSource! dataSource, Earful.PostgreSql.PostgresFileStoreOptions? options = null) -> void
+Earful.PostgreSql.PostgresFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.PostgreSql.PostgresFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.PostgreSql.PostgresFileStore.SchemaSql.get -> string!
+Earful.PostgreSql.PostgresFileStoreOptions
+Earful.PostgreSql.PostgresFileStoreOptions.PostgresFileStoreOptions() -> void
+Earful.PostgreSql.PostgresFileStoreOptions.TableName.get -> string!
+Earful.PostgreSql.PostgresFileStoreOptions.TableName.set -> void
 Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions
 static Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions.AddPostgresFeedbackStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Npgsql.NpgsqlDataSource!>! dataSource, System.Action<Earful.PostgreSql.PostgresFeedbackStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+static Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions.AddPostgresFileStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Npgsql.NpgsqlDataSource!>! dataSource, System.Action<Earful.PostgreSql.PostgresFileStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

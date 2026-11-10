@@ -38,55 +38,8 @@ Earful.AttachmentOptions.DangerouslySkipDimensionLimits.set -> void
 Earful.AttachmentOptions.ScanTimeout.get -> System.TimeSpan
 Earful.AttachmentOptions.ScanTimeout.set -> void
 Earful.AttachmentWarnings
-[EARFUL001]Earful.ClaimedDelivery
-[EARFUL001]Earful.ClaimedDelivery.<Clone>$() -> Earful.ClaimedDelivery!
-[EARFUL001]Earful.ClaimedDelivery.Attempts.get -> int
-[EARFUL001]Earful.ClaimedDelivery.Attempts.init -> void
-[EARFUL001]Earful.ClaimedDelivery.ClaimedDelivery(Earful.OutboxEntry! Entry, int Attempts, string! Lease) -> void
-[EARFUL001]Earful.ClaimedDelivery.Deconstruct(out Earful.OutboxEntry! Entry, out int Attempts, out string! Lease) -> void
-[EARFUL001]Earful.ClaimedDelivery.Entry.get -> Earful.OutboxEntry!
-[EARFUL001]Earful.ClaimedDelivery.Entry.init -> void
-[EARFUL001]Earful.ClaimedDelivery.Equals(Earful.ClaimedDelivery? other) -> bool
-[EARFUL001]Earful.ClaimedDelivery.Lease.get -> string!
-[EARFUL001]Earful.ClaimedDelivery.Lease.init -> void
 Earful.DeliverNotification
 Earful.EarfulDiagnostics
-[EARFUL001]Earful.EventLink
-[EARFUL001]Earful.EventLink.<Clone>$() -> Earful.EventLink!
-[EARFUL001]Earful.EventLink.Deconstruct(out string! Rel, out string! Href) -> void
-[EARFUL001]Earful.EventLink.Equals(Earful.EventLink? other) -> bool
-[EARFUL001]Earful.EventLink.EventLink(string! Rel, string! Href) -> void
-[EARFUL001]Earful.EventLink.Href.get -> string!
-[EARFUL001]Earful.EventLink.Href.init -> void
-[EARFUL001]Earful.EventLink.Rel.get -> string!
-[EARFUL001]Earful.EventLink.Rel.init -> void
-[EARFUL001]Earful.EventOptions
-[EARFUL001]Earful.EventOptions.BackoffBase.get -> System.TimeSpan
-[EARFUL001]Earful.EventOptions.BackoffBase.set -> void
-[EARFUL001]Earful.EventOptions.BackoffMax.get -> System.TimeSpan
-[EARFUL001]Earful.EventOptions.BackoffMax.set -> void
-[EARFUL001]Earful.EventOptions.BatchSize.get -> int
-[EARFUL001]Earful.EventOptions.BatchSize.set -> void
-[EARFUL001]Earful.EventOptions.EventOptions() -> void
-[EARFUL001]Earful.EventOptions.Interval.get -> System.TimeSpan
-[EARFUL001]Earful.EventOptions.Interval.set -> void
-[EARFUL001]Earful.EventOptions.Lease.get -> System.TimeSpan
-[EARFUL001]Earful.EventOptions.Lease.set -> void
-[EARFUL001]Earful.EventOptions.MaxAttempts.get -> int
-[EARFUL001]Earful.EventOptions.MaxAttempts.set -> void
-[EARFUL001]Earful.EventOptions.PublishTimeout.get -> System.TimeSpan
-[EARFUL001]Earful.EventOptions.PublishTimeout.set -> void
-[EARFUL001]Earful.EventOptions.Source.get -> string?
-[EARFUL001]Earful.EventOptions.Source.set -> void
-[EARFUL001]Earful.EventRelay
-[EARFUL001]Earful.EventRelay.Dispose() -> void
-[EARFUL001]Earful.EventRelay.EventRelay(Earful.IFeedbackStore! store, System.Collections.Generic.IEnumerable<Earful.IEventPublisher!>! publishers, Earful.EventOptions! options, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<Earful.EventRelay!>? logger = null, System.Func<double>? random = null) -> void
-[EARFUL001]Earful.EventRelay.GetStatsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, Earful.OutboxStats!>!>!
-[EARFUL001]Earful.EventRelay.Publishers.get -> System.Collections.Generic.IReadOnlyList<Earful.IEventPublisher!>!
-[EARFUL001]Earful.EventRelay.RelayOnceAsync(System.Threading.CancellationToken stopping = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, Earful.PublisherPass!>!>!
-[EARFUL001]Earful.EventRelayService
-[EARFUL001]Earful.EventRelayService.EventRelayService(Earful.EventRelay! relay, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> void
-[EARFUL001]Earful.EventingStore
 Earful.FeedbackLimits
 Earful.FeedbackLimits.<Clone>$() -> Earful.FeedbackLimits!
 Earful.FeedbackLimits.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -199,22 +152,12 @@ Earful.FileKind.Png = 0 -> Earful.FileKind
 Earful.FileKind.Webm = 4 -> Earful.FileKind
 Earful.FileKind.Webp = 3 -> Earful.FileKind
 Earful.FileSniffer
-[EARFUL001]Earful.IEventPublisher
-[EARFUL001]Earful.IEventPublisher.IncludeContactEmail.get -> bool
-[EARFUL001]Earful.IEventPublisher.Name.get -> string!
-[EARFUL001]Earful.IEventPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Earful.IFeedbackDispatcher
 Earful.IFeedbackDispatcher.DispatchAsync(Earful.FeedbackNotification! notification, Earful.DeliverNotification! deliver, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Earful.IFeedbackRateLimiter
 Earful.IFeedbackRateLimiter.TakeAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Earful.RateLimitDecision>
 Earful.IFeedbackStore
 Earful.IFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-[EARFUL001]Earful.IFileSanitizer
-[EARFUL001]Earful.IFileSanitizer.Name.get -> string!
-[EARFUL001]Earful.IFileSanitizer.SanitizeAsync(Earful.AcceptedFile! file, Earful.SanitizeContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AcceptedFile!>!
-[EARFUL001]Earful.IFileScanner
-[EARFUL001]Earful.IFileScanner.Name.get -> string!
-[EARFUL001]Earful.IFileScanner.ScanAsync(Earful.AcceptedFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
 Earful.IFileStore
 Earful.IFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Earful.IFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
@@ -222,16 +165,6 @@ Earful.IFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IRe
 Earful.INotifier
 Earful.INotifier.Name.get -> string!
 Earful.INotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-[EARFUL001]Earful.IOutboxStore
-[EARFUL001]Earful.IOutboxStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
-[EARFUL001]Earful.IOutboxStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
-[EARFUL001]Earful.IOutboxStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-[EARFUL001]Earful.IOutboxStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-[EARFUL001]Earful.IOutboxStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-[EARFUL001]Earful.IOutboxStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-[EARFUL001]Earful.IOutboxStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-[EARFUL001]Earful.IOutboxStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-[EARFUL001]Earful.IOutboxStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Earful.ITriageStore
 Earful.ITriageStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
 Earful.ITriageStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
@@ -270,6 +203,264 @@ Earful.NotificationQueueOptions.NotificationQueueOptions() -> void
 Earful.NotificationQueueWorker
 Earful.NotificationQueueWorker.NotificationQueueWorker(Earful.NotificationQueue! queue) -> void
 Earful.NotificationText
+Earful.RateLimitDecision
+Earful.RateLimitDecision.Allowed.get -> bool
+Earful.RateLimitDecision.Allowed.init -> void
+Earful.RateLimitDecision.Deconstruct(out bool Allowed, out int RetryAfterSeconds) -> void
+Earful.RateLimitDecision.Equals(Earful.RateLimitDecision other) -> bool
+Earful.RateLimitDecision.RateLimitDecision() -> void
+Earful.RateLimitDecision.RateLimitDecision(bool Allowed, int RetryAfterSeconds = 0) -> void
+Earful.RateLimitDecision.RetryAfterSeconds.get -> int
+Earful.RateLimitDecision.RetryAfterSeconds.init -> void
+Earful.RawSubmission
+Earful.RawSubmission.<Clone>$() -> Earful.RawSubmission!
+Earful.RawSubmission.Category.get -> string?
+Earful.RawSubmission.Category.init -> void
+Earful.RawSubmission.ContactEmail.get -> string?
+Earful.RawSubmission.ContactEmail.init -> void
+Earful.RawSubmission.Equals(Earful.RawSubmission? other) -> bool
+Earful.RawSubmission.Files.get -> System.Collections.Generic.IReadOnlyList<byte[]!>!
+Earful.RawSubmission.Files.init -> void
+Earful.RawSubmission.Message.get -> string?
+Earful.RawSubmission.Message.init -> void
+Earful.RawSubmission.Page.get -> string?
+Earful.RawSubmission.Page.init -> void
+Earful.RawSubmission.RawSubmission() -> void
+Earful.ReportRef
+Earful.SanitizeContext
+Earful.SanitizeContext.<Clone>$() -> Earful.SanitizeContext!
+Earful.SanitizeContext.Deconstruct(out Earful.FeedbackLimits! Limits) -> void
+Earful.SanitizeContext.Equals(Earful.SanitizeContext? other) -> bool
+Earful.SanitizeContext.Limits.get -> Earful.FeedbackLimits!
+Earful.SanitizeContext.Limits.init -> void
+Earful.SanitizeContext.SanitizeContext(Earful.FeedbackLimits! Limits) -> void
+Earful.SanitizeOutcome
+Earful.SanitizeOutcome.<Clone>$() -> Earful.SanitizeOutcome!
+Earful.SanitizeOutcome.Bytes.get -> byte[]?
+Earful.SanitizeOutcome.Bytes.init -> void
+Earful.SanitizeOutcome.Deconstruct(out byte[]? Bytes, out string? Error, out int Width, out int Height, out int Frames) -> void
+Earful.SanitizeOutcome.Equals(Earful.SanitizeOutcome? other) -> bool
+Earful.SanitizeOutcome.Error.get -> string?
+Earful.SanitizeOutcome.Error.init -> void
+Earful.SanitizeOutcome.Frames.get -> int
+Earful.SanitizeOutcome.Frames.init -> void
+Earful.SanitizeOutcome.Height.get -> int
+Earful.SanitizeOutcome.Height.init -> void
+Earful.SanitizeOutcome.IsValid.get -> bool
+Earful.SanitizeOutcome.SanitizeOutcome(byte[]? Bytes, string? Error, int Width, int Height, int Frames) -> void
+Earful.SanitizeOutcome.Width.get -> int
+Earful.SanitizeOutcome.Width.init -> void
+Earful.ScanStatus
+Earful.ScanStatus.Clean = 0 -> Earful.ScanStatus
+Earful.ScanStatus.Error = 2 -> Earful.ScanStatus
+Earful.ScanStatus.Infected = 1 -> Earful.ScanStatus
+Earful.ScanVerdict
+Earful.ScanVerdict.<Clone>$() -> Earful.ScanVerdict!
+Earful.ScanVerdict.Deconstruct(out Earful.ScanStatus Status, out string? Detail) -> void
+Earful.ScanVerdict.Detail.get -> string?
+Earful.ScanVerdict.Detail.init -> void
+Earful.ScanVerdict.Equals(Earful.ScanVerdict? other) -> bool
+Earful.ScanVerdict.ScanVerdict(Earful.ScanStatus Status, string? Detail = null) -> void
+Earful.ScanVerdict.Status.get -> Earful.ScanStatus
+Earful.ScanVerdict.Status.init -> void
+Earful.StoredFile
+Earful.StoredFile.<Clone>$() -> Earful.StoredFile!
+Earful.StoredFile.ContentType.get -> string!
+Earful.StoredFile.ContentType.init -> void
+Earful.StoredFile.Deconstruct(out string! Key, out string! ContentType, out long Size) -> void
+Earful.StoredFile.Equals(Earful.StoredFile? other) -> bool
+Earful.StoredFile.Key.get -> string!
+Earful.StoredFile.Key.init -> void
+Earful.StoredFile.Size.get -> long
+Earful.StoredFile.Size.init -> void
+Earful.StoredFile.StoredFile(string! Key, string! ContentType, long Size) -> void
+Earful.StructuralSanitizer
+Earful.SubmissionContext
+Earful.SubmissionContext.<Clone>$() -> Earful.SubmissionContext!
+Earful.SubmissionContext.Equals(Earful.SubmissionContext? other) -> bool
+Earful.SubmissionContext.ReporterId.get -> string?
+Earful.SubmissionContext.ReporterId.init -> void
+Earful.SubmissionContext.ReporterLabel.get -> string?
+Earful.SubmissionContext.ReporterLabel.init -> void
+Earful.SubmissionContext.SubmissionContext() -> void
+Earful.SubmissionContext.UserAgent.get -> string?
+Earful.SubmissionContext.UserAgent.init -> void
+Earful.SubmitResult
+Earful.SubmitResult.Accepted
+Earful.SubmitResult.Accepted.Accepted(System.Guid Id) -> void
+Earful.SubmitResult.Accepted.Deconstruct(out System.Guid Id) -> void
+Earful.SubmitResult.Accepted.Equals(Earful.SubmitResult.Accepted? other) -> bool
+Earful.SubmitResult.Accepted.Id.get -> System.Guid
+Earful.SubmitResult.Accepted.Id.init -> void
+Earful.SubmitResult.Invalid
+Earful.SubmitResult.Invalid.Deconstruct(out System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
+Earful.SubmitResult.Invalid.Equals(Earful.SubmitResult.Invalid? other) -> bool
+Earful.SubmitResult.Invalid.Errors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
+Earful.SubmitResult.Invalid.Errors.init -> void
+Earful.SubmitResult.Invalid.Invalid(System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
+Earful.SubmitResult.SubmitResult(Earful.SubmitResult! original) -> void
+Earful.Testing.FailingFileStore
+Earful.Testing.FailingFileStore.FailingFileStore() -> void
+Earful.Testing.FailingFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.Testing.FailingNotifier
+Earful.Testing.FailingNotifier.FailingNotifier() -> void
+Earful.Testing.FailingNotifier.Name.get -> string!
+Earful.Testing.FailingNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Testing.FixedScanner
+Earful.Testing.FixedScanner.FixedScanner(Earful.ScanVerdict! verdict) -> void
+Earful.Testing.FixedScanner.FixedScanner(System.Exception! exception) -> void
+Earful.Testing.FixedScanner.Name.get -> string!
+Earful.Testing.FixedScanner.ScanAsync(Earful.AcceptedFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
+Earful.Testing.FixedScanner.Scanned.get -> System.Collections.Concurrent.ConcurrentQueue<Earful.AcceptedFile!>!
+Earful.Testing.MemoryFeedbackStore
+Earful.Testing.MemoryFeedbackStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
+Earful.Testing.MemoryFeedbackStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
+Earful.Testing.MemoryFeedbackStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
+Earful.Testing.MemoryFeedbackStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
+Earful.Testing.MemoryFeedbackStore.ListAsync(string? status = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.FeedbackReport!>!>!
+Earful.Testing.MemoryFeedbackStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFeedbackStore.MemoryFeedbackStore() -> void
+Earful.Testing.MemoryFeedbackStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.Testing.MemoryFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.Testing.MemoryFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFeedbackStore.Reports.get -> System.Collections.Concurrent.ConcurrentDictionary<System.Guid, Earful.FeedbackReport!>!
+Earful.Testing.MemoryFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Testing.MemoryFeedbackStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Testing.MemoryFeedbackStore.SetStatusAsync(System.Guid id, string! status, string? resolution = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFeedbackStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Testing.MemoryFileStore
+Earful.Testing.MemoryFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Testing.MemoryFileStore.Files.get -> System.Collections.Concurrent.ConcurrentDictionary<string!, (string! ContentType, byte[]! Bytes)>!
+Earful.Testing.MemoryFileStore.MemoryFileStore() -> void
+Earful.Testing.MemoryFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.Testing.MemoryFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.Testing.RecordingNotifier
+Earful.Testing.RecordingNotifier.Name.get -> string!
+Earful.Testing.RecordingNotifier.Notifications.get -> System.Collections.Concurrent.ConcurrentQueue<Earful.FeedbackNotification!>!
+Earful.Testing.RecordingNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Testing.RecordingNotifier.RecordingNotifier() -> void
+Earful.Testing.SampleFiles
+Earful.TokenBucketRateLimiter
+Earful.TokenBucketRateLimiter.Reset() -> void
+Earful.TokenBucketRateLimiter.TakeAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Earful.RateLimitDecision>
+Earful.TokenBucketRateLimiter.TokenBucketRateLimiter(double capacity, double refillPerSecond, int maxKeys = 10000, System.TimeProvider? timeProvider = null) -> void
+Earful.ValidSubmission
+Earful.ValidSubmission.<Clone>$() -> Earful.ValidSubmission!
+Earful.ValidSubmission.Category.get -> string!
+Earful.ValidSubmission.Category.init -> void
+Earful.ValidSubmission.ContactEmail.get -> string?
+Earful.ValidSubmission.ContactEmail.init -> void
+Earful.ValidSubmission.Deconstruct(out string! Category, out string! Message, out string? ContactEmail, out string? Page, out System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! Files) -> void
+Earful.ValidSubmission.Equals(Earful.ValidSubmission? other) -> bool
+Earful.ValidSubmission.Files.get -> System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>!
+Earful.ValidSubmission.Files.init -> void
+Earful.ValidSubmission.Message.get -> string!
+Earful.ValidSubmission.Message.init -> void
+Earful.ValidSubmission.Page.get -> string?
+Earful.ValidSubmission.Page.init -> void
+Earful.ValidSubmission.ValidSubmission(string! Category, string! Message, string? ContactEmail, string? Page, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! Files) -> void
+Earful.ValidationOutcome
+Earful.ValidationOutcome.<Clone>$() -> Earful.ValidationOutcome!
+Earful.ValidationOutcome.Deconstruct(out Earful.ValidSubmission? Value, out System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
+Earful.ValidationOutcome.Equals(Earful.ValidationOutcome? other) -> bool
+Earful.ValidationOutcome.Errors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
+Earful.ValidationOutcome.Errors.init -> void
+Earful.ValidationOutcome.IsValid.get -> bool
+Earful.ValidationOutcome.ValidationOutcome(Earful.ValidSubmission? Value, System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
+Earful.ValidationOutcome.Value.get -> Earful.ValidSubmission?
+Earful.ValidationOutcome.Value.init -> void
+Microsoft.Extensions.DependencyInjection.EarfulBuilder
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.<Clone>$() -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddFileStore<TFiles>(System.Func<System.IServiceProvider!, TFiles!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddNotifier<TNotifier>(System.Func<System.IServiceProvider!, TNotifier!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddStore<TStore>(System.Func<System.IServiceProvider!, TStore!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.Deconstruct(out Microsoft.Extensions.DependencyInjection.IServiceCollection! Services) -> void
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.EarfulBuilder(Microsoft.Extensions.DependencyInjection.IServiceCollection! Services) -> void
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.Equals(Microsoft.Extensions.DependencyInjection.EarfulBuilder? other) -> bool
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.init -> void
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseDispatcher(Earful.IFeedbackDispatcher! dispatcher) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseRateLimiter(Earful.IFeedbackRateLimiter! limiter) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+Microsoft.Extensions.DependencyInjection.EarfulOptions
+Microsoft.Extensions.DependencyInjection.EarfulOptions.EarfulOptions() -> void
+Microsoft.Extensions.DependencyInjection.EarfulOptions.Queue.get -> Earful.NotificationQueueOptions!
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitCapacity.get -> double
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitCapacity.set -> void
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitEnabled.get -> bool
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitEnabled.set -> void
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitRefillPerSecond.get -> double
+Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitRefillPerSecond.set -> void
+Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
+[EARFUL001]Earful.ClaimedDelivery
+[EARFUL001]Earful.ClaimedDelivery.<Clone>$() -> Earful.ClaimedDelivery!
+[EARFUL001]Earful.ClaimedDelivery.Attempts.get -> int
+[EARFUL001]Earful.ClaimedDelivery.Attempts.init -> void
+[EARFUL001]Earful.ClaimedDelivery.ClaimedDelivery(Earful.OutboxEntry! Entry, int Attempts, string! Lease) -> void
+[EARFUL001]Earful.ClaimedDelivery.Deconstruct(out Earful.OutboxEntry! Entry, out int Attempts, out string! Lease) -> void
+[EARFUL001]Earful.ClaimedDelivery.Entry.get -> Earful.OutboxEntry!
+[EARFUL001]Earful.ClaimedDelivery.Entry.init -> void
+[EARFUL001]Earful.ClaimedDelivery.Equals(Earful.ClaimedDelivery? other) -> bool
+[EARFUL001]Earful.ClaimedDelivery.Lease.get -> string!
+[EARFUL001]Earful.ClaimedDelivery.Lease.init -> void
+[EARFUL001]Earful.EventLink
+[EARFUL001]Earful.EventLink.<Clone>$() -> Earful.EventLink!
+[EARFUL001]Earful.EventLink.Deconstruct(out string! Rel, out string! Href) -> void
+[EARFUL001]Earful.EventLink.Equals(Earful.EventLink? other) -> bool
+[EARFUL001]Earful.EventLink.EventLink(string! Rel, string! Href) -> void
+[EARFUL001]Earful.EventLink.Href.get -> string!
+[EARFUL001]Earful.EventLink.Href.init -> void
+[EARFUL001]Earful.EventLink.Rel.get -> string!
+[EARFUL001]Earful.EventLink.Rel.init -> void
+[EARFUL001]Earful.EventOptions
+[EARFUL001]Earful.EventOptions.BackoffBase.get -> System.TimeSpan
+[EARFUL001]Earful.EventOptions.BackoffBase.set -> void
+[EARFUL001]Earful.EventOptions.BackoffMax.get -> System.TimeSpan
+[EARFUL001]Earful.EventOptions.BackoffMax.set -> void
+[EARFUL001]Earful.EventOptions.BatchSize.get -> int
+[EARFUL001]Earful.EventOptions.BatchSize.set -> void
+[EARFUL001]Earful.EventOptions.EventOptions() -> void
+[EARFUL001]Earful.EventOptions.Interval.get -> System.TimeSpan
+[EARFUL001]Earful.EventOptions.Interval.set -> void
+[EARFUL001]Earful.EventOptions.Lease.get -> System.TimeSpan
+[EARFUL001]Earful.EventOptions.Lease.set -> void
+[EARFUL001]Earful.EventOptions.MaxAttempts.get -> int
+[EARFUL001]Earful.EventOptions.MaxAttempts.set -> void
+[EARFUL001]Earful.EventOptions.PublishTimeout.get -> System.TimeSpan
+[EARFUL001]Earful.EventOptions.PublishTimeout.set -> void
+[EARFUL001]Earful.EventOptions.Source.get -> string?
+[EARFUL001]Earful.EventOptions.Source.set -> void
+[EARFUL001]Earful.EventRelay
+[EARFUL001]Earful.EventRelay.Dispose() -> void
+[EARFUL001]Earful.EventRelay.EventRelay(Earful.IFeedbackStore! store, System.Collections.Generic.IEnumerable<Earful.IEventPublisher!>! publishers, Earful.EventOptions! options, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<Earful.EventRelay!>? logger = null, System.Func<double>? random = null) -> void
+[EARFUL001]Earful.EventRelay.GetStatsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, Earful.OutboxStats!>!>!
+[EARFUL001]Earful.EventRelay.Publishers.get -> System.Collections.Generic.IReadOnlyList<Earful.IEventPublisher!>!
+[EARFUL001]Earful.EventRelay.RelayOnceAsync(System.Threading.CancellationToken stopping = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, Earful.PublisherPass!>!>!
+[EARFUL001]Earful.EventRelayService
+[EARFUL001]Earful.EventRelayService.EventRelayService(Earful.EventRelay! relay, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> void
+[EARFUL001]Earful.EventingStore
+[EARFUL001]Earful.IEventPublisher
+[EARFUL001]Earful.IEventPublisher.IncludeContactEmail.get -> bool
+[EARFUL001]Earful.IEventPublisher.Name.get -> string!
+[EARFUL001]Earful.IEventPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.IFileSanitizer
+[EARFUL001]Earful.IFileSanitizer.Name.get -> string!
+[EARFUL001]Earful.IFileSanitizer.SanitizeAsync(Earful.AcceptedFile! file, Earful.SanitizeContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AcceptedFile!>!
+[EARFUL001]Earful.IFileScanner
+[EARFUL001]Earful.IFileScanner.Name.get -> string!
+[EARFUL001]Earful.IFileScanner.ScanAsync(Earful.AcceptedFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
+[EARFUL001]Earful.IOutboxStore
+[EARFUL001]Earful.IOutboxStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
+[EARFUL001]Earful.IOutboxStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
+[EARFUL001]Earful.IOutboxStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+[EARFUL001]Earful.IOutboxStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+[EARFUL001]Earful.IOutboxStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+[EARFUL001]Earful.IOutboxStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+[EARFUL001]Earful.IOutboxStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+[EARFUL001]Earful.IOutboxStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+[EARFUL001]Earful.IOutboxStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+[EARFUL001]Earful.IOutboxStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 [EARFUL001]Earful.OutboxEntry
 [EARFUL001]Earful.OutboxEntry.<Clone>$() -> Earful.OutboxEntry!
 [EARFUL001]Earful.OutboxEntry.CreatedAt.get -> System.DateTimeOffset
@@ -326,29 +517,6 @@ Earful.NotificationText
 [EARFUL001]Earful.PublisherPass.PublisherPass(int Claimed, int Delivered, int Failed, int Dead, int Released = 0) -> void
 [EARFUL001]Earful.PublisherPass.Released.get -> int
 [EARFUL001]Earful.PublisherPass.Released.init -> void
-Earful.RateLimitDecision
-Earful.RateLimitDecision.Allowed.get -> bool
-Earful.RateLimitDecision.Allowed.init -> void
-Earful.RateLimitDecision.Deconstruct(out bool Allowed, out int RetryAfterSeconds) -> void
-Earful.RateLimitDecision.Equals(Earful.RateLimitDecision other) -> bool
-Earful.RateLimitDecision.RateLimitDecision() -> void
-Earful.RateLimitDecision.RateLimitDecision(bool Allowed, int RetryAfterSeconds = 0) -> void
-Earful.RateLimitDecision.RetryAfterSeconds.get -> int
-Earful.RateLimitDecision.RetryAfterSeconds.init -> void
-Earful.RawSubmission
-Earful.RawSubmission.<Clone>$() -> Earful.RawSubmission!
-Earful.RawSubmission.Category.get -> string?
-Earful.RawSubmission.Category.init -> void
-Earful.RawSubmission.ContactEmail.get -> string?
-Earful.RawSubmission.ContactEmail.init -> void
-Earful.RawSubmission.Equals(Earful.RawSubmission? other) -> bool
-Earful.RawSubmission.Files.get -> System.Collections.Generic.IReadOnlyList<byte[]!>!
-Earful.RawSubmission.Files.init -> void
-Earful.RawSubmission.Message.get -> string?
-Earful.RawSubmission.Message.init -> void
-Earful.RawSubmission.Page.get -> string?
-Earful.RawSubmission.Page.init -> void
-Earful.RawSubmission.RawSubmission() -> void
 [EARFUL001]Earful.RedriveFilter
 [EARFUL001]Earful.RedriveFilter.<Clone>$() -> Earful.RedriveFilter!
 [EARFUL001]Earful.RedriveFilter.Deconstruct(out string? Publisher, out string? EventId) -> void
@@ -360,43 +528,6 @@ Earful.RawSubmission.RawSubmission() -> void
 [EARFUL001]Earful.RedriveFilter.RedriveFilter(string? Publisher = null, string? EventId = null) -> void
 [EARFUL001]Earful.ReportEventTypes
 [EARFUL001]Earful.ReportEvents
-Earful.ReportRef
-Earful.SanitizeContext
-Earful.SanitizeContext.<Clone>$() -> Earful.SanitizeContext!
-Earful.SanitizeContext.Deconstruct(out Earful.FeedbackLimits! Limits) -> void
-Earful.SanitizeContext.Equals(Earful.SanitizeContext? other) -> bool
-Earful.SanitizeContext.Limits.get -> Earful.FeedbackLimits!
-Earful.SanitizeContext.Limits.init -> void
-Earful.SanitizeContext.SanitizeContext(Earful.FeedbackLimits! Limits) -> void
-Earful.SanitizeOutcome
-Earful.SanitizeOutcome.<Clone>$() -> Earful.SanitizeOutcome!
-Earful.SanitizeOutcome.Bytes.get -> byte[]?
-Earful.SanitizeOutcome.Bytes.init -> void
-Earful.SanitizeOutcome.Deconstruct(out byte[]? Bytes, out string? Error, out int Width, out int Height, out int Frames) -> void
-Earful.SanitizeOutcome.Equals(Earful.SanitizeOutcome? other) -> bool
-Earful.SanitizeOutcome.Error.get -> string?
-Earful.SanitizeOutcome.Error.init -> void
-Earful.SanitizeOutcome.Frames.get -> int
-Earful.SanitizeOutcome.Frames.init -> void
-Earful.SanitizeOutcome.Height.get -> int
-Earful.SanitizeOutcome.Height.init -> void
-Earful.SanitizeOutcome.IsValid.get -> bool
-Earful.SanitizeOutcome.SanitizeOutcome(byte[]? Bytes, string? Error, int Width, int Height, int Frames) -> void
-Earful.SanitizeOutcome.Width.get -> int
-Earful.SanitizeOutcome.Width.init -> void
-Earful.ScanStatus
-Earful.ScanStatus.Clean = 0 -> Earful.ScanStatus
-Earful.ScanStatus.Error = 2 -> Earful.ScanStatus
-Earful.ScanStatus.Infected = 1 -> Earful.ScanStatus
-Earful.ScanVerdict
-Earful.ScanVerdict.<Clone>$() -> Earful.ScanVerdict!
-Earful.ScanVerdict.Deconstruct(out Earful.ScanStatus Status, out string? Detail) -> void
-Earful.ScanVerdict.Detail.get -> string?
-Earful.ScanVerdict.Detail.init -> void
-Earful.ScanVerdict.Equals(Earful.ScanVerdict? other) -> bool
-Earful.ScanVerdict.ScanVerdict(Earful.ScanStatus Status, string? Detail = null) -> void
-Earful.ScanVerdict.Status.get -> Earful.ScanStatus
-Earful.ScanVerdict.Status.init -> void
 [EARFUL001]Earful.StatusChange
 [EARFUL001]Earful.StatusChange.<Clone>$() -> Earful.StatusChange!
 [EARFUL001]Earful.StatusChange.Actor.get -> string?
@@ -431,59 +562,12 @@ Earful.ScanVerdict.Status.init -> void
 [EARFUL001]Earful.StatusChangeDetails.Reason.get -> string?
 [EARFUL001]Earful.StatusChangeDetails.Reason.init -> void
 [EARFUL001]Earful.StatusChangeDetails.StatusChangeDetails(string? Actor = null, string? Reason = null, System.Collections.Generic.IReadOnlyList<Earful.EventLink!>? Links = null) -> void
-Earful.StoredFile
-Earful.StoredFile.<Clone>$() -> Earful.StoredFile!
-Earful.StoredFile.ContentType.get -> string!
-Earful.StoredFile.ContentType.init -> void
-Earful.StoredFile.Deconstruct(out string! Key, out string! ContentType, out long Size) -> void
-Earful.StoredFile.Equals(Earful.StoredFile? other) -> bool
-Earful.StoredFile.Key.get -> string!
-Earful.StoredFile.Key.init -> void
-Earful.StoredFile.Size.get -> long
-Earful.StoredFile.Size.init -> void
-Earful.StoredFile.StoredFile(string! Key, string! ContentType, long Size) -> void
-Earful.StructuralSanitizer
-Earful.SubmissionContext
-Earful.SubmissionContext.<Clone>$() -> Earful.SubmissionContext!
-Earful.SubmissionContext.Equals(Earful.SubmissionContext? other) -> bool
-Earful.SubmissionContext.ReporterId.get -> string?
-Earful.SubmissionContext.ReporterId.init -> void
-Earful.SubmissionContext.ReporterLabel.get -> string?
-Earful.SubmissionContext.ReporterLabel.init -> void
-Earful.SubmissionContext.SubmissionContext() -> void
-Earful.SubmissionContext.UserAgent.get -> string?
-Earful.SubmissionContext.UserAgent.init -> void
-Earful.SubmitResult
-Earful.SubmitResult.Accepted
-Earful.SubmitResult.Accepted.Accepted(System.Guid Id) -> void
-Earful.SubmitResult.Accepted.Deconstruct(out System.Guid Id) -> void
-Earful.SubmitResult.Accepted.Equals(Earful.SubmitResult.Accepted? other) -> bool
-Earful.SubmitResult.Accepted.Id.get -> System.Guid
-Earful.SubmitResult.Accepted.Id.init -> void
-Earful.SubmitResult.Invalid
-Earful.SubmitResult.Invalid.Deconstruct(out System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
-Earful.SubmitResult.Invalid.Equals(Earful.SubmitResult.Invalid? other) -> bool
-Earful.SubmitResult.Invalid.Errors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
-Earful.SubmitResult.Invalid.Errors.init -> void
-Earful.SubmitResult.Invalid.Invalid(System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
-Earful.SubmitResult.SubmitResult(Earful.SubmitResult! original) -> void
-Earful.Testing.FailingFileStore
-Earful.Testing.FailingFileStore.FailingFileStore() -> void
-Earful.Testing.FailingFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
-Earful.Testing.FailingNotifier
-Earful.Testing.FailingNotifier.FailingNotifier() -> void
-Earful.Testing.FailingNotifier.Name.get -> string!
-Earful.Testing.FailingNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Testing.FixedScanner
-Earful.Testing.FixedScanner.FixedScanner(Earful.ScanVerdict! verdict) -> void
-Earful.Testing.FixedScanner.FixedScanner(System.Exception! exception) -> void
-Earful.Testing.FixedScanner.Name.get -> string!
-Earful.Testing.FixedScanner.ScanAsync(Earful.AcceptedFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.ScanVerdict!>!
-Earful.Testing.FixedScanner.Scanned.get -> System.Collections.Concurrent.ConcurrentQueue<Earful.AcceptedFile!>!
 [EARFUL001]Earful.Testing.MemoryDelivery
 [EARFUL001]Earful.Testing.MemoryDelivery.<Clone>$() -> Earful.Testing.MemoryDelivery!
 [EARFUL001]Earful.Testing.MemoryDelivery.Attempts.get -> int
 [EARFUL001]Earful.Testing.MemoryDelivery.Attempts.set -> void
+[EARFUL001]Earful.Testing.MemoryDelivery.DeliveredAt.get -> System.DateTimeOffset?
+[EARFUL001]Earful.Testing.MemoryDelivery.DeliveredAt.set -> void
 [EARFUL001]Earful.Testing.MemoryDelivery.Entry.get -> Earful.OutboxEntry!
 [EARFUL001]Earful.Testing.MemoryDelivery.Entry.init -> void
 [EARFUL001]Earful.Testing.MemoryDelivery.Equals(Earful.Testing.MemoryDelivery? other) -> bool
@@ -502,35 +586,7 @@ Earful.Testing.FixedScanner.Scanned.get -> System.Collections.Concurrent.Concurr
 [EARFUL001]Earful.Testing.MemoryDelivery.Sequence.init -> void
 [EARFUL001]Earful.Testing.MemoryDelivery.State.get -> string!
 [EARFUL001]Earful.Testing.MemoryDelivery.State.set -> void
-Earful.Testing.MemoryFeedbackStore
-Earful.Testing.MemoryFeedbackStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
-Earful.Testing.MemoryFeedbackStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
-Earful.Testing.MemoryFeedbackStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
-Earful.Testing.MemoryFeedbackStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
-Earful.Testing.MemoryFeedbackStore.ListAsync(string? status = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.FeedbackReport!>!>!
-Earful.Testing.MemoryFeedbackStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFeedbackStore.MemoryFeedbackStore() -> void
 [EARFUL001]Earful.Testing.MemoryFeedbackStore.Outbox.get -> System.Collections.Concurrent.ConcurrentDictionary<(string! EventId, string! Publisher), Earful.Testing.MemoryDelivery!>!
-Earful.Testing.MemoryFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-Earful.Testing.MemoryFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFeedbackStore.Reports.get -> System.Collections.Concurrent.ConcurrentDictionary<System.Guid, Earful.FeedbackReport!>!
-Earful.Testing.MemoryFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Testing.MemoryFeedbackStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Testing.MemoryFeedbackStore.SetStatusAsync(System.Guid id, string! status, string? resolution = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFeedbackStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-Earful.Testing.MemoryFileStore
-Earful.Testing.MemoryFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Testing.MemoryFileStore.Files.get -> System.Collections.Concurrent.ConcurrentDictionary<string!, (string! ContentType, byte[]! Bytes)>!
-Earful.Testing.MemoryFileStore.MemoryFileStore() -> void
-Earful.Testing.MemoryFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
-Earful.Testing.MemoryFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
-Earful.Testing.RecordingNotifier
-Earful.Testing.RecordingNotifier.Name.get -> string!
-Earful.Testing.RecordingNotifier.Notifications.get -> System.Collections.Concurrent.ConcurrentQueue<Earful.FeedbackNotification!>!
-Earful.Testing.RecordingNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Testing.RecordingNotifier.RecordingNotifier() -> void
 [EARFUL001]Earful.Testing.RecordingPublisher
 [EARFUL001]Earful.Testing.RecordingPublisher.Down.get -> bool
 [EARFUL001]Earful.Testing.RecordingPublisher.Down.set -> void
@@ -539,72 +595,82 @@ Earful.Testing.RecordingNotifier.RecordingNotifier() -> void
 [EARFUL001]Earful.Testing.RecordingPublisher.Name.get -> string!
 [EARFUL001]Earful.Testing.RecordingPublisher.PublishAsync(Earful.OutboxEvent! outboxEvent, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 [EARFUL001]Earful.Testing.RecordingPublisher.RecordingPublisher(string! name = "recording", bool includeContactEmail = false) -> void
-Earful.Testing.SampleFiles
-Earful.TokenBucketRateLimiter
-Earful.TokenBucketRateLimiter.Reset() -> void
-Earful.TokenBucketRateLimiter.TakeAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Earful.RateLimitDecision>
-Earful.TokenBucketRateLimiter.TokenBucketRateLimiter(double capacity, double refillPerSecond, int maxKeys = 10000, System.TimeProvider? timeProvider = null) -> void
 [EARFUL001]Earful.TriageStoreEventExtensions
-Earful.ValidSubmission
-Earful.ValidSubmission.<Clone>$() -> Earful.ValidSubmission!
-Earful.ValidSubmission.Category.get -> string!
-Earful.ValidSubmission.Category.init -> void
-Earful.ValidSubmission.ContactEmail.get -> string?
-Earful.ValidSubmission.ContactEmail.init -> void
-Earful.ValidSubmission.Deconstruct(out string! Category, out string! Message, out string? ContactEmail, out string? Page, out System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! Files) -> void
-Earful.ValidSubmission.Equals(Earful.ValidSubmission? other) -> bool
-Earful.ValidSubmission.Files.get -> System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>!
-Earful.ValidSubmission.Files.init -> void
-Earful.ValidSubmission.Message.get -> string!
-Earful.ValidSubmission.Message.init -> void
-Earful.ValidSubmission.Page.get -> string?
-Earful.ValidSubmission.Page.init -> void
-Earful.ValidSubmission.ValidSubmission(string! Category, string! Message, string? ContactEmail, string? Page, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! Files) -> void
-Earful.ValidationOutcome
-Earful.ValidationOutcome.<Clone>$() -> Earful.ValidationOutcome!
-Earful.ValidationOutcome.Deconstruct(out Earful.ValidSubmission? Value, out System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
-Earful.ValidationOutcome.Equals(Earful.ValidationOutcome? other) -> bool
-Earful.ValidationOutcome.Errors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
-Earful.ValidationOutcome.Errors.init -> void
-Earful.ValidationOutcome.IsValid.get -> bool
-Earful.ValidationOutcome.ValidationOutcome(Earful.ValidSubmission? Value, System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! Errors) -> void
-Earful.ValidationOutcome.Value.get -> Earful.ValidSubmission?
-Earful.ValidationOutcome.Value.init -> void
-Microsoft.Extensions.DependencyInjection.EarfulBuilder
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.<Clone>$() -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 [EARFUL001]Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddEventPublisher<TPublisher>(System.Func<System.IServiceProvider!, TPublisher!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 [EARFUL001]Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddFileSanitizer<TSanitizer>(System.Func<System.IServiceProvider!, TSanitizer!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddFileStore<TFiles>(System.Func<System.IServiceProvider!, TFiles!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddNotifier<TNotifier>(System.Func<System.IServiceProvider!, TNotifier!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.AddStore<TStore>(System.Func<System.IServiceProvider!, TStore!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.Deconstruct(out Microsoft.Extensions.DependencyInjection.IServiceCollection! Services) -> void
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.EarfulBuilder(Microsoft.Extensions.DependencyInjection.IServiceCollection! Services) -> void
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.Equals(Microsoft.Extensions.DependencyInjection.EarfulBuilder? other) -> bool
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.init -> void
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseDispatcher(Earful.IFeedbackDispatcher! dispatcher) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 [EARFUL001]Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseFileScanner<TScanner>(System.Func<System.IServiceProvider!, TScanner!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseRateLimiter(Earful.IFeedbackRateLimiter! limiter) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
-Microsoft.Extensions.DependencyInjection.EarfulOptions
-Microsoft.Extensions.DependencyInjection.EarfulOptions.EarfulOptions() -> void
 [EARFUL001]Microsoft.Extensions.DependencyInjection.EarfulOptions.Events.get -> Earful.EventOptions!
-Microsoft.Extensions.DependencyInjection.EarfulOptions.Queue.get -> Earful.NotificationQueueOptions!
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitCapacity.get -> double
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitCapacity.set -> void
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitEnabled.get -> bool
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitEnabled.set -> void
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitRefillPerSecond.get -> double
-Microsoft.Extensions.DependencyInjection.EarfulOptions.RateLimitRefillPerSecond.set -> void
-Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions
+[EARFUL001]const Earful.EventRelay.MeterName = "Earful" -> string!
+[EARFUL001]const Earful.ReportEventTypes.Created = "dev.earful.report.created.v1" -> string!
+[EARFUL001]const Earful.ReportEventTypes.StatusChanged = "dev.earful.report.status_changed.v1" -> string!
+[EARFUL001]override Earful.ClaimedDelivery.Equals(object? obj) -> bool
+[EARFUL001]override Earful.ClaimedDelivery.GetHashCode() -> int
+[EARFUL001]override Earful.ClaimedDelivery.ToString() -> string!
+[EARFUL001]override Earful.EventLink.Equals(object? obj) -> bool
+[EARFUL001]override Earful.EventLink.GetHashCode() -> int
+[EARFUL001]override Earful.EventLink.ToString() -> string!
+[EARFUL001]override Earful.OutboxEntry.Equals(object? obj) -> bool
+[EARFUL001]override Earful.OutboxEntry.GetHashCode() -> int
+[EARFUL001]override Earful.OutboxEntry.ToString() -> string!
+[EARFUL001]override Earful.OutboxEvent.Equals(object? obj) -> bool
+[EARFUL001]override Earful.OutboxEvent.GetHashCode() -> int
+[EARFUL001]override Earful.OutboxEvent.ToString() -> string!
+[EARFUL001]override Earful.OutboxStats.Equals(object? obj) -> bool
+[EARFUL001]override Earful.OutboxStats.GetHashCode() -> int
+[EARFUL001]override Earful.OutboxStats.ToString() -> string!
+[EARFUL001]override Earful.PublisherPass.Equals(object? obj) -> bool
+[EARFUL001]override Earful.PublisherPass.GetHashCode() -> int
+[EARFUL001]override Earful.PublisherPass.ToString() -> string!
+[EARFUL001]override Earful.RedriveFilter.Equals(object? obj) -> bool
+[EARFUL001]override Earful.RedriveFilter.GetHashCode() -> int
+[EARFUL001]override Earful.RedriveFilter.ToString() -> string!
+[EARFUL001]override Earful.StatusChange.Equals(object? obj) -> bool
+[EARFUL001]override Earful.StatusChange.GetHashCode() -> int
+[EARFUL001]override Earful.StatusChange.ToString() -> string!
+[EARFUL001]override Earful.StatusChangeDetails.Equals(object? obj) -> bool
+[EARFUL001]override Earful.StatusChangeDetails.GetHashCode() -> int
+[EARFUL001]override Earful.StatusChangeDetails.ToString() -> string!
+[EARFUL001]override Earful.Testing.MemoryDelivery.Equals(object? obj) -> bool
+[EARFUL001]override Earful.Testing.MemoryDelivery.GetHashCode() -> int
+[EARFUL001]override Earful.Testing.MemoryDelivery.ToString() -> string!
+[EARFUL001]static Earful.ClaimedDelivery.operator !=(Earful.ClaimedDelivery? left, Earful.ClaimedDelivery? right) -> bool
+[EARFUL001]static Earful.ClaimedDelivery.operator ==(Earful.ClaimedDelivery? left, Earful.ClaimedDelivery? right) -> bool
+[EARFUL001]static Earful.EventLink.operator !=(Earful.EventLink? left, Earful.EventLink? right) -> bool
+[EARFUL001]static Earful.EventLink.operator ==(Earful.EventLink? left, Earful.EventLink? right) -> bool
+[EARFUL001]static Earful.EventRelay.BackoffDelay(int attempts, System.TimeSpan backoffBase, System.TimeSpan backoffMax, double random) -> System.TimeSpan
+[EARFUL001]static Earful.EventingStore.Wrap(Earful.IFeedbackStore! store, System.Collections.Generic.IReadOnlyList<Earful.IEventPublisher!>! publishers, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> Earful.IFeedbackStore!
+[EARFUL001]static Earful.OutboxEntry.operator !=(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
+[EARFUL001]static Earful.OutboxEntry.operator ==(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
+[EARFUL001]static Earful.OutboxEvent.operator !=(Earful.OutboxEvent? left, Earful.OutboxEvent? right) -> bool
+[EARFUL001]static Earful.OutboxEvent.operator ==(Earful.OutboxEvent? left, Earful.OutboxEvent? right) -> bool
+[EARFUL001]static Earful.OutboxStats.operator !=(Earful.OutboxStats? left, Earful.OutboxStats? right) -> bool
+[EARFUL001]static Earful.OutboxStats.operator ==(Earful.OutboxStats? left, Earful.OutboxStats? right) -> bool
+[EARFUL001]static Earful.PublisherPass.operator !=(Earful.PublisherPass? left, Earful.PublisherPass? right) -> bool
+[EARFUL001]static Earful.PublisherPass.operator ==(Earful.PublisherPass? left, Earful.PublisherPass? right) -> bool
+[EARFUL001]static Earful.RedriveFilter.operator !=(Earful.RedriveFilter? left, Earful.RedriveFilter? right) -> bool
+[EARFUL001]static Earful.RedriveFilter.operator ==(Earful.RedriveFilter? left, Earful.RedriveFilter? right) -> bool
+[EARFUL001]static Earful.ReportEventTypes.SchemaOf(string! type) -> string!
+[EARFUL001]static Earful.ReportEvents.Anonymize(string! json) -> string!
+[EARFUL001]static Earful.ReportEvents.Created(Earful.FeedbackReport! report, string! source, bool includeContactEmail = false) -> string!
+[EARFUL001]static Earful.ReportEvents.EventId(System.Guid reportId, string! type, int sequence) -> string!
+[EARFUL001]static Earful.ReportEvents.StatusChanged(Earful.StatusChange! change, string! source) -> string!
+[EARFUL001]static Earful.StatusChange.operator !=(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
+[EARFUL001]static Earful.StatusChange.operator ==(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
+[EARFUL001]static Earful.StatusChangeDetails.operator !=(Earful.StatusChangeDetails? left, Earful.StatusChangeDetails? right) -> bool
+[EARFUL001]static Earful.StatusChangeDetails.operator ==(Earful.StatusChangeDetails? left, Earful.StatusChangeDetails? right) -> bool
+[EARFUL001]static Earful.Testing.MemoryDelivery.operator !=(Earful.Testing.MemoryDelivery? left, Earful.Testing.MemoryDelivery? right) -> bool
+[EARFUL001]static Earful.Testing.MemoryDelivery.operator ==(Earful.Testing.MemoryDelivery? left, Earful.Testing.MemoryDelivery? right) -> bool
+[EARFUL001]static Earful.TriageStoreEventExtensions.SetStatusAsync(this Earful.ITriageStore! store, System.Guid id, string! status, string? resolution, Earful.StatusChangeDetails! details, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 abstract Earful.SubmitResult.<Clone>$() -> Earful.SubmitResult!
 const Earful.AttachmentWarnings.AllowMetadataTracks = "earful: DANGER dangerouslyAllowMetadataTracks is on. The samples of video timed-metadata tracks (GoPro GPMF, Android camm, QuickTime mebx) are kept instead of zeroed, so the GPS positions and sensor readings in them reach your storage and your chat. See docs/attachment-security.md." -> string!
 const Earful.AttachmentWarnings.FailOpenOnScanError = "earful: DANGER dangerouslyFailOpenOnScanError is on. When the virus scanner fails or times out, files are stored and forwarded unscanned. See docs/attachment-security.md." -> string!
 const Earful.AttachmentWarnings.KeepOriginalFiles = "earful: DANGER dangerouslyKeepOriginalFiles is on. Attachments are stored and forwarded exactly as uploaded: EXIF and GPS location, XMP, comments and any payload appended after the picture (polyglots) reach your storage, your chat and everyone who opens them. See docs/attachment-security.md." -> string!
 const Earful.AttachmentWarnings.SkipDimensionLimits = "earful: DANGER dangerouslySkipDimensionLimits is on. Pictures and videos declaring huge dimensions or thousands of frames are accepted, so a few kilobytes can make whatever decodes them (thumbnailers, chat clients, browsers) run out of memory. See docs/attachment-security.md." -> string!
 const Earful.EarfulDiagnostics.ExperimentalAttachments = "EARFUL001" -> string!
-[EARFUL001]const Earful.EventRelay.MeterName = "Earful" -> string!
 const Earful.FeedbackStatus.Addressed = "addressed" -> string!
+const Earful.FeedbackStatus.Declined = "declined" -> string!
 const Earful.FeedbackStatus.Dismissed = "dismissed" -> string!
+const Earful.FeedbackStatus.InProgress = "in_progress" -> string!
 const Earful.FeedbackStatus.New = "new" -> string!
 const Earful.MessageKeys.ContactEmailInvalid = "contactEmail.invalid" -> string!
 const Earful.MessageKeys.FileAnimationTooLarge = "file.animationTooLarge" -> string!
@@ -627,20 +693,12 @@ const Earful.MessageKeys.RequestMalformed = "request.malformed" -> string!
 const Earful.MessageKeys.RequestRateLimited = "request.rateLimited" -> string!
 const Earful.MessageKeys.RequestTooLarge = "request.tooLarge" -> string!
 const Earful.MessageKeys.RequestUnsupportedMediaType = "request.unsupportedMediaType" -> string!
-[EARFUL001]const Earful.ReportEventTypes.Created = "dev.earful.report.created.v1" -> string!
-[EARFUL001]const Earful.ReportEventTypes.StatusChanged = "dev.earful.report.status_changed.v1" -> string!
 override Earful.AcceptedFile.Equals(object? obj) -> bool
 override Earful.AcceptedFile.GetHashCode() -> int
 override Earful.AcceptedFile.ToString() -> string!
 override Earful.AnonymizeResult.Equals(object? obj) -> bool
 override Earful.AnonymizeResult.GetHashCode() -> int
 override Earful.AnonymizeResult.ToString() -> string!
-[EARFUL001]override Earful.ClaimedDelivery.Equals(object? obj) -> bool
-[EARFUL001]override Earful.ClaimedDelivery.GetHashCode() -> int
-[EARFUL001]override Earful.ClaimedDelivery.ToString() -> string!
-[EARFUL001]override Earful.EventLink.Equals(object? obj) -> bool
-[EARFUL001]override Earful.EventLink.GetHashCode() -> int
-[EARFUL001]override Earful.EventLink.ToString() -> string!
 override Earful.FeedbackLimits.Equals(object? obj) -> bool
 override Earful.FeedbackLimits.GetHashCode() -> int
 override Earful.FeedbackLimits.ToString() -> string!
@@ -653,25 +711,10 @@ override Earful.FeedbackReport.ToString() -> string!
 override Earful.NotificationFile.Equals(object? obj) -> bool
 override Earful.NotificationFile.GetHashCode() -> int
 override Earful.NotificationFile.ToString() -> string!
-[EARFUL001]override Earful.OutboxEntry.Equals(object? obj) -> bool
-[EARFUL001]override Earful.OutboxEntry.GetHashCode() -> int
-[EARFUL001]override Earful.OutboxEntry.ToString() -> string!
-[EARFUL001]override Earful.OutboxEvent.Equals(object? obj) -> bool
-[EARFUL001]override Earful.OutboxEvent.GetHashCode() -> int
-[EARFUL001]override Earful.OutboxEvent.ToString() -> string!
-[EARFUL001]override Earful.OutboxStats.Equals(object? obj) -> bool
-[EARFUL001]override Earful.OutboxStats.GetHashCode() -> int
-[EARFUL001]override Earful.OutboxStats.ToString() -> string!
-[EARFUL001]override Earful.PublisherPass.Equals(object? obj) -> bool
-[EARFUL001]override Earful.PublisherPass.GetHashCode() -> int
-[EARFUL001]override Earful.PublisherPass.ToString() -> string!
 override Earful.RateLimitDecision.GetHashCode() -> int
 override Earful.RawSubmission.Equals(object? obj) -> bool
 override Earful.RawSubmission.GetHashCode() -> int
 override Earful.RawSubmission.ToString() -> string!
-[EARFUL001]override Earful.RedriveFilter.Equals(object? obj) -> bool
-[EARFUL001]override Earful.RedriveFilter.GetHashCode() -> int
-[EARFUL001]override Earful.RedriveFilter.ToString() -> string!
 override Earful.SanitizeContext.Equals(object? obj) -> bool
 override Earful.SanitizeContext.GetHashCode() -> int
 override Earful.SanitizeContext.ToString() -> string!
@@ -681,12 +724,6 @@ override Earful.SanitizeOutcome.ToString() -> string!
 override Earful.ScanVerdict.Equals(object? obj) -> bool
 override Earful.ScanVerdict.GetHashCode() -> int
 override Earful.ScanVerdict.ToString() -> string!
-[EARFUL001]override Earful.StatusChange.Equals(object? obj) -> bool
-[EARFUL001]override Earful.StatusChange.GetHashCode() -> int
-[EARFUL001]override Earful.StatusChange.ToString() -> string!
-[EARFUL001]override Earful.StatusChangeDetails.Equals(object? obj) -> bool
-[EARFUL001]override Earful.StatusChangeDetails.GetHashCode() -> int
-[EARFUL001]override Earful.StatusChangeDetails.ToString() -> string!
 override Earful.StoredFile.Equals(object? obj) -> bool
 override Earful.StoredFile.GetHashCode() -> int
 override Earful.StoredFile.ToString() -> string!
@@ -704,9 +741,6 @@ override Earful.SubmitResult.Invalid.Equals(object? obj) -> bool
 override Earful.SubmitResult.Invalid.GetHashCode() -> int
 override Earful.SubmitResult.Invalid.ToString() -> string!
 override Earful.SubmitResult.ToString() -> string!
-[EARFUL001]override Earful.Testing.MemoryDelivery.Equals(object? obj) -> bool
-[EARFUL001]override Earful.Testing.MemoryDelivery.GetHashCode() -> int
-[EARFUL001]override Earful.Testing.MemoryDelivery.ToString() -> string!
 override Earful.ValidSubmission.Equals(object? obj) -> bool
 override Earful.ValidSubmission.GetHashCode() -> int
 override Earful.ValidSubmission.ToString() -> string!
@@ -723,12 +757,6 @@ static Earful.AcceptedFile.operator ==(Earful.AcceptedFile? left, Earful.Accepte
 static Earful.AnonymizeResult.operator !=(Earful.AnonymizeResult? left, Earful.AnonymizeResult? right) -> bool
 static Earful.AnonymizeResult.operator ==(Earful.AnonymizeResult? left, Earful.AnonymizeResult? right) -> bool
 static Earful.AttachmentHeaders.For(Earful.StoredFile! file) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
-[EARFUL001]static Earful.ClaimedDelivery.operator !=(Earful.ClaimedDelivery? left, Earful.ClaimedDelivery? right) -> bool
-[EARFUL001]static Earful.ClaimedDelivery.operator ==(Earful.ClaimedDelivery? left, Earful.ClaimedDelivery? right) -> bool
-[EARFUL001]static Earful.EventLink.operator !=(Earful.EventLink? left, Earful.EventLink? right) -> bool
-[EARFUL001]static Earful.EventLink.operator ==(Earful.EventLink? left, Earful.EventLink? right) -> bool
-[EARFUL001]static Earful.EventRelay.BackoffDelay(int attempts, System.TimeSpan backoffBase, System.TimeSpan backoffMax, double random) -> System.TimeSpan
-[EARFUL001]static Earful.EventingStore.Wrap(Earful.IFeedbackStore! store, System.Collections.Generic.IReadOnlyList<Earful.IEventPublisher!>! publishers, Earful.EventOptions! options, System.TimeProvider? timeProvider = null) -> Earful.IFeedbackStore!
 static Earful.FeedbackLimits.Default.get -> Earful.FeedbackLimits!
 static Earful.FeedbackLimits.FormatMB(long bytes) -> string!
 static Earful.FeedbackLimits.FormatMegapixels(long pixels) -> string!
@@ -741,6 +769,8 @@ static Earful.FeedbackNotification.operator !=(Earful.FeedbackNotification? left
 static Earful.FeedbackNotification.operator ==(Earful.FeedbackNotification? left, Earful.FeedbackNotification? right) -> bool
 static Earful.FeedbackReport.operator !=(Earful.FeedbackReport? left, Earful.FeedbackReport? right) -> bool
 static Earful.FeedbackReport.operator ==(Earful.FeedbackReport? left, Earful.FeedbackReport? right) -> bool
+static Earful.FeedbackStatus.All.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Earful.FeedbackStatus.IsOpen(string? status) -> bool
 static Earful.FeedbackStatus.IsValid(string? status) -> bool
 static Earful.FeedbackValidator.EmailPattern() -> System.Text.RegularExpressions.Regex!
 static Earful.FeedbackValidator.NormaliseCategory(string? value, System.Collections.Generic.IReadOnlyList<string!>? categories = null) -> string!
@@ -756,26 +786,11 @@ static Earful.NotificationFile.operator !=(Earful.NotificationFile? left, Earful
 static Earful.NotificationFile.operator ==(Earful.NotificationFile? left, Earful.NotificationFile? right) -> bool
 static Earful.NotificationText.Fields(Earful.FeedbackNotification! notification) -> System.Collections.Generic.IReadOnlyList<(string! Label, string! Value)>!
 static Earful.NotificationText.Render(Earful.FeedbackNotification! notification) -> string!
-[EARFUL001]static Earful.OutboxEntry.operator !=(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
-[EARFUL001]static Earful.OutboxEntry.operator ==(Earful.OutboxEntry? left, Earful.OutboxEntry? right) -> bool
-[EARFUL001]static Earful.OutboxEvent.operator !=(Earful.OutboxEvent? left, Earful.OutboxEvent? right) -> bool
-[EARFUL001]static Earful.OutboxEvent.operator ==(Earful.OutboxEvent? left, Earful.OutboxEvent? right) -> bool
-[EARFUL001]static Earful.OutboxStats.operator !=(Earful.OutboxStats? left, Earful.OutboxStats? right) -> bool
-[EARFUL001]static Earful.OutboxStats.operator ==(Earful.OutboxStats? left, Earful.OutboxStats? right) -> bool
-[EARFUL001]static Earful.PublisherPass.operator !=(Earful.PublisherPass? left, Earful.PublisherPass? right) -> bool
-[EARFUL001]static Earful.PublisherPass.operator ==(Earful.PublisherPass? left, Earful.PublisherPass? right) -> bool
 static Earful.RateLimitDecision.Allow.get -> Earful.RateLimitDecision
 static Earful.RateLimitDecision.operator !=(Earful.RateLimitDecision left, Earful.RateLimitDecision right) -> bool
 static Earful.RateLimitDecision.operator ==(Earful.RateLimitDecision left, Earful.RateLimitDecision right) -> bool
 static Earful.RawSubmission.operator !=(Earful.RawSubmission? left, Earful.RawSubmission? right) -> bool
 static Earful.RawSubmission.operator ==(Earful.RawSubmission? left, Earful.RawSubmission? right) -> bool
-[EARFUL001]static Earful.RedriveFilter.operator !=(Earful.RedriveFilter? left, Earful.RedriveFilter? right) -> bool
-[EARFUL001]static Earful.RedriveFilter.operator ==(Earful.RedriveFilter? left, Earful.RedriveFilter? right) -> bool
-[EARFUL001]static Earful.ReportEventTypes.SchemaOf(string! type) -> string!
-[EARFUL001]static Earful.ReportEvents.Anonymize(string! json) -> string!
-[EARFUL001]static Earful.ReportEvents.Created(Earful.FeedbackReport! report, string! source, bool includeContactEmail = false) -> string!
-[EARFUL001]static Earful.ReportEvents.EventId(System.Guid reportId, string! type, int sequence) -> string!
-[EARFUL001]static Earful.ReportEvents.StatusChanged(Earful.StatusChange! change, string! source) -> string!
 static Earful.ReportRef.ToIdPrefix(string? value) -> string?
 static Earful.SanitizeContext.operator !=(Earful.SanitizeContext? left, Earful.SanitizeContext? right) -> bool
 static Earful.SanitizeContext.operator ==(Earful.SanitizeContext? left, Earful.SanitizeContext? right) -> bool
@@ -784,10 +799,6 @@ static Earful.SanitizeOutcome.operator ==(Earful.SanitizeOutcome? left, Earful.S
 static Earful.ScanVerdict.Clean.get -> Earful.ScanVerdict!
 static Earful.ScanVerdict.operator !=(Earful.ScanVerdict? left, Earful.ScanVerdict? right) -> bool
 static Earful.ScanVerdict.operator ==(Earful.ScanVerdict? left, Earful.ScanVerdict? right) -> bool
-[EARFUL001]static Earful.StatusChange.operator !=(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
-[EARFUL001]static Earful.StatusChange.operator ==(Earful.StatusChange? left, Earful.StatusChange? right) -> bool
-[EARFUL001]static Earful.StatusChangeDetails.operator !=(Earful.StatusChangeDetails? left, Earful.StatusChangeDetails? right) -> bool
-[EARFUL001]static Earful.StatusChangeDetails.operator ==(Earful.StatusChangeDetails? left, Earful.StatusChangeDetails? right) -> bool
 static Earful.StoredFile.operator !=(Earful.StoredFile? left, Earful.StoredFile? right) -> bool
 static Earful.StoredFile.operator ==(Earful.StoredFile? left, Earful.StoredFile? right) -> bool
 static Earful.StructuralSanitizer.Sanitize(Earful.FileKind kind, byte[]! bytes, Earful.FeedbackLimits! limits, bool skipDimensionLimits = false, bool allowMetadataTracks = false) -> Earful.SanitizeOutcome!
@@ -799,11 +810,8 @@ static Earful.SubmitResult.Invalid.operator !=(Earful.SubmitResult.Invalid? left
 static Earful.SubmitResult.Invalid.operator ==(Earful.SubmitResult.Invalid? left, Earful.SubmitResult.Invalid? right) -> bool
 static Earful.SubmitResult.operator !=(Earful.SubmitResult? left, Earful.SubmitResult? right) -> bool
 static Earful.SubmitResult.operator ==(Earful.SubmitResult? left, Earful.SubmitResult? right) -> bool
-[EARFUL001]static Earful.Testing.MemoryDelivery.operator !=(Earful.Testing.MemoryDelivery? left, Earful.Testing.MemoryDelivery? right) -> bool
-[EARFUL001]static Earful.Testing.MemoryDelivery.operator ==(Earful.Testing.MemoryDelivery? left, Earful.Testing.MemoryDelivery? right) -> bool
 static Earful.Testing.SampleFiles.Create(Earful.FileKind kind, int? size = null) -> byte[]!
 static Earful.Testing.SampleFiles.MinimumSize(Earful.FileKind kind) -> int
-[EARFUL001]static Earful.TriageStoreEventExtensions.SetStatusAsync(this Earful.ITriageStore! store, System.Guid id, string! status, string? resolution, Earful.StatusChangeDetails! details, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static Earful.ValidSubmission.operator !=(Earful.ValidSubmission? left, Earful.ValidSubmission? right) -> bool
 static Earful.ValidSubmission.operator ==(Earful.ValidSubmission? left, Earful.ValidSubmission? right) -> bool
 static Earful.ValidationOutcome.operator !=(Earful.ValidationOutcome? left, Earful.ValidationOutcome? right) -> bool

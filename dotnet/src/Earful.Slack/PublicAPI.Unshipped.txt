@@ -1,16 +1,1 @@
 #nullable enable
-Earful.Slack.SlackNotifier
-Earful.Slack.SlackNotifier.Name.get -> string!
-Earful.Slack.SlackNotifier.NotifyAsync(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Earful.Slack.SlackNotifier.SlackNotifier(System.Net.Http.HttpClient! http, Earful.Slack.SlackNotifierOptions! options, Microsoft.Extensions.Logging.ILogger<Earful.Slack.SlackNotifier!>? logger = null) -> void
-Earful.Slack.SlackNotifierOptions
-Earful.Slack.SlackNotifierOptions.SlackNotifierOptions() -> void
-Earful.Slack.SlackNotifierOptions.Timeout.get -> System.TimeSpan
-Earful.Slack.SlackNotifierOptions.Timeout.set -> void
-Earful.Slack.SlackNotifierOptions.WebhookUrl.get -> string?
-Earful.Slack.SlackNotifierOptions.WebhookUrl.set -> void
-Earful.Slack.SlackPayload
-Microsoft.Extensions.DependencyInjection.SlackEarfulBuilderExtensions
-static Earful.Slack.SlackPayload.Build(Earful.FeedbackNotification! notification) -> string!
-static Earful.Slack.SlackPayload.Escape(string! text) -> string!
-static Microsoft.Extensions.DependencyInjection.SlackEarfulBuilderExtensions.AddSlackNotifier(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.Slack.SlackNotifierOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
