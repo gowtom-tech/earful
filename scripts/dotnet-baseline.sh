@@ -37,7 +37,10 @@ trap 'git worktree remove --force "$work/src" >/dev/null 2>&1 || true; rm -rf "$
 git worktree add -q --detach "$work/src" "$tag"
 rm -rf "$out"
 mkdir -p "$out"
-dotnet pack "$work/src/dotnet/Earful.slnx" -c Release -o "$root/$out" --nologo -v quiet -p:ContinuousIntegrationBuild=true
+# The release being packed was validated against ITS predecessor when it shipped; checking that again
+# would need the predecessor's baseline inside this temporary checkout too, and failed every fresh
+# clone after 0.2.2 ("No baseline package at .../0.2.1/...").
+dotnet pack "$work/src/dotnet/Earful.slnx" -c Release -o "$root/$out" --nologo -v quiet -p:ContinuousIntegrationBuild=true -p:DisablePackageBaselineValidation=true
 touch "$out/.complete"
 echo "baseline $version: packed from $tag into $out"
 ls "$out"
