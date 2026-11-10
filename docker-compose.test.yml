@@ -27,7 +27,7 @@ services:
     ports: ["33310:3310"]
   # Event publishers over AMQP 1.0 (pnpm test:adapters, dotnet IntegrationTests).
   rabbitmq:
-    image: rabbitmq:4.3.6-management-alpine
+    image: rabbitmq:4.4.0-management-alpine
     environment: { RABBITMQ_DEFAULT_USER: earful, RABBITMQ_DEFAULT_PASS: earful }
     ports: ["56782:5672", "15782:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, retries: 30 }
