@@ -18,18 +18,20 @@ namespace Earful.Tests;
 public sealed class TriageEndpointTests : IAsyncDisposable
 {
     private readonly MemoryFeedbackStore _store = new();
+    private readonly MemoryFileStore _files = new();
     private WebApplication? _app;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<HttpClient> StartAsync(Action<TriageEndpointOptions> configure, bool events = false)
+    private async Task<HttpClient> StartAsync(Action<TriageEndpointOptions> configure, bool events = false, bool files = true)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         var earful = builder.Services.AddEarful(o => o.Events.Source = "https://shop.example")
             .AddStore(_ => _store)
-            .AddFileStore(_ => new MemoryFileStore())
             .UseDispatcher(InlineDispatcher.Instance);
+        if (files)
+            earful.AddFileStore(_ => _files);
         if (events)
             earful.AddEventPublisher(_ => new RecordingPublisher("agent"));
         _app = builder.Build();
@@ -100,6 +102,171 @@ public sealed class TriageEndpointTests : IAsyncDisposable
         Assert.Equal("agent:devbox", data.GetProperty("actor").GetString());
         Assert.Equal("A small, safe change", data.GetProperty("reason").GetString());
         Assert.Equal("https://github.com/example/repo/pull/7", data.GetProperty("links")[0].GetProperty("href").GetString());
+    }
+
+    private static HttpRequestMessage Post(string path, string body, string token = "t") =>
+        new(HttpMethod.Post, new Uri(path, UriKind.Relative))
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
+
+    private async Task<FeedbackReport> SavedAsync(Func<FeedbackReport, FeedbackReport>? change = null)
+    {
+        var report = (change ?? (r => r))(Report() with { ContactEmail = "private.person@example.com", Page = "/about" });
+        await _store.SaveAsync(report, Ct);
+        return report;
+    }
+
+    [Fact]
+    public async Task Lists_newest_first_by_status_never_with_the_reply_email_and_never_cached()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var older = await SavedAsync(r => r with { CreatedAt = DateTimeOffset.UtcNow.AddHours(-1), Status = FeedbackStatus.Declined });
+        var newer = await SavedAsync();
+
+        var all = await client.SendAsync(Get("/api/triage/reports", "t"), Ct);
+        Assert.Equal("nosniff", all.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("no-store", all.Headers.CacheControl?.ToString());
+        var text = await all.Content.ReadAsStringAsync(Ct);
+        Assert.DoesNotContain("private.person", text, StringComparison.Ordinal);
+        var list = JsonDocument.Parse(text).RootElement;
+        Assert.Equal([newer.Id.ToString("D"), older.Id.ToString("D")], list.EnumerateArray().Select(x => x.GetProperty("id").GetString()));
+        Assert.True(list[0].GetProperty("replyPossible").GetBoolean());
+        Assert.Equal(newer.Id.ToString("N")[..8], list[0].GetProperty("shortRef").GetString());
+
+        var declined = await JsonAsync(await client.SendAsync(Get("/api/triage/reports?status=declined", "t"), Ct));
+        Assert.Equal(older.Id.ToString("D"), Assert.Single(declined.EnumerateArray()).GetProperty("id").GetString());
+        var one = await JsonAsync(await client.SendAsync(Get("/api/triage/reports?limit=1", "t"), Ct));
+        Assert.Single(one.EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData("status=closed", "status")]
+    [InlineData("limit=0", "limit")]
+    [InlineData("limit=201", "limit")]
+    [InlineData("limit=1e2", "limit")]
+    [InlineData("limit=", "limit")]
+    public async Task Refuses_a_bad_filter(string query, string field)
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var response = await client.SendAsync(Get($"/api/triage/reports?{query}", "t"), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True((await JsonAsync(response)).GetProperty("errors").TryGetProperty(field, out _));
+    }
+
+    [Fact]
+    public async Task Finds_by_id_or_short_ref_and_answers_404_otherwise()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var r = await SavedAsync();
+        foreach (var reference in new[] { r.Id.ToString("D"), r.Id.ToString("N")[..8] })
+            Assert.Equal("/about", (await JsonAsync(await client.SendAsync(Get($"/api/triage/reports/{reference}", "t"), Ct))).GetProperty("page").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get($"/api/triage/reports/{Guid.NewGuid()}", "t"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get("/api/triage/elsewhere/x", "t"), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Asks_for_a_bearer_token_before_saying_anything_and_takes_any_case_of_bearer()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var anonymous = await client.GetAsync(new Uri("/api/triage/elsewhere/x", UriKind.Relative), Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal("Bearer", anonymous.Headers.WwwAuthenticate.Single().Scheme);
+        var lower = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/triage/reports", UriKind.Relative));
+        lower.Headers.TryAddWithoutValidation("Authorization", "bearer t");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(lower, Ct)).StatusCode);
+        var basic = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/triage/reports", UriKind.Relative));
+        basic.Headers.TryAddWithoutValidation("Authorization", "Basic dDp0");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(basic, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Serves_files_as_sandboxed_downloads_named_by_position_only()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var id = Guid.NewGuid();
+        var stored = await _files.SaveAsync(id, [new AcceptedFile(0, FileKind.Png, SampleFiles.Create(FileKind.Png, 300))], Ct);
+        await _store.SaveAsync(Report() with { Id = id, Files = stored }, Ct);
+
+        var response = await client.SendAsync(Get($"/api/triage/reports/{id}/files/1", "t"), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment; filename=\"1.png\"", response.Content.Headers.ContentDisposition?.ToString());
+        Assert.Equal("default-src 'none'; sandbox", response.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal(SampleFiles.Create(FileKind.Png, 300), await response.Content.ReadAsByteArrayAsync(Ct));
+        foreach (var n in new[] { "0", "2", "x", "1e0" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get($"/api/triage/reports/{id}/files/{n}", "t"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get($"/api/triage/reports/{Guid.NewGuid()}/files/1", "t"), Ct)).StatusCode);
+        await _files.DeleteAsync([stored[0].Key], Ct);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get($"/api/triage/reports/{id}/files/1", "t"), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Answers_404_for_files_when_there_is_no_file_store()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"), files: false);
+        var r = await SavedAsync(x => x with { Files = [new StoredFile("k/1.png", "image/png", 3)] });
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Get($"/api/triage/reports/{r.Id}/files/1", "t"), Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("not json", "body")]
+    [InlineData("[]", "body")]
+    [InlineData("{}", "status")]
+    [InlineData("""{"status":7}""", "status")]
+    [InlineData("""{"status":"closed"}""", "status")]
+    [InlineData("""{"status":"declined","resolution":5}""", "resolution")]
+    [InlineData("""{"status":"declined","actor":""}""", "actor")]
+    [InlineData("""{"status":"declined","reason":[]}""", "reason")]
+    [InlineData("""{"status":"declined","links":{}}""", "links")]
+    [InlineData("""{"status":"declined","links":[{"rel":"pr","href":"ftp://x.example/1"}]}""", "links[0]")]
+    [InlineData("""{"status":"declined","links":[{"rel":"","href":"https://x.example/1"}]}""", "links[0]")]
+    [InlineData("""{"status":"declined","links":["https://x.example/1"]}""", "links[0]")]
+    public async Task Refuses_a_malformed_decision_before_looking_for_the_report(string body, string field)
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var response = await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", body), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True((await JsonAsync(response)).GetProperty("errors").TryGetProperty(field, out _), field);
+    }
+
+    [Fact]
+    public async Task Refuses_too_many_links_and_text_over_its_length()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var links = string.Join(",", Enumerable.Repeat("""{"rel":"pr","href":"https://x.example/1"}""", 11));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", $$"""{"status":"new","links":[{{links}}]}"""), Ct)).StatusCode);
+        var longResolution = JsonSerializer.Serialize(new { status = "declined", resolution = new string('x', 501) });
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", longResolution), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refuses_a_body_over_64_kib()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var body = JsonSerializer.Serialize(new { status = "new", reason = new string('x', 70_000) });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", body), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Records_a_decision_and_reopens_it()
+    {
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var r = await SavedAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", """{"status":"declined"}"""), Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(Post($"/api/triage/reports/{r.Id.ToString("N")[..8]}/status", """{"status":"declined","resolution":"not worth doing","actor":null,"links":null}"""), Ct)).StatusCode);
+        var declined = await _store.FindAsync(r.Id.ToString(), Ct);
+        Assert.Equal((FeedbackStatus.Declined, "not worth doing"), (declined!.Status, declined.Resolution));
+        Assert.NotNull(declined.ResolvedAt);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(Post($"/api/triage/reports/{r.Id}/status", """{"status":"new","actor":"person:owner"}"""), Ct)).StatusCode);
+        Assert.Null((await _store.FindAsync(r.Id.ToString(), Ct))!.ResolvedAt);
     }
 
     public async ValueTask DisposeAsync()
