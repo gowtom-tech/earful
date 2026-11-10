@@ -113,8 +113,10 @@ public interface IOutboxStore : ITriageStore
     /// <summary>
     /// Deletes deliveries delivered before <paramref name="before"/> (strictly earlier) and returns how many.
     /// Pending and dead deliveries, and reports, are never removed. For a host to run on a schedule.
+    /// Optional: a store from before 0.3 that does not implement it throws <see cref="NotSupportedException"/>.
     /// </summary>
-    Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default);
+    Task<int> PurgeDeliveredAsync(DateTimeOffset before, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException($"{GetType().Name} cannot purge delivered events.");
 
     /// <summary>Pending and dead counts and the oldest pending delivery.</summary>
     Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default);

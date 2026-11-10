@@ -172,6 +172,7 @@ class EventingStore implements OutboxStore {
   }
 
   purgeDelivered(before: Date) {
+    if (!this.inner.purgeDelivered) return Promise.reject(new Error("This store cannot purge delivered events."));
     return this.inner.purgeDelivered(before);
   }
   outboxStats(publisher: string): Promise<OutboxStats> {

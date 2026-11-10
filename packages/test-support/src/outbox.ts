@@ -155,11 +155,14 @@ export function outboxStoreConformance(name: string, make: () => Promise<OutboxS
       await store.markDead(entry(dead, publisher).eventId, publisher, lease(dead), "gave up", at(1_000));
       await store.release(entry(waiting, publisher).eventId, publisher, lease(waiting));
 
-      expect(await store.purgeDelivered(at(3_000))).toBe(1); // delivered exactly at the cutoff stays
-      expect(await store.purgeDelivered(at(3_000))).toBe(0);
+      // Optional on the interface for stores written before it; every Earful store must have it.
+      expect(store.purgeDelivered).toBeTypeOf("function");
+      const purge = (before: Date) => store.purgeDelivered!(before);
+      expect(await purge(at(3_000))).toBe(1); // delivered exactly at the cutoff stays
+      expect(await purge(at(3_000))).toBe(0);
       expect(await store.outboxStats(publisher)).toEqual({ pending: 1, dead: 1, oldestPendingAt: T0 });
       expect(await store.redrive({ publisher }, at(5_000))).toBe(1); // the dead one is still there
-      expect(await store.purgeDelivered(at(3_001))).toBe(1);
+      expect(await purge(at(3_001))).toBe(1);
       expect((await store.claimPending(publisher, 10, at(5_000), 60_000)).map((d) => d.reportId).sort()).toEqual(
         [waiting.id, dead.id].sort(),
       );

@@ -323,7 +323,8 @@ export interface OutboxStore extends TriageStore {
    * Deletes deliveries delivered before `before` (strictly earlier) and returns how many. Pending
    * and dead deliveries, and reports, are never removed. For a host to run on a schedule: until it
    * does, delivered events keep their payloads (the message, the page, the reporter id).
+   * Optional, so a store written before 0.3 still type-checks; every Earful store has it.
    */
-  purgeDelivered(before: Date): Promise<number>;
+  purgeDelivered?(before: Date): Promise<number>;
   outboxStats(publisher: string): Promise<OutboxStats>;
 }

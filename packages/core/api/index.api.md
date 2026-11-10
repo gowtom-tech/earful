@@ -425,7 +425,7 @@ export interface OutboxStore extends TriageStore {
     markFailed(eventId: string, publisher: string, lease: string, error: string, nextAttemptAt: Date): Promise<boolean>;
     // (undocumented)
     outboxStats(publisher: string): Promise<OutboxStats>;
-    purgeDelivered(before: Date): Promise<number>;
+    purgeDelivered?(before: Date): Promise<number>;
     redrive(filter: RedriveFilter, now: Date): Promise<number>;
     release(eventId: string, publisher: string, lease: string): Promise<boolean>;
     saveWithEvents(report: FeedbackReport, entries: readonly OutboxEntry[]): Promise<void>;
