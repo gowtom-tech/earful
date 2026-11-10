@@ -1,1 +1,6 @@
 #nullable enable
+Earful.AspNetCore.TriageEndpointOptions
+Earful.AspNetCore.TriageEndpointOptions.Tokens.get -> System.Collections.Generic.IList<string!>!
+Earful.AspNetCore.TriageEndpointOptions.TriageEndpointOptions() -> void
+Earful.AspNetCore.TriageEndpointRouteBuilderExtensions
+static Earful.AspNetCore.TriageEndpointRouteBuilderExtensions.MapEarfulTriage(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! prefix, System.Action<Earful.AspNetCore.TriageEndpointOptions!>! configure) -> Microsoft.AspNetCore.Routing.RouteGroupBuilder!

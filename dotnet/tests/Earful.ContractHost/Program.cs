@@ -1,5 +1,5 @@
 // The .NET contract host (docs/contract.md, "The contract host"): the endpoint mounted four ways over
-// in-memory adapters, plus the inspection routes the suite reads. Test-only.
+// in-memory adapters, plus the inspection routes the suite reads, and the triage API. Test-only.
 using System.Text.Json;
 using Earful;
 using Earful.AspNetCore;
@@ -7,13 +7,17 @@ using Earful.Testing;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
-var app = builder.Build();
 
 var store = new MemoryFeedbackStore();
 var files = new MemoryFileStore();
 var recorder = new RecordingNotifier();
 var limited = new TokenBucketRateLimiter(capacity: 2, refillPerSecond: 0);
 var generous = new TokenBucketRateLimiter(capacity: 10_000, refillPerSecond: 1000);
+
+builder.Services.AddSingleton<ITriageStore>(store);
+builder.Services.AddSingleton<IFileStore>(files); // optional, resolved for file serving
+
+var app = builder.Build();
 
 FeedbackService Service(IFileStore fileStore, INotifier notifier) =>
     new(store, [notifier], InlineDispatcher.Instance, new FeedbackServiceOptions(), fileStore);
@@ -34,6 +38,8 @@ Mount("/feedback-failing-notifier", Service(files, new FailingNotifier()), gener
 Mount("/feedback-infected", new FeedbackService(store, [recorder], InlineDispatcher.Instance, new FeedbackServiceOptions(), files, null, null, [],
     new FixedScanner(new ScanVerdict(ScanStatus.Infected, "Contract-Test"))), generous);
 #pragma warning restore EARFUL001
+
+app.MapEarfulTriage("/triage", o => o.Tokens.Add("contract-token"));
 
 app.MapPost("/__contract/reset", () =>
 {
