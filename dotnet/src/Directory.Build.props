@@ -11,7 +11,7 @@
          each .NET release. A package that did not exist in the baseline sets
          DisablePackageBaselineValidation to true in its project until it has been released. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>0.2.3</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>0.2.4</PackageValidationBaselineVersion>
     <PackageValidationBaselinePath>$(MSBuildThisFileDirectory)../.baseline/$(PackageValidationBaselineVersion)/$(MSBuildProjectName).$(PackageValidationBaselineVersion).nupkg</PackageValidationBaselinePath>
   </PropertyGroup>
 
