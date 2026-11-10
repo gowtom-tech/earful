@@ -45,6 +45,9 @@ One trace per report, as a child of the request that submitted it:
 
 A refused report (validation) is `refused`, not an error: it is the visitor's mistake, not yours.
 
+Report events carry the trace they were written in (`traceparent`, [events.md](events.md#trace-context)),
+so whatever consumes them can continue the same trace.
+
 ## Metrics
 
 | Instrument | Type | Attributes |

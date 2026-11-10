@@ -123,6 +123,35 @@ await store.setStatus(id, "dismissed", "spam", { actor: "agent:triage-bot", reas
 await triage.SetStatusAsync(id, FeedbackStatus.Dismissed, "spam", new StatusChangeDetails("agent:triage-bot", "Looks automated"));
 ```
 
+### Trace context
+
+An event carries the trace of the work that produced it, as CloudEvents'
+[distributed tracing extension](https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/distributed-tracing.md):
+`traceparent` and `tracestate` (W3C Trace Context), between `dataschema` and `data`:
+
+```json
+  "dataschema": "https://raw.githubusercontent.com/gowtom-tech/earful/main/contract/events/report.created.v1.schema.json",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "tracestate": "congo=t61rcWkgMzE,rojo=00f067aa0ba902b7",
+  "data": { ... }
+```
+
+They are taken from the active span when the outbox row is written: the report's submission (its
+`earful.report.submit` trace, [telemetry.md](telemetry.md)) for `created`, and the request that changed
+the status for `status_changed`, so an agent calling the triage API puts its own trace on the event it
+causes. A consumer that starts its work as a child of (or linked to) `traceparent` joins the visitor's
+trace: report, delivery, the agent's job and what it did next, as one story in your tracing backend.
+
+- No span, no attributes: without OpenTelemetry (TypeScript) or an `Activity` (.NET), events look
+  exactly as before.
+- Only well-formed values are written: a `traceparent` must be version `00`, lowercase hex, with
+  non-zero ids; `tracestate` (printable ASCII, at most 512 characters) only goes with one.
+- Both are optional in the v1 schemas. A consumer that validated against a copy of the schema from
+  before they existed rejects them: fetch the schema again, or accept envelope attributes you do not
+  know, as CloudEvents asks of every consumer.
+- To build an event by hand with a trace: `reportCreatedEvent(report, { source, traceContext })` /
+  `ReportEvents.Created(report, source, includeContactEmail, new EventTraceContext(traceparent, tracestate))`.
+
 New event types (a future `dev.earful.report.decision_recorded.v1`, say) need only a builder: the
 outbox and the relay carry any type as an id, a type string and opaque JSON.
 
