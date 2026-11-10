@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -315,8 +317,17 @@ public sealed partial class EventRelay : IDisposable
             }
 
             Exception? failure = null;
+            // One PRODUCER span per delivery, a child of the trace the event carries (its traceparent):
+            // the delivery sits in the visitor's trace, however much later the relay sends it.
+            using (var span = EarfulTelemetry.Source.StartActivity("earful.event.deliver", ActivityKind.Producer, TraceOf(entry.Payload)))
             using (var timeout = new CancellationTokenSource(_options.PublishTimeout, _time))
             {
+                span?.SetTag("messaging.system", "earful");
+                span?.SetTag("messaging.operation.type", "send");
+                span?.SetTag("messaging.destination.name", publisher.Name);
+                span?.SetTag("messaging.message.id", entry.EventId);
+                span?.SetTag("earful.event.type", entry.Type);
+                span?.SetTag("earful.report.id", entry.ReportId.ToString("D"));
                 try
                 {
                     await publisher.PublishAsync(new OutboxEvent(entry.EventId, entry.Type, entry.ReportId, entry.Payload), timeout.Token).ConfigureAwait(false);
@@ -324,6 +335,7 @@ public sealed partial class EventRelay : IDisposable
                 catch (Exception ex)
                 {
                     failure = ex;
+                    span?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 }
             }
 
@@ -386,6 +398,26 @@ public sealed partial class EventRelay : IDisposable
         }
 
         return new PublisherPass(claimed.Count, delivered, failed, dead, released);
+    }
+
+    /// <summary>The trace an event carries (its CloudEvents traceparent/tracestate), or none.</summary>
+    private static ActivityContext TraceOf(string payload)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("traceparent", out var tp) && tp.ValueKind == JsonValueKind.String
+                && ActivityContext.TryParse(tp.GetString(), root.TryGetProperty("tracestate", out var ts) && ts.ValueKind == JsonValueKind.String ? ts.GetString() : null, isRemote: true, out var context))
+                return context;
+        }
+        catch (JsonException)
+        {
+            // Not JSON: an event type of someone else's. Delivered all the same, in a trace of its own.
+        }
+
+        return default;
     }
 
     private static async Task<bool> IgnoreFailure(Task<bool> task)

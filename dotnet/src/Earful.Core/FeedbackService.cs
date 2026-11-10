@@ -247,7 +247,9 @@ public sealed class FeedbackService
             };
             try
             {
-                await _dispatcher.DispatchAsync(notification, DeliverAsync, cancellationToken).ConfigureAwait(false);
+                // A queue delivers later, on its own: each notifier's span keeps this report's span as its parent.
+                var parent = Activity.Current?.Context ?? default;
+                await _dispatcher.DispatchAsync(notification, (n, ct) => DeliverAsync(n, parent, ct), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -291,13 +293,13 @@ public sealed class FeedbackService
     /// <summary>How long cleanup may take after a failed or abandoned submit.</summary>
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(10);
 
-    private async Task DeliverAsync(FeedbackNotification notification, CancellationToken cancellationToken)
+    private async Task DeliverAsync(FeedbackNotification notification, ActivityContext parent, CancellationToken cancellationToken)
     {
         foreach (var notifier in _notifiers)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_options.NotifyTimeout);
-            using var step = EarfulTelemetry.Source.StartActivity("earful.notify", ActivityKind.Internal);
+            using var step = EarfulTelemetry.Source.StartActivity("earful.notify", ActivityKind.Internal, parent);
             step?.SetTag("earful.notifier", notifier.Name);
             try
             {

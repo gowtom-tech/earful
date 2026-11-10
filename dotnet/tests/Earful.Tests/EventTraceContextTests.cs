@@ -119,4 +119,131 @@ public sealed class EventTraceContextTests
         var traceparent = Event(raw, ReportEventTypes.Created).GetProperty("traceparent").GetString()!;
         Assert.StartsWith($"00-{submit.TraceId}-", traceparent, StringComparison.Ordinal);
     }
+
+    // The work that happens later, in the background, stays in the report's trace: a queued
+    // notification, and the relay's delivery of each event (a PRODUCER span, a child of the
+    // traceparent the event carries, so the delivery sits in the visitor's trace).
+    private static (List<Activity> Spans, ActivityListener Listener) Listen()
+    {
+        var spans = new List<Activity>();
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s.Name == EarfulTelemetry.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = a =>
+            {
+                lock (spans)
+                    spans.Add(a);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        return (spans, listener);
+    }
+
+    private static List<Activity> InTrace(List<Activity> spans, ActivityTraceId trace)
+    {
+        lock (spans)
+            return [.. spans.Where(s => s.TraceId == trace)];
+    }
+
+    /// <summary>Holds the delivery, as a queue does, and runs it later on its own, with no ambient activity.</summary>
+    private sealed class DeferredDispatcher : IFeedbackDispatcher
+    {
+        private readonly List<Func<Task>> _pending = [];
+
+        public ValueTask DispatchAsync(FeedbackNotification notification, DeliverNotification deliver, CancellationToken cancellationToken = default)
+        {
+            _pending.Add(() => deliver(notification, CancellationToken.None));
+            return ValueTask.CompletedTask;
+        }
+
+        public async Task RunAsync()
+        {
+            Task run;
+            using (ExecutionContext.SuppressFlow()) // as a background worker: no request, no Activity.Current
+                run = Task.Run(async () =>
+                {
+                    Assert.Null(Activity.Current);
+                    foreach (var p in _pending)
+                        await p();
+                });
+            await run;
+        }
+    }
+
+    [Fact]
+    public async Task A_notification_sent_later_by_a_queue_is_still_in_the_reports_trace()
+    {
+        var (spans, listener) = Listen();
+        using var _ = listener;
+        var dispatcher = new DeferredDispatcher();
+        var service = new FeedbackService(new MemoryFeedbackStore(), [new RecordingNotifier()], dispatcher, new FeedbackServiceOptions());
+        ActivityTraceId trace;
+        using (var request = Started("request"))
+        {
+            trace = request.TraceId;
+            await service.SubmitAsync(new RawSubmission { Category = "bug", Message = "Pay does nothing" }, cancellationToken: Ct);
+        }
+
+        await dispatcher.RunAsync();
+
+        var mine = InTrace(spans, trace);
+        var submit = Assert.Single(mine, s => s.OperationName == "earful.report.submit");
+        var notify = Assert.Single(mine, s => s.OperationName == "earful.notify");
+        Assert.Equal(submit.SpanId, notify.ParentSpanId);
+    }
+
+    [Fact]
+    public async Task The_relay_delivers_each_event_as_a_producer_span_in_the_trace_it_carries()
+    {
+        var (spans, listener) = Listen();
+        using var _ = listener;
+        var hook = new RecordingPublisher("hook");
+        var raw = new MemoryFeedbackStore();
+        var store = (IOutboxStore)EventingStore.Wrap(raw, [hook], new EventOptions { Source = "https://shop.example" });
+        var report = NewReport();
+        ActivityTraceId trace;
+        ActivitySpanId parent;
+        using (var request = Started("request"))
+        {
+            (trace, parent) = (request.TraceId, request.SpanId);
+            await store.SaveAsync(report, Ct);
+        }
+
+        using var relay = new EventRelay(store, [hook], new EventOptions { Source = "https://shop.example" });
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Delivered);
+
+        var deliver = Assert.Single(InTrace(spans, trace), s => s.OperationName == "earful.event.deliver");
+        Assert.Equal(ActivityKind.Producer, deliver.Kind);
+        Assert.Equal(parent, deliver.ParentSpanId);
+        Assert.Equal("earful", deliver.GetTagItem("messaging.system"));
+        Assert.Equal("send", deliver.GetTagItem("messaging.operation.type"));
+        Assert.Equal("hook", deliver.GetTagItem("messaging.destination.name"));
+        Assert.Equal(ReportEvents.EventId(report.Id, ReportEventTypes.Created, 1), deliver.GetTagItem("messaging.message.id"));
+        Assert.Equal(ReportEventTypes.Created, deliver.GetTagItem("earful.event.type"));
+        Assert.Equal(report.Id.ToString("D"), deliver.GetTagItem("earful.report.id"));
+        Assert.NotEqual(ActivityStatusCode.Error, deliver.Status);
+    }
+
+    [Fact]
+    public async Task A_failed_delivery_is_an_error_span_and_an_untraced_event_starts_its_own_trace()
+    {
+        var (spans, listener) = Listen();
+        using var _ = listener;
+        var hook = new RecordingPublisher("hook") { Down = true };
+        var raw = new MemoryFeedbackStore();
+        var store = (IOutboxStore)EventingStore.Wrap(raw, [hook], new EventOptions { Source = "https://shop.example" });
+        var report = NewReport();
+        await store.SaveAsync(report, Ct); // outside any activity: the event carries no trace
+
+        using var relay = new EventRelay(store, [hook], new EventOptions { Source = "https://shop.example" });
+        Assert.Equal(1, (await relay.RelayOnceAsync(Ct))["hook"].Failed);
+
+        Activity deliver;
+        lock (spans)
+            deliver = Assert.Single(spans, s => s.OperationName == "earful.event.deliver" && (string?)s.GetTagItem("earful.report.id") == report.Id.ToString("D"));
+        Assert.Equal(ActivityStatusCode.Error, deliver.Status);
+        Assert.Equal(default, deliver.ParentSpanId);
+    }
 }
+

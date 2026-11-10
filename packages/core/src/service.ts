@@ -1,3 +1,4 @@
+import { context as otelContext } from "@opentelemetry/api";
 import { createAttachmentPipeline, withheldNote } from "./attachments.js";
 import { type Dispatcher, NotificationQueue } from "./dispatch.js";
 import { DEFAULT_LIMITS, type Limits, type Messages } from "./rules.js";
@@ -233,7 +234,9 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
                 .join("; ") || null,
           };
           try {
-            await dispatcher.dispatch(notification, deliver);
+            // A queue delivers later, on its own: each notifier's span keeps this report's span as its parent.
+            const parent = otelContext.active();
+            await dispatcher.dispatch(notification, (n) => otelContext.with(parent, () => deliver(n)));
           } catch (error) {
             logger.warn("feedback notification could not be dispatched", { reportId: id, error: String(error) });
           }

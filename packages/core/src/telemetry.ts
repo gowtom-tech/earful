@@ -1,7 +1,18 @@
 // Earful's own OpenTelemetry signals, the same names as .NET (docs/telemetry.md), through
 // @opentelemetry/api only: a peer dependency that is a no-op until the app registers an SDK.
 
-import { context, isSpanContextValid, metrics, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  type Context,
+  context,
+  isSpanContextValid,
+  metrics,
+  ROOT_CONTEXT,
+  type Span,
+  type SpanAttributes,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 import type { EventTraceContext } from "./events.js";
 
 /** The tracer and meter name apps listen to: `"Earful"`. */
@@ -23,10 +34,17 @@ export function markFailed(span: Span, error: unknown): void {
  * failed and is rethrown. The tracer is looked up on every call, not at import, so an app that
  * registers its SDK after importing Earful still gets the spans.
  */
-export async function inSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T> {
-  const span = trace.getTracer(TELEMETRY_NAME).startSpan(name, { kind: SpanKind.INTERNAL });
+export async function inSpan<T>(
+  name: string,
+  fn: (span: Span) => Promise<T>,
+  options: { kind?: SpanKind; parent?: Context; attributes?: SpanAttributes } = {},
+): Promise<T> {
+  const parent = options.parent ?? context.active();
+  const span = trace
+    .getTracer(TELEMETRY_NAME)
+    .startSpan(name, { kind: options.kind ?? SpanKind.INTERNAL, attributes: options.attributes }, parent);
   try {
-    return await context.with(trace.setSpan(context.active(), span), () => fn(span));
+    return await context.with(trace.setSpan(parent, span), () => fn(span));
   } catch (error) {
     markFailed(span, error);
     throw error;
@@ -66,4 +84,24 @@ export function currentTraceContext(): EventTraceContext | undefined {
     traceparent,
     tracestate: tracestate || undefined,
   };
+}
+
+const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+
+/**
+ * The trace an event carries (its CloudEvents `traceparent`), as a parent for work done later; the
+ * root context when it has none, so that work never joins whatever trace happens to be active.
+ */
+export function eventContext(payload: string): Context {
+  try {
+    const event = JSON.parse(payload) as { traceparent?: unknown };
+    const match = typeof event.traceparent === "string" ? TRACEPARENT.exec(event.traceparent) : null;
+    if (match) {
+      const spanContext = { traceId: match[1]!, spanId: match[2]!, traceFlags: Number.parseInt(match[3]!, 16), isRemote: true };
+      if (isSpanContextValid(spanContext)) return trace.setSpanContext(ROOT_CONTEXT, spanContext);
+    }
+  } catch {
+    // Not JSON: an event type of someone else's, delivered in a trace of its own.
+  }
+  return ROOT_CONTEXT;
 }

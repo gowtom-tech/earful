@@ -4,7 +4,9 @@
  *
  * @experimental The whole events API may change in any minor release (docs/versioning.md).
  */
+import { SpanKind } from "@opentelemetry/api";
 import { requireOutboxStore } from "./outbox.js";
+import { eventContext, inSpan } from "./telemetry.js";
 import type { ClaimedDelivery, EventPublisher, FeedbackStore, Logger, OutboxStats, OutboxStore } from "./types.js";
 
 /** Settings of `relayOnce`. @experimental */
@@ -112,9 +114,27 @@ async function passFor(r: Resolved, publisher: EventPublisher, signal?: AbortSig
       continue;
     }
     try {
-      await publisher.publish(
-        { id: delivery.eventId, type: delivery.type, reportId: delivery.reportId, json: delivery.payload },
-        AbortSignal.timeout(r.publishTimeoutMs),
+      // One PRODUCER span per delivery, a child of the trace the event carries: the delivery sits in the
+      // visitor's trace however much later it is sent. A failure marks it and is rethrown to the catch.
+      await inSpan(
+        "earful.event.deliver",
+        () =>
+          publisher.publish(
+            { id: delivery.eventId, type: delivery.type, reportId: delivery.reportId, json: delivery.payload },
+            AbortSignal.timeout(r.publishTimeoutMs),
+          ),
+        {
+          kind: SpanKind.PRODUCER,
+          parent: eventContext(delivery.payload),
+          attributes: {
+            "messaging.system": "earful",
+            "messaging.operation.type": "send",
+            "messaging.destination.name": publisher.name,
+            "messaging.message.id": delivery.eventId,
+            "earful.event.type": delivery.type,
+            "earful.report.id": delivery.reportId,
+          },
+        },
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

@@ -42,8 +42,14 @@ One trace per report, as a child of the request that submitted it:
 | `earful.files.save` | internal | error status when the file store failed (the report is kept without its files) |
 | `earful.store.save` | internal | error status when the report could not be stored |
 | `earful.notify` | internal | `earful.notifier`; error status when that notifier failed |
+| `earful.event.deliver` | producer | one per delivery of a report event by the relay: `messaging.system` (`earful`), `messaging.operation.type` (`send`), `messaging.destination.name` (the publisher), `messaging.message.id` (the event id), `earful.event.type`, `earful.report.id`; error status when that attempt failed |
 
 A refused report (validation) is `refused`, not an error: it is the visitor's mistake, not yours.
+
+Work done later stays in the report's trace. A queued notification's `earful.notify` keeps the
+report's span as its parent, however late the queue sends it. `earful.event.deliver` is a child of
+the `traceparent` the event carries ([events.md](events.md#trace-context)), so each delivery, retries
+included, sits in the trace of the visitor's request; an event without one starts a trace of its own.
 
 Report events carry the trace they were written in (`traceparent`, [events.md](events.md#trace-context)),
 so whatever consumes them can continue the same trace.
