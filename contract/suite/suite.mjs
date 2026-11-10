@@ -474,6 +474,11 @@ test("triage: serves a report's stored files as downloads, by position", async (
     assert(res.status === 200, `file ${f.index}: expected 200, got ${res.status}`);
     equal(res.headers.get("content-type"), f.contentType, `file ${f.index} content-type`);
     assert((res.headers.get("content-disposition") ?? "").startsWith("attachment"), `file ${f.index} is a download`);
+    assert(
+      !(res.headers.get("content-disposition") ?? "").includes(id),
+      `file ${f.index}: the name never carries the report id or storage key`,
+    );
+    equal(res.headers.get("cache-control")?.includes("no-store"), true, `file ${f.index} is never cached`);
     equal(res.headers.get("x-content-type-options"), "nosniff", `file ${f.index} nosniff`);
     equal((await res.arrayBuffer()).byteLength, f.size, `file ${f.index} size`);
   }
