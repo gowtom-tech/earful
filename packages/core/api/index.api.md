@@ -689,6 +689,9 @@ export type SubmitResult = {
 };
 
 // @public
+export const TELEMETRY_NAME = "Earful";
+
+// @public
 export function toIdPrefix(value: string | null | undefined): string | null;
 
 // @public (undocumented)

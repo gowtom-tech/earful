@@ -1,9 +1,10 @@
 # Telemetry (OpenTelemetry)
 
 Earful reports on itself through the standard OpenTelemetry signals, so a report shows up next to
-the rest of your app's traces, metrics and logs. It depends on no OpenTelemetry package: .NET uses
-`System.Diagnostics` (`ActivitySource`, `Meter`) and `ILogger`, so an app without OpenTelemetry pays
-nothing for it.
+the rest of your app's traces, metrics and logs. Both languages emit the same names. .NET uses
+`System.Diagnostics` (`ActivitySource`, `Meter`) and `ILogger`; TypeScript uses `@opentelemetry/api`
+only, a peer dependency that does nothing until your app registers an SDK. An app without
+OpenTelemetry pays nothing for it.
 
 **Never in any signal:** the reply email, the visitor's message, or file contents. Reports carry their
 id, short reference, category, page path and counts.
@@ -19,9 +20,16 @@ builder.Services.AddOpenTelemetry()
 Logs come through `ILogger` as usual; with OpenTelemetry's logging provider they are exported as log
 records with the event name below.
 
-The TypeScript packages will emit the same names through `@opentelemetry/api` (a no-op without an
-SDK); until then, TypeScript has `relay.stats()` and `onStats` for the event relay
-([events.md](events.md#operating-it)).
+## Turning it on (TypeScript)
+
+Register an OpenTelemetry SDK the way you already do (for Node, `@opentelemetry/sdk-node`). The
+spans come from the tracer `"Earful"` (`TELEMETRY_NAME`) and the counters from the meter of the same
+name, both looked up on every report, so registering the SDK after importing Earful is fine.
+`@opentelemetry/api` (`^1.9.0`) is a peer dependency: install it if nothing else has.
+
+The TypeScript event relay reports through `relay.stats()` and `onStats` rather than metrics
+([events.md](events.md#operating-it)); its `earful.events.*` instruments below are .NET only for now.
+TypeScript writes no `earful.report.received` log record either: logging stays with your `logger`.
 
 ## Spans
 
@@ -43,15 +51,15 @@ A refused report (validation) is `refused`, not an error: it is the visitor's mi
 |---|---|---|
 | `earful.reports` | counter | `earful.report.category` (`bug`, `idea`, `other`; `unknown` for a refused report with any other value, so a stranger cannot mint series), `earful.report.outcome` |
 | `earful.notifications` | counter | `earful.notifier`, `earful.notification.outcome` (`sent`, `failed`) |
-| `earful.events.delivered`, `.failed`, `.dead_lettered` | counters | `publisher` (report events, [events.md](events.md)) |
-| `earful.events.pending`, `.dead`, `.oldest_pending_age` (s) | gauges | `publisher` |
+| `earful.events.delivered`, `.failed`, `.dead_lettered` | counters | `publisher` (report events, [events.md](events.md)); .NET |
+| `earful.events.pending`, `.dead`, `.oldest_pending_age` (s) | gauges | `publisher`; .NET |
 
 Alert on `earful.events.dead > 0` and on `earful.events.oldest_pending_age` growing: either means a
 consumer is not getting your reports.
 
 ## Logs
 
-One record per stored report: event `earful.report.received` (event id 1001), level Information, with
+.NET writes one record per stored report: event `earful.report.received` (event id 1001), level Information, with
 `ReportId`, `ShortRef`, `Category`, `Page`, `Files` and `ReplyPossible`. Failures (a file store, a
 notifier, a dispatch) are warnings with the report id, as before.
 
@@ -59,6 +67,8 @@ notifier, a dispatch) are warnings with the report id, as before.
 
 Names follow OpenTelemetry's conventions: lowercase, dot-separated, `earful.` for Earful's own
 attributes, standard ones (`url.path`) where they exist. A new span or instrument needs a test in
-`dotnet/tests/Earful.Tests/TelemetryTests.cs` (an `ActivityListener` and a `MeterListener` see
-everything Earful emits) and a row here. Keep anything a visitor typed out of attributes, and keep
+both languages, `dotnet/tests/Earful.Tests/TelemetryTests.cs` (an `ActivityListener` and a
+`MeterListener` see everything Earful emits) and `packages/core/test/telemetry.test.ts` (in-memory
+span and metric exporters), and a row here. In TypeScript, wrap a step in `inSpan` from
+`packages/core/src/telemetry.ts`, which ends the span however the step finishes. Keep anything a visitor typed out of attributes, and keep
 attribute values from a fixed set wherever they become metric dimensions.

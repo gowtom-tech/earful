@@ -39,7 +39,13 @@ const failing: Notifier = {
 };
 
 function service(notifiers: Notifier[] = [recording]) {
-  return createFeedbackService({ store: new MemoryFeedbackStore(), files: new MemoryFileStore(), notifiers, dispatcher: inlineDispatcher, appName: "Acme" });
+  return createFeedbackService({
+    store: new MemoryFeedbackStore(),
+    files: new MemoryFileStore(),
+    notifiers,
+    dispatcher: inlineDispatcher,
+    appName: "Acme",
+  });
 }
 
 const named = (name: string): ReadableSpan[] => spans.getFinishedSpans().filter((s) => s.name === name);
@@ -63,7 +69,13 @@ describe("telemetry", () => {
   });
 
   it("makes one span per report with a child per step, and never the email or the message", async () => {
-    const result = await service().submit({ category: "bug", message: "Checkout fails", contactEmail: "me@example.com", page: "/checkout?step=2", files: [png()] });
+    const result = await service().submit({
+      category: "bug",
+      message: "Checkout fails",
+      contactEmail: "me@example.com",
+      page: "/checkout?step=2",
+      files: [png()],
+    });
     expect(result.ok).toBe(true);
     const id = (result as { id: string }).id;
 
@@ -91,28 +103,51 @@ describe("telemetry", () => {
     expect(root.attributes["earful.report.outcome"]).toBe("refused");
     expect(root.status.code).not.toBe(2); // SpanStatusCode.ERROR
     const reports = await counts("earful.reports");
-    expect(reports.some((p) => p.attributes["earful.report.outcome"] === "refused" && p.attributes["earful.report.category"] === "unknown")).toBe(true);
+    expect(
+      reports.some((p) => p.attributes["earful.report.outcome"] === "refused" && p.attributes["earful.report.category"] === "unknown"),
+    ).toBe(true);
   });
 
   it("counts reports by category and outcome, and notifications by notifier and outcome; a failed notifier's span is an error", async () => {
     await service([recording, failing]).submit({ category: "idea", message: "Dark mode" });
     const reports = await counts("earful.reports");
-    expect(reports.some((p) => p.attributes["earful.report.category"] === "idea" && p.attributes["earful.report.outcome"] === "accepted")).toBe(true);
+    expect(
+      reports.some((p) => p.attributes["earful.report.category"] === "idea" && p.attributes["earful.report.outcome"] === "accepted"),
+    ).toBe(true);
     const sent = await counts("earful.notifications");
-    expect(sent.some((p) => p.attributes["earful.notifier"] === "recording" && p.attributes["earful.notification.outcome"] === "sent")).toBe(true);
-    expect(sent.some((p) => p.attributes["earful.notifier"] === "failing" && p.attributes["earful.notification.outcome"] === "failed")).toBe(true);
+    expect(
+      sent.some((p) => p.attributes["earful.notifier"] === "recording" && p.attributes["earful.notification.outcome"] === "sent"),
+    ).toBe(true);
+    expect(
+      sent.some((p) => p.attributes["earful.notifier"] === "failing" && p.attributes["earful.notification.outcome"] === "failed"),
+    ).toBe(true);
     const failed = named("earful.notify").find((s) => s.attributes["earful.notifier"] === "failing");
     expect(failed?.status.code).toBe(2); // SpanStatusCode.ERROR
   });
 
   it("each step's span covers its step only", async () => {
-    await service().submit({ message: "m", files: [png()] });
+    // Every later step takes 20 ms, so a span left open over the rest of the method would overrun
+    // the next one's start by 20 ms or more. The SDK stamps starts to the millisecond and ends finer,
+    // so neighbours may seem to overlap by under 1 ms: that is the clock, not the span.
+    const slow = () => new Promise<void>((r) => setTimeout(r, 20));
+    const files = new MemoryFileStore();
+    const save = files.save.bind(files);
+    files.save = async (id, f) => (await slow(), save(id, f));
+    const store = new MemoryFeedbackStore();
+    const keep = store.save.bind(store);
+    store.save = async (report) => (await slow(), keep(report));
+    const notifier: Notifier = { name: "slow", notify: slow };
+    await createFeedbackService({ store, files, notifiers: [notifier], dispatcher: inlineDispatcher }).submit({
+      message: "m",
+      files: [png()],
+    });
+
+    const ns = (t: [number, number]) => t[0] * 1e9 + t[1];
     const steps = ["earful.attachments.process", "earful.files.save", "earful.store.save", "earful.notify"].map(one);
     for (let i = 1; i < steps.length; i++) {
       const before = steps[i - 1]!;
-      const end = before.endTime[0] * 1e9 + before.endTime[1];
-      const start = steps[i]!.startTime[0] * 1e9 + steps[i]!.startTime[1];
-      expect(end, `${before.name} ends before ${steps[i]!.name} starts`).toBeLessThanOrEqual(start);
+      expect(ns(before.endTime), `${before.name} ends before ${steps[i]!.name} starts`).toBeLessThanOrEqual(ns(steps[i]!.startTime) + 1e6);
     }
+    expect(ns(steps[3]!.endTime) - ns(steps[3]!.startTime), "a step's span lasts as long as its step").toBeGreaterThanOrEqual(15e6);
   });
 });

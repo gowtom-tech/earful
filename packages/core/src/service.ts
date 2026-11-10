@@ -1,6 +1,7 @@
 import { createAttachmentPipeline, withheldNote } from "./attachments.js";
 import { type Dispatcher, NotificationQueue } from "./dispatch.js";
 import { DEFAULT_LIMITS, type Limits, type Messages } from "./rules.js";
+import { categoryDimension, countNotification, countReport, inSpan, markFailed } from "./telemetry.js";
 import type {
   AcceptedFile,
   AttachmentOptions,
@@ -91,11 +92,17 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
 
   const deliver = async (notification: FeedbackNotification) => {
     for (const notifier of notifiers) {
-      try {
-        await notifier.notify(notification, AbortSignal.timeout(timeoutMs));
-      } catch (error) {
-        logger.warn(`feedback notifier "${notifier.name}" failed`, { reportId: notification.reportId, error: String(error) });
-      }
+      await inSpan("earful.notify", async (notifySpan) => {
+        notifySpan.setAttribute("earful.notifier", notifier.name);
+        try {
+          await notifier.notify(notification, AbortSignal.timeout(timeoutMs));
+          countNotification(notifier.name, "sent");
+        } catch (error) {
+          markFailed(notifySpan, error);
+          countNotification(notifier.name, "failed");
+          logger.warn(`feedback notifier "${notifier.name}" failed`, { reportId: notification.reportId, error: String(error) });
+        }
+      });
     }
   };
 
@@ -120,89 +127,123 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
   return {
     async submit(raw, context = {}) {
       const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages, files: attachments.policy });
-      if (!checked.ok) return checked;
+      if (!checked.ok) {
+        // The visitor's mistake, not an error: a span and a count, never the free-text category.
+        const category = categoryDimension(raw.category);
+        countReport(category, "refused");
+        await inSpan("earful.report.submit", async (span) => {
+          span.setAttribute("earful.report.outcome", "refused");
+          span.setAttribute("earful.report.category", category);
+        });
+        return checked;
+      }
+
       const id = newId();
-      // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
-      const { kept, withheld } = await attachments.process(checked.value.files, id);
-      const valid = { ...checked.value, files: kept };
+      const category = checked.value.category;
+      const page = checked.value.page;
+
+      const shortRef = id.replaceAll("-", "").slice(0, 8);
 
       let stored: StoredFile[] = [];
       let filesLost = false;
-      if (valid.files.length > 0) {
-        try {
-          if (!options.files) throw new Error("No file store is configured.");
-          stored = await options.files.save(id, valid.files);
-        } catch (error) {
-          // The report matters more than its pictures: keep it, and say in the ping what was lost.
-          filesLost = true;
-          logger.warn("feedback files could not be stored; keeping the report without them", { reportId: id, error: String(error) });
-          // A store that failed partway may have kept some: none may outlive the report's record of them.
-          await removeFiles(id, valid.files);
+
+      // One span per report; the steps below are its children.
+      return inSpan("earful.report.submit", async (span) => {
+        // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
+        const { kept, withheld } = await inSpan("earful.attachments.process", async (attachSpan) => {
+          const result = await attachments.process(checked.value.files, id);
+          attachSpan.setAttribute("earful.attachments.kept", result.kept.length);
+          return result;
+        });
+        const valid = { ...checked.value, files: kept };
+
+        if (valid.files.length > 0) {
+          try {
+            if (!options.files) throw new Error("No file store is configured.");
+            const files = options.files;
+            stored = await inSpan("earful.files.save", () => files.save(id, valid.files));
+          } catch (error) {
+            // The report matters more than its pictures: keep it, and say in the ping what was lost.
+            filesLost = true;
+            logger.warn("feedback files could not be stored; keeping the report without them", { reportId: id, error: String(error) });
+            // A store that failed partway may have kept some: none may outlive the report's record of them.
+            await removeFiles(id, valid.files);
+          }
         }
-      }
 
-      const report: FeedbackReport = {
-        id,
-        category: valid.category,
-        message: valid.message,
-        contactEmail: valid.contactEmail,
-        page: valid.page,
-        reporterId: context.reporterId ?? null,
-        userAgent: context.userAgent ? context.userAgent.slice(0, 300) : null,
-        files: stored,
-        status: "new",
-        createdAt: now(),
-        resolvedAt: null,
-        resolution: null,
-      };
-
-      // Stored first: if this throws, nobody is told about a report that was not kept, and its files go.
-      try {
-        await options.store.save(report);
-      } catch (error) {
-        if (stored.length > 0) await removeFiles(id, valid.files);
-        throw error;
-      }
-
-      if (notifiers.length > 0) {
-        const notification: FeedbackNotification = {
-          reportId: id,
-          shortRef: id.replaceAll("-", "").slice(0, 8),
-          title: `${options.appName ? `${options.appName} feedback` : "Feedback"}: ${report.category}`,
-          category: report.category,
-          message: report.message,
-          page: report.page,
-          replyPossible: report.contactEmail !== null,
-          reporterLabel: context.reporterLabel ?? null,
-          createdAt: report.createdAt,
-          // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed: the
-          // bytes are in hand, and the notification is then their only copy.
-          files: valid.files.map((f, i) => ({
-            name: `${i + 1}.${f.extension}`,
-            contentType: f.contentType,
-            bytes: f.bytes,
-            isImage: f.contentType.startsWith("image/"),
-          })),
-          filesNote:
-            [
-              filesLost
-                ? `${valid.files.length} could not be stored; shown here only`
-                : valid.files.length > 0
-                  ? describeFiles(valid.files)
-                  : null,
-              withheldNote(withheld),
-            ]
-              .filter(Boolean)
-              .join("; ") || null,
+        const report: FeedbackReport = {
+          id,
+          category: valid.category,
+          message: valid.message,
+          contactEmail: valid.contactEmail,
+          page: valid.page,
+          reporterId: context.reporterId ?? null,
+          userAgent: context.userAgent ? context.userAgent.slice(0, 300) : null,
+          files: stored,
+          status: "new",
+          createdAt: now(),
+          resolvedAt: null,
+          resolution: null,
         };
-        try {
-          await dispatcher.dispatch(notification, deliver);
-        } catch (error) {
-          logger.warn("feedback notification could not be dispatched", { reportId: id, error: String(error) });
-        }
-      }
 
-      return { ok: true, id };
+        // Stored first: if this throws, nobody is told about a report that was not kept, and its files go.
+        try {
+          await inSpan("earful.store.save", () => options.store.save(report));
+        } catch (error) {
+          if (stored.length > 0) await removeFiles(id, valid.files);
+          throw error;
+        }
+
+        // Set root span attributes.
+        span.setAttribute("earful.report.id", id);
+        span.setAttribute("earful.report.short_ref", shortRef);
+        span.setAttribute("earful.report.category", category);
+        if (page != null) span.setAttribute("url.path", page);
+        span.setAttribute("earful.report.files", kept.length);
+
+        if (notifiers.length > 0) {
+          const notification: FeedbackNotification = {
+            reportId: id,
+            shortRef,
+            title: `${options.appName ? `${options.appName} feedback` : "Feedback"}: ${report.category}`,
+            category: report.category,
+            message: report.message,
+            page: report.page,
+            replyPossible: report.contactEmail !== null,
+            reporterLabel: context.reporterLabel ?? null,
+            createdAt: report.createdAt,
+            // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed: the
+            // bytes are in hand, and the notification is then their only copy.
+            files: valid.files.map((f, i) => ({
+              name: `${i + 1}.${f.extension}`,
+              contentType: f.contentType,
+              bytes: f.bytes,
+              isImage: f.contentType.startsWith("image/"),
+            })),
+            filesNote:
+              [
+                filesLost
+                  ? `${valid.files.length} could not be stored; shown here only`
+                  : valid.files.length > 0
+                    ? describeFiles(valid.files)
+                    : null,
+                withheldNote(withheld),
+              ]
+                .filter(Boolean)
+                .join("; ") || null,
+          };
+          try {
+            await dispatcher.dispatch(notification, deliver);
+          } catch (error) {
+            logger.warn("feedback notification could not be dispatched", { reportId: id, error: String(error) });
+          }
+        }
+
+        span.setAttribute("earful.report.outcome", "accepted");
+        countReport(category, "accepted");
+
+        return { ok: true, id };
+      });
     },
 
     async drain() {

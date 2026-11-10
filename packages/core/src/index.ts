@@ -50,6 +50,7 @@ export {
 } from "./service.js";
 export { contentTypeOf, extensionOf, type FileKind, isVideo, sniffFile } from "./sniff.js";
 export { FEEDBACK_STATUSES, isOpenStatus } from "./statuses.js";
+export { TELEMETRY_NAME } from "./telemetry.js";
 export { createTriageHandler, type TriageHandlerOptions } from "./triage.js";
 export type * from "./types.js";
 export {
