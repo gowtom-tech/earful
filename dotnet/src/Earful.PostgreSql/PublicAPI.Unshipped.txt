@@ -1,2 +1,14 @@
 #nullable enable
 Earful.PostgreSql.PostgresFeedbackStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.PostgreSql.PostgresFileStore
+Earful.PostgreSql.PostgresFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFileStore.EnsureSchemaAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.PostgreSql.PostgresFileStore.PostgresFileStore(Npgsql.NpgsqlDataSource! dataSource, Earful.PostgreSql.PostgresFileStoreOptions? options = null) -> void
+Earful.PostgreSql.PostgresFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.PostgreSql.PostgresFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.PostgreSql.PostgresFileStore.SchemaSql.get -> string!
+Earful.PostgreSql.PostgresFileStoreOptions
+Earful.PostgreSql.PostgresFileStoreOptions.PostgresFileStoreOptions() -> void
+Earful.PostgreSql.PostgresFileStoreOptions.TableName.get -> string!
+Earful.PostgreSql.PostgresFileStoreOptions.TableName.set -> void
+static Microsoft.Extensions.DependencyInjection.PostgresEarfulBuilderExtensions.AddPostgresFileStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Func<System.IServiceProvider!, Npgsql.NpgsqlDataSource!>! dataSource, System.Action<Earful.PostgreSql.PostgresFileStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!

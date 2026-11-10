@@ -491,7 +491,7 @@ namespace Earful.PostgreSql
         private static NpgsqlParameter Text(string? value) => new() { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)value ?? DBNull.Value };
 
         [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")]
-        private static partial Regex Identifier();
+        internal static partial Regex Identifier();
     }
 
 #pragma warning restore EARFUL001
@@ -511,6 +511,17 @@ namespace Microsoft.Extensions.DependencyInjection
             var options = new PostgresFeedbackStoreOptions();
             configure?.Invoke(options);
             return builder.AddStore(sp => new PostgresFeedbackStore(dataSource(sp), options));
+        }
+
+        /// <summary>Keeps screenshots and recordings as bytea rows. Call <see cref="PostgresFileStore.EnsureSchemaAsync"/> at startup or migrate yourself.</summary>
+        public static EarfulBuilder AddPostgresFileStore(
+            this EarfulBuilder builder, Func<IServiceProvider, NpgsqlDataSource> dataSource, Action<PostgresFileStoreOptions>? configure = null)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            ArgumentNullException.ThrowIfNull(dataSource);
+            var options = new PostgresFileStoreOptions();
+            configure?.Invoke(options);
+            return builder.AddFileStore(sp => new PostgresFileStore(dataSource(sp), options));
         }
     }
 }
