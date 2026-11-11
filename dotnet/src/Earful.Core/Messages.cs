@@ -28,6 +28,7 @@ public static class MessageKeys
     public const string RequestUnsupportedMediaType = "request.unsupportedMediaType";
     public const string RequestMalformed = "request.malformed";
     public const string RequestRateLimited = "request.rateLimited";
+    public const string ChallengeFailed = "challenge.failed";
 #pragma warning restore CS1591
 }
 
@@ -58,6 +59,7 @@ public static partial class FeedbackMessages
         [MessageKeys.RequestUnsupportedMediaType] = "Send the report as multipart/form-data or application/json.",
         [MessageKeys.RequestMalformed] = "The report could not be read.",
         [MessageKeys.RequestRateLimited] = "That's a lot of feedback in a short time. Please try again in a minute.",
+        [MessageKeys.ChallengeFailed] = "Please confirm you're a person and try again.",
     };
 
     /// <summary>A template with its {placeholders} filled from the limits in force; unknown ones are left alone.</summary>

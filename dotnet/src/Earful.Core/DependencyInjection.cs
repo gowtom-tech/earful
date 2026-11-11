@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Earful;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -130,6 +131,14 @@ public sealed record EarfulBuilder(IServiceCollection Services)
         Services.AddSingleton(limiter);
         return this;
     }
+
+    /// <summary>Sets the human-challenge verifier (e.g. Cloudflare Turnstile).</summary>
+    public EarfulBuilder UseChallengeVerifier<TVerifier>(Func<IServiceProvider, TVerifier> factory) where TVerifier : class, IFeedbackChallengeVerifier
+    {
+        Services.AddSingleton(factory);
+        Services.AddSingleton<IFeedbackChallengeVerifier>(sp => sp.GetRequiredService<TVerifier>());
+        return this;
+    }
 }
 
 /// <summary>The report store the container hands out (wrapped for events when there are publishers).</summary>
@@ -154,19 +163,40 @@ public static class EarfulServiceCollectionExtensions
         services.AddHostedService<NotificationQueueWorker>();
         services.TryAddSingleton<IFeedbackRateLimiter>(sp =>
             new TokenBucketRateLimiter(options.RateLimitCapacity, options.RateLimitRefillPerSecond, timeProvider: sp.GetRequiredService<TimeProvider>()));
-        services.TryAddSingleton(sp => new FeedbackService(
-            sp.GetService<IFeedbackStore>() ?? throw new InvalidOperationException(
-                "Earful needs a report store: call AddMongoFeedbackStore, AddPostgresFeedbackStore or AddStore on the builder."),
-            sp.GetServices<INotifier>(),
-            sp.GetRequiredService<IFeedbackDispatcher>(),
-            options,
-            sp.GetService<IFileStore>(),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetService<ILogger<FeedbackService>>(),
+
+        services.TryAddSingleton(sp =>
+        {
+            options.Challenge ??= sp.GetService<IFeedbackChallengeVerifier>();
+            return new FeedbackService(
+                sp.GetService<IFeedbackStore>() ?? throw new InvalidOperationException(
+                    "Earful needs a report store: call AddMongoFeedbackStore, AddPostgresFeedbackStore or AddStore on the builder."),
+                sp.GetServices<INotifier>(),
+                sp.GetRequiredService<IFeedbackDispatcher>(),
+                options,
+                sp.GetService<IFileStore>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetService<ILogger<FeedbackService>>(),
 #pragma warning disable EARFUL001 // because: registering the experimental sanitizers and scanner is this method's job
-            sp.GetServices<IFileSanitizer>(),
-            sp.GetService<IFileScanner>()));
+                sp.GetServices<IFileSanitizer>(),
+                sp.GetService<IFileScanner>());
 #pragma warning restore EARFUL001
+        });
         return new EarfulBuilder(services);
+    }
+
+    /// <summary>
+    /// Adds Cloudflare Turnstile challenge verification.
+    /// </summary>
+    /// <param name="builder">The Earful builder.</param>
+    /// <param name="configure">Sets the secret key and, optionally, the hostnames tokens must come from.</param>
+    /// <returns>The builder for chaining.</returns>
+    public static EarfulBuilder AddTurnstile(this EarfulBuilder builder, Action<TurnstileOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(configure);
+        var options = new TurnstileOptions();
+        configure(options);
+        // One HttpClient for the verifier's lifetime (a singleton), as HttpClient is meant to be used.
+        return builder.UseChallengeVerifier(_ => new TurnstileChallengeVerifier(new HttpClient(), options));
     }
 }
