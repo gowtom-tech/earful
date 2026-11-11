@@ -137,6 +137,8 @@ Earful.FeedbackServiceOptions
 Earful.FeedbackServiceOptions.AppName.get -> string?
 Earful.FeedbackServiceOptions.AppName.set -> void
 Earful.FeedbackServiceOptions.Attachments.get -> Earful.AttachmentOptions!
+Earful.FeedbackServiceOptions.Challenge.get -> Earful.IFeedbackChallengeVerifier?
+Earful.FeedbackServiceOptions.Challenge.set -> void
 Earful.FeedbackServiceOptions.FeedbackServiceOptions() -> void
 Earful.FeedbackServiceOptions.Limits.get -> Earful.FeedbackLimits!
 Earful.FeedbackServiceOptions.Limits.set -> void
@@ -153,6 +155,8 @@ Earful.FileKind.Png = 0 -> Earful.FileKind
 Earful.FileKind.Webm = 4 -> Earful.FileKind
 Earful.FileKind.Webp = 3 -> Earful.FileKind
 Earful.FileSniffer
+Earful.IFeedbackChallengeVerifier
+Earful.IFeedbackChallengeVerifier.VerifyAsync(string! token, string? remoteIp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Earful.IFeedbackDispatcher
 Earful.IFeedbackDispatcher.DispatchAsync(Earful.FeedbackNotification! notification, Earful.DeliverNotification! deliver, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Earful.IFeedbackRateLimiter
@@ -217,6 +221,8 @@ Earful.RawSubmission
 Earful.RawSubmission.<Clone>$() -> Earful.RawSubmission!
 Earful.RawSubmission.Category.get -> string?
 Earful.RawSubmission.Category.init -> void
+Earful.RawSubmission.ChallengeToken.get -> string?
+Earful.RawSubmission.ChallengeToken.init -> void
 Earful.RawSubmission.ContactEmail.get -> string?
 Earful.RawSubmission.ContactEmail.init -> void
 Earful.RawSubmission.Equals(Earful.RawSubmission? other) -> bool
@@ -227,6 +233,8 @@ Earful.RawSubmission.Message.init -> void
 Earful.RawSubmission.Page.get -> string?
 Earful.RawSubmission.Page.init -> void
 Earful.RawSubmission.RawSubmission() -> void
+Earful.RawSubmission.Website.get -> string?
+Earful.RawSubmission.Website.init -> void
 Earful.ReportRef
 Earful.SanitizeContext
 Earful.SanitizeContext.<Clone>$() -> Earful.SanitizeContext!
@@ -279,6 +287,8 @@ Earful.StructuralSanitizer
 Earful.SubmissionContext
 Earful.SubmissionContext.<Clone>$() -> Earful.SubmissionContext!
 Earful.SubmissionContext.Equals(Earful.SubmissionContext? other) -> bool
+Earful.SubmissionContext.RemoteIp.get -> string?
+Earful.SubmissionContext.RemoteIp.init -> void
 Earful.SubmissionContext.ReporterId.get -> string?
 Earful.SubmissionContext.ReporterId.init -> void
 Earful.SubmissionContext.ReporterLabel.get -> string?
@@ -347,6 +357,17 @@ Earful.TokenBucketRateLimiter
 Earful.TokenBucketRateLimiter.Reset() -> void
 Earful.TokenBucketRateLimiter.TakeAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Earful.RateLimitDecision>
 Earful.TokenBucketRateLimiter.TokenBucketRateLimiter(double capacity, double refillPerSecond, int maxKeys = 10000, System.TimeProvider? timeProvider = null) -> void
+Earful.TurnstileChallengeVerifier
+Earful.TurnstileChallengeVerifier.TurnstileChallengeVerifier(System.Net.Http.HttpClient! httpClient, Earful.TurnstileOptions! options) -> void
+Earful.TurnstileChallengeVerifier.VerifyAsync(string! token, string? remoteIp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.TurnstileOptions
+Earful.TurnstileOptions.Hostnames.get -> System.Collections.Generic.IList<string!>!
+Earful.TurnstileOptions.Hostnames.set -> void
+Earful.TurnstileOptions.Secret.get -> string!
+Earful.TurnstileOptions.Secret.set -> void
+Earful.TurnstileOptions.Timeout.get -> System.TimeSpan
+Earful.TurnstileOptions.Timeout.set -> void
+Earful.TurnstileOptions.TurnstileOptions() -> void
 Earful.ValidSubmission
 Earful.ValidSubmission.<Clone>$() -> Earful.ValidSubmission!
 Earful.ValidSubmission.Category.get -> string!
@@ -382,6 +403,7 @@ Microsoft.Extensions.DependencyInjection.EarfulBuilder.EarfulBuilder(Microsoft.E
 Microsoft.Extensions.DependencyInjection.EarfulBuilder.Equals(Microsoft.Extensions.DependencyInjection.EarfulBuilder? other) -> bool
 Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Microsoft.Extensions.DependencyInjection.EarfulBuilder.Services.init -> void
+Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseChallengeVerifier<TVerifier>(System.Func<System.IServiceProvider!, TVerifier!>! factory) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseDispatcher(Earful.IFeedbackDispatcher! dispatcher) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 Microsoft.Extensions.DependencyInjection.EarfulBuilder.UseRateLimiter(Earful.IFeedbackRateLimiter! limiter) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 Microsoft.Extensions.DependencyInjection.EarfulOptions
@@ -692,6 +714,7 @@ const Earful.FeedbackStatus.Declined = "declined" -> string!
 const Earful.FeedbackStatus.Dismissed = "dismissed" -> string!
 const Earful.FeedbackStatus.InProgress = "in_progress" -> string!
 const Earful.FeedbackStatus.New = "new" -> string!
+const Earful.MessageKeys.ChallengeFailed = "challenge.failed" -> string!
 const Earful.MessageKeys.ContactEmailInvalid = "contactEmail.invalid" -> string!
 const Earful.MessageKeys.FileAnimationTooLarge = "file.animationTooLarge" -> string!
 const Earful.MessageKeys.FileDimensionsTooLarge = "file.dimensionsTooLarge" -> string!
@@ -839,6 +862,7 @@ static Earful.ValidationOutcome.operator ==(Earful.ValidationOutcome? left, Earf
 static Microsoft.Extensions.DependencyInjection.EarfulBuilder.operator !=(Microsoft.Extensions.DependencyInjection.EarfulBuilder? left, Microsoft.Extensions.DependencyInjection.EarfulBuilder? right) -> bool
 static Microsoft.Extensions.DependencyInjection.EarfulBuilder.operator ==(Microsoft.Extensions.DependencyInjection.EarfulBuilder? left, Microsoft.Extensions.DependencyInjection.EarfulBuilder? right) -> bool
 static Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions.AddEarful(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.Extensions.DependencyInjection.EarfulOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+static Microsoft.Extensions.DependencyInjection.EarfulServiceCollectionExtensions.AddTurnstile(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, System.Action<Earful.TurnstileOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
 virtual Earful.DeliverNotification.Invoke(Earful.FeedbackNotification! notification, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual Earful.SubmitResult.EqualityContract.get -> System.Type!
 virtual Earful.SubmitResult.Equals(Earful.SubmitResult? other) -> bool

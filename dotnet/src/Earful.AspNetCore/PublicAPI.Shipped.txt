@@ -27,6 +27,8 @@ Earful.AspNetCore.FeedbackSubmissionBody
 Earful.AspNetCore.FeedbackSubmissionBody.<Clone>$() -> Earful.AspNetCore.FeedbackSubmissionBody!
 Earful.AspNetCore.FeedbackSubmissionBody.Category.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.Category.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.ChallengeToken.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.ChallengeToken.init -> void
 Earful.AspNetCore.FeedbackSubmissionBody.ContactEmail.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.ContactEmail.init -> void
 Earful.AspNetCore.FeedbackSubmissionBody.Equals(Earful.AspNetCore.FeedbackSubmissionBody? other) -> bool
@@ -35,6 +37,8 @@ Earful.AspNetCore.FeedbackSubmissionBody.Message.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.Message.init -> void
 Earful.AspNetCore.FeedbackSubmissionBody.Page.get -> string?
 Earful.AspNetCore.FeedbackSubmissionBody.Page.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.Website.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.Website.init -> void
 Earful.AspNetCore.TriageEndpointOptions
 Earful.AspNetCore.TriageEndpointOptions.Tokens.get -> System.Collections.Generic.IList<string!>!
 Earful.AspNetCore.TriageEndpointOptions.TriageEndpointOptions() -> void
