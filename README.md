@@ -128,6 +128,10 @@ createServer((req, res) => (req.url === "/api/feedback" ? feedback(req, res) : s
 
 A runnable version is in [examples/node-server](examples/node-server/server.mjs).
 
+To have an agent work your reports (triage them, decide, record why, even open a draft fix), see
+[Let an agent work your feedback](docs/agents.md) and the small, tested
+[examples/agent](examples/agent/README.md).
+
 ### ASP.NET Core
 
 ```csharp

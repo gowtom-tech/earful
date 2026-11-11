@@ -48,6 +48,7 @@ nav:
       - Report events (experimental): events.md
       - Telemetry (OpenTelemetry): telemetry.md
       - Triage API and CLI (experimental): triage.md
+      - Let an agent work your feedback (experimental): agents.md
       - Privacy: privacy.md
       - Attachment security: attachment-security.md
       - Versioning and support: versioning.md

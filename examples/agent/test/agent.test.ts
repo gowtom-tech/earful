@@ -149,6 +149,19 @@ describe("example agent", () => {
     expect(s.triage.calls.every((c) => c.headers.traceparent === undefined)).toBe(true);
   });
 
+  it("works a report without anyone calling idle(): a real server never does", async () => {
+    let decided!: () => void;
+    const done = new Promise<void>((r) => {
+      decided = r;
+    });
+    const s = await start(async () => {
+      decided();
+      return null;
+    });
+    await s.post(created());
+    await done; // times out (the test fails) if jobs only ran inside idle()
+  });
+
   it("answers only POST /events", async () => {
     const s = await start(async () => null);
     expect((await fetch(`${s.base}/events`)).status).toBe(405);
