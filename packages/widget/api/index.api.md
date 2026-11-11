@@ -85,6 +85,7 @@ export class EarfulElement extends ElementBase {
     attributeChangedCallback(): void;
     // (undocumented)
     categories: readonly Category[];
+    challenge: (() => Promise<string | null | undefined>) | null;
     // (undocumented)
     close(): void;
     // (undocumented)
@@ -129,12 +130,14 @@ export function recordingMimeType(isSupported?: (type: string) => boolean): stri
 interface Report_2 {
     // (undocumented)
     category: string;
+    challengeToken?: string;
     // (undocumented)
     contactEmail?: string;
     // (undocumented)
     message: string;
     // (undocumented)
     page?: string;
+    website?: string;
 }
 export { Report_2 as Report }
 

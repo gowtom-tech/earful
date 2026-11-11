@@ -34,6 +34,7 @@ className: string | undefined;
 export interface EarfulProps {
     // (undocumented)
     categories?: readonly Category[];
+    challenge?: () => Promise<string | null | undefined>;
     // (undocumented)
     className?: string;
     disableCapture?: boolean;

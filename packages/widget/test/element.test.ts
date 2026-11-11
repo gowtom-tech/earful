@@ -424,4 +424,76 @@ describe("<earful-feedback>", () => {
       expect(el.isCapturing).toBe(false);
     });
   });
+
+  // Spam protection (docs/spam.md): a honeypot people never see, and an optional human check whose
+  // token the app supplies (e.g. Cloudflare Turnstile, often invisible).
+  describe("spam protection", () => {
+    const json = (call: Call | undefined) => JSON.parse(String(call?.init.body));
+
+    it("has a honeypot field that people never see, reach or autofill, and sends it only when filled", async () => {
+      const { el, calls, q, root } = mount([
+        new Response(JSON.stringify({ id: "a" }), { status: 202 }),
+        new Response(JSON.stringify({ id: "b" }), { status: 202 }),
+      ]);
+      el.open();
+      const trap = root.querySelector<HTMLInputElement>("input[name=website]");
+      expect(trap).not.toBeNull();
+      expect(trap?.tabIndex).toBe(-1);
+      expect(trap?.getAttribute("autocomplete")).toBe("off");
+      expect(trap?.closest("[aria-hidden=true]")).not.toBeNull();
+      type(q("[data-message]"), "The map is blank");
+      await submit(q);
+      expect(json(calls[0])).not.toHaveProperty("website");
+
+      el.open();
+      type(q("[data-message]"), "Cheap followers");
+      type(trap as HTMLInputElement, "https://spam.example");
+      await submit(q);
+      expect(json(calls[1]).website).toBe("https://spam.example");
+    });
+
+    it("asks the app for a human-check token before each send and sends it", async () => {
+      const { el, calls, q } = mount();
+      let asked = 0;
+      el.challenge = async () => `token-${++asked}`;
+      el.open();
+      type(q("[data-message]"), "Checkout fails");
+      await submit(q);
+      expect(asked).toBe(1);
+      expect(json(calls[0]).challengeToken).toBe("token-1");
+    });
+
+    it("gets a fresh token for the words-alone retry: tokens are single use", async () => {
+      const { el, calls, q } = mount([new Response("{}", { status: 429 }), new Response(JSON.stringify({ id: "a" }), { status: 202 })]);
+      let asked = 0;
+      el.challenge = async () => `token-${++asked}`;
+      el.open();
+      type(q("[data-message]"), "With a picture");
+      attachPng(q);
+      await submit(q);
+      expect(calls).toHaveLength(2);
+      expect((calls[0]!.init.body as FormData).get("challengeToken")).toBe("token-1");
+      expect(json(calls[1]).challengeToken).toBe("token-2");
+    });
+
+    it("sends without a token when the check fails, and shows the server's refusal", async () => {
+      const refusal = {
+        type: "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+        title: "Invalid",
+        status: 400,
+        errors: { challenge: ["Please confirm you're a person and try again."] },
+      };
+      const { el, calls, q } = mount([
+        new Response(JSON.stringify(refusal), { status: 400, headers: { "content-type": "application/problem+json" } }),
+      ]);
+      el.challenge = async () => {
+        throw new Error("challenge script blocked");
+      };
+      el.open();
+      type(q("[data-message]"), "hi");
+      await submit(q);
+      expect(json(calls[0])).not.toHaveProperty("challengeToken");
+      expect(q("[data-error]").textContent).toContain("Please confirm you're a person");
+    });
+  });
 });

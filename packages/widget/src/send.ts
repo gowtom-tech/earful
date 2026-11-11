@@ -4,6 +4,10 @@ export interface Report {
   message: string;
   contactEmail?: string;
   page?: string;
+  /** The honeypot: only a bot fills it (docs/spam.md). */
+  website?: string;
+  /** A human-check token from the app's `challenge` (e.g. Cloudflare Turnstile). */
+  challengeToken?: string;
 }
 
 export interface SendResult {

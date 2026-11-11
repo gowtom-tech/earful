@@ -34,6 +34,11 @@ export interface EarfulProps {
    * the host's own API client. It must return a Response whose body is still unread.
    */
   fetcher?: typeof fetch;
+  /**
+   * An optional human check (docs/spam.md): returns a fresh token before each send, e.g. from an
+   * invisible Cloudflare Turnstile widget. A throw or an empty token sends without one.
+   */
+  challenge?: () => Promise<string | null | undefined>;
   /** Called with the report id after the server accepted it. */
   onSent?: (id: string | null) => void;
   /**
@@ -63,6 +68,7 @@ export function Earful({
   categories,
   requestInit,
   fetcher,
+  challenge,
   onSent,
   onCaptureChange,
   onClose,
@@ -93,6 +99,12 @@ export function Earful({
     if (!el) return;
     el.fetcher = fetcher ?? ((...args) => globalThis.fetch(...args));
   }, [fetcher]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.challenge = challenge ?? null;
+  }, [challenge]);
 
   useEffect(() => {
     const el = ref.current;

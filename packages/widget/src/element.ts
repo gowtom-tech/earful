@@ -98,6 +98,7 @@ const TEMPLATE = `
       <p class="error small" role="alert" data-attach-error hidden></p>
     </div>
     <label class="field"><span><span data-email-label></span> <small data-email-hint></small></span><input type="email" name="contactEmail" autocomplete="email" data-email></label>
+    <div class="trap" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" data-website></label></div>
     <p class="error" role="alert" data-error hidden></p>
     <button type="submit" class="primary" data-submit></button>
   </form>
@@ -135,6 +136,12 @@ export class EarfulElement extends ElementBase {
   limits: Limits = DEFAULT_LIMITS;
   requestInit: RequestInit = {};
   fetcher: typeof fetch = (...args) => globalThis.fetch(...args);
+  /**
+   * An optional human check (docs/spam.md): called before each send (tokens are single use), its
+   * token goes with the report as `challengeToken`. A throw or an empty token sends without one, and
+   * the visitor sees the server's refusal. E.g. an invisible Cloudflare Turnstile widget's token.
+   */
+  challenge: (() => Promise<string | null | undefined>) | null = null;
 
   #root: ShadowRoot;
   #files: File[] = [];
@@ -455,6 +462,17 @@ export class EarfulElement extends ElementBase {
     return s.failed;
   }
 
+  /** The report with a fresh human-check token, when the app gave a `challenge`. */
+  async #withToken(report: Report): Promise<Report> {
+    if (!this.challenge) return report;
+    try {
+      const token = await this.challenge();
+      return token ? { ...report, challengeToken: token } : report;
+    } catch {
+      return report; // the server refuses it, in its own words
+    }
+  }
+
   async #submit() {
     const messageInput = this.#q<HTMLTextAreaElement>("[data-message]");
     const message = messageInput.value.trim();
@@ -465,18 +483,20 @@ export class EarfulElement extends ElementBase {
 
     const email = this.#q<HTMLInputElement>("[data-email]").value.trim();
     const category = this.#root.querySelector<HTMLInputElement>("input[name=category]:checked")?.value ?? "other";
+    const trap = this.#q<HTMLInputElement>("[data-website]").value;
     const report: Report = {
       category,
       message,
       ...(email ? { contactEmail: email } : {}),
       page: this.getAttribute("page") ?? globalThis.location?.pathname ?? "/",
+      ...(trap.trim() ? { website: trap } : {}),
     };
     const endpoint = this.getAttribute("endpoint") ?? "/api/feedback";
-    let result = await sendReport(endpoint, report, this.#files, this.fetcher, this.requestInit);
+    let result = await sendReport(endpoint, await this.#withToken(report), this.#files, this.fetcher, this.requestInit);
     // Too busy for files (they can carry megabytes): the words still matter, so send them alone.
     let filesDropped = false;
     if (result.status === 429 && this.#files.length > 0) {
-      result = await sendReport(endpoint, report, [], this.fetcher, this.requestInit);
+      result = await sendReport(endpoint, await this.#withToken(report), [], this.fetcher, this.requestInit);
       filesDropped = result.ok;
     }
     this.#sending = false;
@@ -484,6 +504,7 @@ export class EarfulElement extends ElementBase {
     if (result.ok) {
       messageInput.value = "";
       this.#q<HTMLInputElement>("[data-email]").value = "";
+      this.#q<HTMLInputElement>("[data-website]").value = "";
       this.#setFiles([]);
       this.#showError("[data-attach-error]", null);
       this.#q("[data-thanks]").textContent = filesDropped ? `${this.strings.thanks} ${this.strings.filesDropped}` : this.strings.thanks;

@@ -115,4 +115,6 @@ textarea:focus, input[type="email"]:focus { outline: none; border-color: var(--e
 @keyframes pulse { to { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 .pill button { padding: 2px 12px; border: 0; border-radius: 999px; background: #fff; color: #18181b; font-weight: 600; font-size: 12px; cursor: pointer; }
+/* The honeypot (docs/spam.md): off-screen rather than display:none, which some bots skip. */
+.trap { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 `;
