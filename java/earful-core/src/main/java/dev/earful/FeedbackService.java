@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class FeedbackService {
     private FeedbackService(Builder builder) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new UnsupportedOperationException("not implemented yet: " + builder.store);
     }
 
     /** A builder for a service storing reports in {@code store}. */

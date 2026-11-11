@@ -32,8 +32,13 @@ subprojects {
 
     // Error Prone's bug patterns, and NullAway: every type in a @NullMarked package is non-null
     // unless marked @Nullable (JSpecify), checked at compile time. Tests are checked for bugs, not nulls.
+    // -Pearful.fast skips Error Prone and PMD for a quick local loop; CI and `./gradlew build` never set it.
+    val fast = providers.gradleProperty("earful.fast").isPresent
+    tasks.withType<Pmd>().configureEach { enabled = !fast }
+
     tasks.withType<JavaCompile>().configureEach {
         val errorprone = (options as ExtensionAware).extensions.getByType<net.ltgt.gradle.errorprone.ErrorProneOptions>()
+        errorprone.enabled.set(!fast)
         errorprone.disableWarningsInGeneratedCode = true
         errorprone.error("NullAway")
         // because: files (up to 10 MiB) travel as byte[] in records without defensive copies, on
