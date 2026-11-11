@@ -2,6 +2,13 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.5](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.4...dotnet-v0.2.5) (2026-11-11)
+
+
+### Features
+
+* **telemetry:** count decisions by the status set and the kind of actor ([cc4f54f](https://github.com/gowtom-tech/earful/commit/cc4f54f5f946e90702be2a37cc0a68f4e703536d))
+
 ## [0.2.4](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.3...dotnet-v0.2.4) (2026-11-10)
 
 

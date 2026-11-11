@@ -1,6 +1,6 @@
 {
   "name": "@earful/clamav",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "ClamAV virus scanning for Earful attachments, over clamd's INSTREAM protocol. No dependencies.",
   "license": "MIT",
   "type": "module",

@@ -2,6 +2,17 @@
 
 @earful/sharp. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.5](https://github.com/gowtom-tech/earful/compare/sharp-v0.2.4...sharp-v0.2.5) (2026-11-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.5
+  * peerDependencies
+    * @earful/core bumped to 0.2.5
+
 ## [0.2.4](https://github.com/gowtom-tech/earful/compare/sharp-v0.2.3...sharp-v0.2.4) (2026-11-10)
 
 
