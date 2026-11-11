@@ -45,6 +45,7 @@ public final class FeedbackService {
         @Nullable ChallengeVerifier challenge;
         Duration notifyTimeout = Duration.ofSeconds(30);
         Clock clock = Clock.systemUTC();
+        System.Logger logger = System.getLogger("dev.earful");
 
         Builder(FeedbackStore store) {
             this.store = store;
@@ -131,7 +132,19 @@ public final class FeedbackService {
             return this;
         }
 
-        /** The service. */
+        /** Where it logs (System.Logger "dev.earful" by default); never the visitor's text or email. */
+        public Builder logger(System.Logger logger) {
+            this.logger = logger;
+            return this;
+        }
+
+        /**
+         * The service. Refuses settings that contradict each other: sanitizers with
+         * dangerouslyKeepOriginalFiles (they would never run) or with dangerouslySkipDimensionLimits
+         * (the limits protect their decoders), and dangerouslyFailOpenOnScanError without a scanner.
+         *
+         * @throws IllegalStateException for such a combination
+         */
         public FeedbackService build() {
             return new FeedbackService(this);
         }
