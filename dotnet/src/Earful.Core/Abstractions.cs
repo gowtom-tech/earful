@@ -75,6 +75,17 @@ public interface IFeedbackDispatcher
     ValueTask DispatchAsync(FeedbackNotification notification, DeliverNotification deliver, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Verifies a human challenge (e.g. Cloudflare Turnstile). Called after validation.</summary>
+public interface IFeedbackChallengeVerifier
+{
+    /// <summary>Verifies the challenge token.</summary>
+    /// <param name="token">The challenge token provided by the client.</param>
+    /// <param name="remoteIp">The visitor's IP address (may be null).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the check passed.</returns>
+    Task<bool> VerifyAsync(string token, string? remoteIp, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Decides whether a request may go ahead.</summary>
 public interface IFeedbackRateLimiter
 {

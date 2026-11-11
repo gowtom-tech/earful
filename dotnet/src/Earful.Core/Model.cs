@@ -151,4 +151,7 @@ public sealed record SubmissionContext
 
     /// <summary>Stored only when given (the endpoint passes it only with StoreUserAgent).</summary>
     public string? UserAgent { get; init; }
+
+    /// <summary>The visitor's IP address, forwarded to the challenge verifier.</summary>
+    public string? RemoteIp { get; init; }
 }

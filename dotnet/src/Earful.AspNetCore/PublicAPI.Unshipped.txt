@@ -1,1 +1,5 @@
 #nullable enable
+Earful.AspNetCore.FeedbackSubmissionBody.ChallengeToken.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.ChallengeToken.init -> void
+Earful.AspNetCore.FeedbackSubmissionBody.Website.get -> string?
+Earful.AspNetCore.FeedbackSubmissionBody.Website.init -> void

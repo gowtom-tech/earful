@@ -21,6 +21,9 @@ public class FeedbackServiceOptions
 
     /// <summary>Per-notifier time limit. Default 30 s.</summary>
     public TimeSpan NotifyTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Human-check verifier (e.g. Cloudflare Turnstile). When set, the challenge token is validated after text and file checks.</summary>
+    public IFeedbackChallengeVerifier? Challenge { get; set; }
 }
 
 /// <summary>The outcome of <see cref="FeedbackService.SubmitAsync"/>.</summary>
@@ -61,6 +64,7 @@ public sealed class FeedbackService
     private readonly IReadOnlyList<INotifier> _notifiers;
     private readonly IFeedbackDispatcher _dispatcher;
     private readonly FeedbackServiceOptions _options;
+    private readonly IFeedbackChallengeVerifier? _challenge;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly IReadOnlyDictionary<string, string> _messages;
@@ -113,6 +117,7 @@ public sealed class FeedbackService
         _notifiers = [.. notifiers ?? []];
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _options = options ?? new FeedbackServiceOptions();
+        _challenge = _options.Challenge;
         _files = files;
         _time = timeProvider ?? TimeProvider.System;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
@@ -134,6 +139,17 @@ public sealed class FeedbackService
         ArgumentNullException.ThrowIfNull(raw);
         context ??= new SubmissionContext();
         using var span = EarfulTelemetry.Source.StartActivity("earful.report.submit", ActivityKind.Internal);
+
+        // 1. The honeypot: a field people never see or fill. Filled, it is a bot: it gets the usual
+        // answer (so it learns nothing), and nothing is stored, notified or published.
+        if (!string.IsNullOrWhiteSpace(raw.Website))
+        {
+            var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
+            span?.SetTag("earful.report.outcome", "spam");
+            EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "spam"));
+            return new SubmitResult.Accepted(Guid.NewGuid());
+        }
+
         var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages, _options.Attachments);
         if (outcome.Value is not { } checkedValue)
         {
@@ -141,6 +157,32 @@ public sealed class FeedbackService
             span?.SetTag("earful.report.outcome", "refused");
             EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "refused"));
             return new SubmitResult.Invalid(outcome.Errors);
+        }
+
+        // 3. The human check, when configured: after validation, so only an otherwise acceptable
+        // report costs a call to the verifier. A failing verifier counts as a refusal.
+        if (_challenge is not null)
+        {
+            var token = raw.ChallengeToken?.Trim();
+            var verified = false;
+            if (!string.IsNullOrEmpty(token))
+            {
+                try
+                {
+                    verified = await _challenge.VerifyAsync(token, context.RemoteIp, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "The human-check verifier failed; refusing the report");
+                }
+            }
+
+            if (!verified)
+            {
+                span?.SetTag("earful.report.outcome", "refused");
+                EarfulTelemetry.Reports.Add(1, new("earful.report.category", checkedValue.Category), new("earful.report.outcome", "refused"));
+                return new SubmitResult.Invalid(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["challenge"] = [Say(MessageKeys.ChallengeFailed)] });
+            }
         }
 
         var id = Guid.NewGuid();

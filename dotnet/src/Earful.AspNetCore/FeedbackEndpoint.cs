@@ -57,6 +57,12 @@ public sealed record FeedbackSubmissionBody
 
     /// <summary>The path the visitor was on.</summary>
     public string? Page { get; init; }
+
+    /// <summary>Honeypot field: non-empty means spam (not set by the client).</summary>
+    public string? Website { get; init; }
+
+    /// <summary>Human-check token (e.g. Cloudflare Turnstile), provided by the client.</summary>
+    public string? ChallengeToken { get; init; }
 }
 
 /// <summary>Maps the contract v1 endpoint.</summary>
@@ -152,9 +158,11 @@ public static class FeedbackEndpointRouteBuilderExtensions
             return Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
 
         var identity = options.Identify is null ? null : await options.Identify(context).ConfigureAwait(false);
+        var remoteIp = context.Connection.RemoteIpAddress?.ToString();
         var submission = (identity ?? new SubmissionContext()) with
         {
             UserAgent = options.StoreUserAgent ? context.Request.Headers.UserAgent.ToString() : null,
+            RemoteIp = remoteIp,
         };
 
         try
@@ -226,7 +234,7 @@ public static class FeedbackEndpointRouteBuilderExtensions
                 return null;
             string? Text(string name) =>
                 document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            return new RawSubmission { Category = Text("category"), Message = Text("message"), ContactEmail = Text("contactEmail"), Page = Text("page") };
+            return new RawSubmission { Category = Text("category"), Message = Text("message"), ContactEmail = Text("contactEmail"), Page = Text("page"), Website = Text("website"), ChallengeToken = Text("challengeToken") };
         }
         catch (JsonException)
         {
@@ -259,6 +267,8 @@ public static class FeedbackEndpointRouteBuilderExtensions
                 ContactEmail = Text("contactEmail"),
                 Page = Text("page"),
                 Files = files,
+                Website = Text("website"),
+                ChallengeToken = Text("challengeToken"),
             };
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException or InvalidOperationException)

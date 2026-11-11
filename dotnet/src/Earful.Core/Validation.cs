@@ -19,6 +19,12 @@ public sealed record RawSubmission
 
     /// <summary>The <c>files</c> parts, in order.</summary>
     public IReadOnlyList<byte[]> Files { get; init; } = [];
+
+    /// <summary>Honeypot field: non-empty means spam (not set by the client).</summary>
+    public string? Website { get; init; }
+
+    /// <summary>Human-check token (e.g. Cloudflare Turnstile), provided by the client.</summary>
+    public string? ChallengeToken { get; init; }
 }
 
 /// <summary>A report that passed every check, normalised.</summary>

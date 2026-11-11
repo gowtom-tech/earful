@@ -39,6 +39,10 @@ Mount("/feedback-infected", new FeedbackService(store, [recorder], InlineDispatc
     new FixedScanner(new ScanVerdict(ScanStatus.Infected, "Contract-Test"))), generous);
 #pragma warning restore EARFUL001
 
+// A human check that accepts only the token "pass" (contract.md, "The contract host").
+Mount("/feedback-challenged", new FeedbackService(store, [recorder], InlineDispatcher.Instance,
+    new FeedbackServiceOptions { Challenge = new PassOnlyChallenge() }, files), generous);
+
 app.MapEarfulTriage("/triage", o => o.Tokens.Add("contract-token"));
 
 app.MapPost("/__contract/reset", () =>
@@ -69,3 +73,9 @@ app.MapGet("/__contract/reports/{id:guid}", (Guid id) =>
 });
 
 app.Run();
+
+internal sealed class PassOnlyChallenge : IFeedbackChallengeVerifier
+{
+    public Task<bool> VerifyAsync(string token, string? remoteIp, CancellationToken cancellationToken = default) =>
+        Task.FromResult(string.Equals(token, "pass", StringComparison.Ordinal));
+}
