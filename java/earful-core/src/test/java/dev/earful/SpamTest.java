@@ -79,19 +79,14 @@ class SpamTest {
         assertThat(verifier.calls).isEmpty();
 
         // Whitespace website → empty → not a honeypot; goes through verifier.
+        // .NET submits only once, not twice.
         var realResult =
                 service(null)
                         .submit(
                                 new RawSubmission(null, "Real", null, null, List.of(), "   ", null),
                                 SubmissionContext.ANONYMOUS);
         assertThat(realResult).isInstanceOf(SubmitResult.Accepted.class);
-        var real =
-                (SubmitResult.Accepted)
-                        service(null)
-                                .submit(
-                                        new RawSubmission(
-                                                null, "Real", null, null, List.of(), "   ", null),
-                                        SubmissionContext.ANONYMOUS);
+        var real = (SubmitResult.Accepted) realResult;
         assertThat(store.reports.get(real.id())).isNotNull();
     }
 

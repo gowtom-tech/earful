@@ -132,7 +132,9 @@ public final class FeedbackService {
             return this;
         }
 
-        /** Where it logs (System.Logger "dev.earful" by default); never the visitor's text or email. */
+        /**
+         * Where it logs (System.Logger "dev.earful" by default); never the visitor's text or email.
+         */
         public Builder logger(System.Logger logger) {
             this.logger = logger;
             return this;
@@ -140,8 +142,9 @@ public final class FeedbackService {
 
         /**
          * The service. Refuses settings that contradict each other: sanitizers with
-         * dangerouslyKeepOriginalFiles (they would never run) or with dangerouslySkipDimensionLimits
-         * (the limits protect their decoders), and dangerouslyFailOpenOnScanError without a scanner.
+         * dangerouslyKeepOriginalFiles (they would never run) or with
+         * dangerouslySkipDimensionLimits (the limits protect their decoders), and
+         * dangerouslyFailOpenOnScanError without a scanner.
          *
          * @throws IllegalStateException for such a combination
          */

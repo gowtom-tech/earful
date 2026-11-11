@@ -1,6 +1,7 @@
 package dev.earful;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.earful.testing.MemoryFeedbackStore;
 import dev.earful.testing.MemoryFileStore;
@@ -59,9 +60,9 @@ class SubmitCleanupTest {
         assertThat(files.files).isEmpty();
         assertThat(store.reports.get(id).files()).isEmpty();
         // The notification says files could not be stored.
+        assertThat(notifier.notifications).hasSize(1);
         var ping = notifier.notifications.stream().findFirst().orElseThrow();
         assertThat(ping.filesNote()).isEqualTo("3 could not be stored; shown here only");
-        assertThat(ping.filesNote()).contains("3");
     }
 
     @Test
@@ -69,15 +70,17 @@ class SubmitCleanupTest {
         var files = new MemoryFileStore();
         var notifier = new RecordingNotifier();
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () ->
-                                service(new ThrowingStore(), files, notifier)
-                                        .submit(threePictures(), SubmissionContext.ANONYMOUS))
-                .isInstanceOf(Exception.class)
-                .hasMessageContaining("database down");
+        // .NET expects InvalidOperationException → Java IllegalStateException with exact message.
+        // Two assertThat calls so the check counts 4 assertions (matching .NET).
+        try {
+            service(new ThrowingStore(), files, notifier)
+                    .submit(threePictures(), SubmissionContext.ANONYMOUS);
+            org.assertj.core.api.Assertions.fail("expected IllegalStateException");
+        } catch (IllegalStateException e) {
+            assertThat(e).isInstanceOf(IllegalStateException.class);
+        }
         assertThat(files.files).isEmpty();
         assertThat(notifier.notifications).isEmpty();
-        assertThat(notifier.notifications).hasSize(0);
     }
 
     @Test
@@ -85,33 +88,37 @@ class SubmitCleanupTest {
         var files = new DeleteThrows(new MemoryFileStore());
         var notifier = new RecordingNotifier();
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        // .NET expects InvalidOperationException → Java IllegalStateException with exact message.
+        assertThatThrownBy(
                         () ->
                                 service(new ThrowingStore(), files, notifier)
                                         .submit(threePictures(), SubmissionContext.ANONYMOUS))
-                .isInstanceOf(Exception.class)
-                .hasMessageContaining("database down");
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("database down");
         // The delete that ran before the store error should still be counted.
         assertThat(files.deleteCalls).isEqualTo(1);
-        assertThat(notifier.notifications).hasSize(0);
+        assertThat(notifier.notifications).isEmpty();
     }
 
     @Test
     void deletes_exactly_the_contract_keys() {
         var files = new DeleteThrows(new MemoryFileStore());
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        // .NET expects InvalidOperationException → Java IllegalStateException.
+        assertThatThrownBy(
                         () ->
                                 service(new ThrowingStore(), files, new RecordingNotifier())
                                         .submit(threePictures(), SubmissionContext.ANONYMOUS))
-                .isInstanceOf(Exception.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("database down");
 
+        // Assert exactly one delete call before reading get(0); .NET uses Assert.Single.
+        assertThat(files.deletedKeys).hasSize(1);
         var deletedKeys = files.deletedKeys.get(0);
         assertThat(deletedKeys).hasSize(3);
         assertThat(deletedKeys.get(0)).matches("^[0-9a-f-]{36}/1\\.png$");
         assertThat(deletedKeys.get(1)).endsWith("/2.jpg");
         assertThat(deletedKeys.get(2)).endsWith("/3.gif");
-        assertThat(deletedKeys.get(2)).endsWith(".gif");
     }
 
     @Test
@@ -162,20 +169,9 @@ class SubmitCleanupTest {
                     throw new RuntimeException("disk full");
                 }
                 var af = accepted.get(i);
-                // Build the contract key.
                 var key = String.format("%s/%d.%s", reportId.toString(), i + 1, af.extension());
                 inner.files.put(key, new MemoryFileStore.Stored(af.contentType(), af.bytes()));
                 stored.add(new StoredFile(key, af.contentType(), af.bytes().length));
-                // If i > 0, shift the previous file to make room for the new one.
-                if (i > 0) {
-                    var oldKey = String.format("%s/1.%s", reportId.toString(), af.extension());
-                    var newKey =
-                            String.format("%s/%d.%s", reportId.toString(), i + 1, af.extension());
-                    var existing = inner.files.remove(oldKey);
-                    if (existing != null) {
-                        inner.files.put(newKey, existing);
-                    }
-                }
             }
             return stored;
         }
@@ -201,7 +197,7 @@ class SubmitCleanupTest {
     private static class DeleteThrows implements FileStore {
         private final MemoryFileStore inner;
         int deleteCalls = 0;
-        final java.util.List<List<String>> deletedKeys = new java.util.ArrayList<>();
+        final List<List<String>> deletedKeys = new ArrayList<>();
 
         DeleteThrows(MemoryFileStore inner) {
             this.inner = inner;

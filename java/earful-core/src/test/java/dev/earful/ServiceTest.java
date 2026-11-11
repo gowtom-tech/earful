@@ -1,6 +1,7 @@
 package dev.earful;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.earful.testing.MemoryFeedbackStore;
 import dev.earful.testing.MemoryFileStore;
@@ -9,8 +10,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 
@@ -91,8 +94,9 @@ class ServiceTest {
         assertThat(ping.replyPossible()).isTrue();
         assertThat(ping.reporterLabel()).isEqualTo("sam");
         assertThat(ping.shortRef()).isEqualTo(id.toString().substring(0, 8));
-        assertThat(ping.message()).doesNotContain("me@example.com");
-        assertThat(ping.title()).doesNotContain("me@example.com");
+        // .NET checks ping.toString() and NotificationText.render(ping) for email containment.
+        assertThat(ping.toString()).doesNotContain("me@example.com");
+        assertThat(NotificationText.render(ping)).doesNotContain("me@example.com");
     }
 
     @Test
@@ -137,10 +141,18 @@ class ServiceTest {
         var id = accepted.id();
         var filesList = store.reports.get(id).files();
         assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
-        assertThat(filesList).hasSize(2);
-        assertThat(filesList.get(0)).isEqualTo(new StoredFile(id + "/1.png", "image/png", 64));
+        // .NET checks the full stored list exactly.
+        assertThat(filesList)
+                .hasSize(2)
+                .containsExactly(
+                        new StoredFile(id + "/1.png", "image/png", 64),
+                        new StoredFile(id + "/2.webm", "video/webm", 64));
         var ping = notifier.notifications.stream().findFirst().orElseThrow();
         assertThat(ping.files()).hasSize(2);
+        // .NET asserts exact file names on the ping.
+        assertThat(ping.files())
+                .extracting(NotificationFile::name)
+                .containsExactly("1.png", "2.webm");
         assertThat(ping.filesNote()).isEqualTo("1 picture, 1 video");
     }
 
@@ -167,10 +179,10 @@ class ServiceTest {
         var report = store.reports.get(id);
         assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
         assertThat(report.files()).isEmpty();
+        assertThat(notifier.notifications).hasSize(1);
         var ping = notifier.notifications.stream().findFirst().orElseThrow();
         assertThat(ping.files()).hasSize(2);
         assertThat(ping.filesNote()).isEqualTo("2 could not be stored; shown here only");
-        assertThat(ping.filesNote()).contains("2");
     }
 
     @Test
@@ -205,19 +217,22 @@ class ServiceTest {
                         .appName("Acme")
                         .build();
 
+        // .NET expects InvalidOperationException → Java IllegalStateException with exact message.
         assertThatThrownBy(
                         () ->
                                 svc.submit(
                                         new RawSubmission(
                                                 null, "x", null, null, List.of(), null, null),
                                         SubmissionContext.ANONYMOUS))
-                .isInstanceOf(Exception.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("db down");
         assertThat(notifier.notifications).isEmpty();
     }
 
     @Test
     void stores_before_it_notifies() {
-        var order = new java.util.ArrayList<String>();
+        @SuppressWarnings("unchecked")
+        var order = new ArrayList<String>();
         var store = new SpyStore(order);
         var notifier = new SpyNotifier(order);
 
@@ -263,7 +278,7 @@ class ServiceTest {
         // The notifier holds delivery until released, so "answered before delivery" is observed,
         // not raced against the queue's own thread.
         var release = new CountDownLatch(1);
-        var delivered = new java.util.concurrent.CopyOnWriteArrayList<FeedbackNotification>();
+        var delivered = new CopyOnWriteArrayList<FeedbackNotification>();
         Notifier held =
                 new Notifier() {
                     @Override
@@ -278,7 +293,8 @@ class ServiceTest {
                         delivered.add(notification);
                     }
                 };
-        try (var queue = new NotificationQueue()) {
+        var queue = new NotificationQueue();
+        try {
             var result =
                     FeedbackService.builder(new MemoryFeedbackStore())
                             .notifiers(List.of(held))
@@ -293,6 +309,8 @@ class ServiceTest {
             release.countDown();
             assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
             assertThat(delivered).hasSize(1);
+        } finally {
+            queue.close();
         }
     }
 
@@ -328,7 +346,7 @@ class ServiceTest {
     @Test
     void delivers_in_order_off_the_caller() throws Exception {
         var queue = new NotificationQueue();
-        var seen = new java.util.ArrayList<String>();
+        var seen = new CopyOnWriteArrayList<String>();
         java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
 
         // Build test notifications.
@@ -351,7 +369,7 @@ class ServiceTest {
     void drops_new_notifications_when_full() throws Exception {
         // Capacity 1: only one notification fits.
         var queue = new NotificationQueue(1, 48L * 1024 * 1024);
-        var seen = new java.util.ArrayList<String>();
+        var seen = new CopyOnWriteArrayList<String>();
         java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
 
         queue.dispatch(makeNotification("a"), deliver);
@@ -367,7 +385,7 @@ class ServiceTest {
         // Delivery is held until the assertions on the queued bytes are made: the queue delivers on
         // its own thread, and a file's bytes count against the budget until it is delivered.
         var hold = new CountDownLatch(1);
-        var seen = new java.util.concurrent.CopyOnWriteArrayList<FeedbackNotification>();
+        var seen = new CopyOnWriteArrayList<FeedbackNotification>();
         java.util.function.Consumer<FeedbackNotification> deliver =
                 n -> {
                     try {
@@ -377,25 +395,28 @@ class ServiceTest {
                     }
                     seen.add(n);
                 };
-        try (var queue = new NotificationQueue(200, 100)) {
-            queue.dispatch(makeNotificationWithFiles("a", 80), deliver);
-            queue.dispatch(makeNotificationWithFiles("b", 80), deliver);
-            assertThat(queue.queuedFileBytes()).isEqualTo(80);
+        var queue2 = new NotificationQueue(200, 100);
+        try {
+            queue2.dispatch(makeNotificationWithFiles("a", 80), deliver);
+            queue2.dispatch(makeNotificationWithFiles("b", 80), deliver);
+            assertThat(queue2.queuedFileBytes()).isEqualTo(80);
             hold.countDown();
-            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
-            assertThat(queue.queuedFileBytes()).isEqualTo(0);
+            assertThat(queue2.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(queue2.queuedFileBytes()).isEqualTo(0);
             assertThat(seen).extracting(n -> n.files().size()).containsExactly(1, 0);
             assertThat(seen.get(1).filesNote()).isEqualTo("1 picture");
-            queue.dispatch(makeNotificationWithFiles("c", 80), deliver);
-            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            queue2.dispatch(makeNotificationWithFiles("c", 80), deliver);
+            assertThat(queue2.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
             assertThat(seen.get(2).files()).hasSize(1);
+        } finally {
+            queue2.close();
         }
     }
 
     @Test
     void keeps_going_after_a_failed_delivery() throws Exception {
         var queue = new NotificationQueue();
-        var seen = new java.util.ArrayList<String>();
+        var seen = new CopyOnWriteArrayList<String>();
         java.util.function.Consumer<FeedbackNotification> deliver =
                 n -> {
                     if (n.message().equals("a")) {
@@ -408,6 +429,7 @@ class ServiceTest {
         queue.dispatch(makeNotification("b"), deliver);
 
         queue.close();
+        assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
 
         assertThat(seen).containsExactly("b");
     }
@@ -499,9 +521,9 @@ class ServiceTest {
 
     /** Records the order of store/notify calls. */
     private static class SpyStore implements FeedbackStore {
-        private final java.util.List<String> order;
+        private final List<String> order;
 
-        SpyStore(java.util.List<String> order) {
+        SpyStore(List<String> order) {
             this.order = order;
         }
 
@@ -513,9 +535,9 @@ class ServiceTest {
 
     /** Records the order of store/notify calls. */
     private static class SpyNotifier implements Notifier {
-        private final java.util.List<String> order;
+        private final List<String> order;
 
-        SpyNotifier(java.util.List<String> order) {
+        SpyNotifier(List<String> order) {
             this.order = order;
         }
 
