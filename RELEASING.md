@@ -21,7 +21,7 @@ changelog entry, and merging it tags each package (`core-v0.2.2`, `dotnet-v0.2.2
 
 The repository is private and Actions are off, so [release-please.yml](.github/workflows/release-please.yml)
 does not run. [scripts/release.sh](scripts/release.sh) does the same from your machine, with the
-Release Please CLI and `gh`'s token (as ChooseLocal's `local-release-please.sh` does):
+Release Please CLI and `gh`'s token:
 
 ```sh
 pnpm release:dry-run                 # next versions and changelog entries; no GitHub, no network

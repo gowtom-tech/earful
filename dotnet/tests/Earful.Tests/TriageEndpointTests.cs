@@ -144,7 +144,7 @@ public sealed class TriageEndpointTests : IAsyncDisposable
         foreach (var body in new object[]
         {
             new { status = "declined", actor = "agent:devbox", reason = "Out of scope" },
-            new { status = "new", actor = "person:kevin", reason = "Worth another look" },
+            new { status = "new", actor = "person:alex", reason = "Worth another look" },
             new { status = "addressed", actor = "Release Bot 3000" },
             new { status = "dismissed" },
         })

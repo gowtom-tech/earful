@@ -7,8 +7,8 @@
     the lowest versions the code needs, so a host is never forced to upgrade its database driver or
     storage SDK to adopt Earful. The tests run against these floors.
 
-    MongoDB.Driver 3.5.0 is what ChooseLocal runs against Azure Cosmos DB (MongoDB 4.2 wire version
-    8) in production. Drivers before 3.13 depend on Snappier 1.0.0 and SharpCompress 0.30.1, which
+    MongoDB.Driver 3.5.0 is the floor because hosts on Azure Cosmos DB for MongoDB (wire version 8,
+    MongoDB 4.2) cannot move past 3.12: later drivers refuse that wire version. Drivers before 3.13 depend on Snappier 1.0.0 and SharpCompress 0.30.1, which
     have advisories; those two are suppressed below for this repository's own build only. A host
     that resolves them still gets NuGet's audit warning in its own build, and a host on a newer
     driver never sees them.

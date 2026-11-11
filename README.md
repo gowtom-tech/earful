@@ -21,7 +21,7 @@ No third-party service sees your users' reports unless you choose to notify one.
 
 | | |
 |---|---|
-| Widget | A framework-free web component, 7.6 KB gzipped. React wrapper included. |
+| Widget | A framework-free web component, about 7 KB minified and Brotli-compressed (`pnpm size` holds it there). React wrapper included. |
 | Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno) and .NET (ASP.NET Core minimal API). Both pass the same [contract test suite](docs/contract.md). |
 | Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
 | File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
@@ -182,8 +182,11 @@ See [dotnet/README.md](dotnet/README.md).
 | `attachments` | safe | `allowVideo`, `sanitizers`, `scanner`; the `dangerously*` overrides are in [attachment security](docs/attachment-security.md). |
 | `dispatcher` | in-process queue | `inlineDispatcher` waits for delivery; `scheduledDispatcher(after)` for serverless. |
 
-Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `setStatus(id,
-"addressed" | "dismissed", note)` and `anonymizeReporter(userId)` for account deletion.
+Triage: the PostgreSQL and MongoDB stores implement `list`, `find(idOrPrefix)`, `setStatus(id, status,
+resolution, { actor, reason, links })` and `anonymizeReporter(userId)` for account deletion. The
+[triage API](docs/triage.md) and the `earful` command put the same over HTTP, for people and coding
+agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`, `addressed` and
+`dismissed`.
 
 ## Packages
 
@@ -203,8 +206,9 @@ Triage: the PostgreSQL and MongoDB stores implement `list`, `find(shortRef)`, `s
 | [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
 | [`@earful/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
 | [`@earful/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
+| [`@earful/cli`](packages/cli) | The `earful` command: list reports, read one, download its files and record decisions through the triage API |
 | [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
-| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.Discord`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last three experimental) |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 
@@ -224,7 +228,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Status
 
-0.1.0, not yet published. The HTTP contract is version 1. Source:
+Pre-1.0 and not yet published to npm or NuGet; the current version is in
+[CHANGELOG.md](CHANGELOG.md). The HTTP contract is version 1. Source:
 <https://github.com/gowtom-tech/earful>.
 
 What each version promises, how long deprecated APIs are kept, and which Node.js, .NET and browser

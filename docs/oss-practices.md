@@ -186,7 +186,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 
 ## When public
 
-In order, once Kevin decides to open the repository:
+In order, once the maintainers decide to open the repository:
 
 1. Give the backup owner, @ngowran, owner access to the GitHub organisation, the `@earful` npm
    organisation and the NuGet account ([MAINTAINERS.md](../MAINTAINERS.md#continuity)).
@@ -212,27 +212,23 @@ In order, once Kevin decides to open the repository:
 
 ## Follow-ups that need code changes
 
-Not done on this branch, because the ChooseLocal and Algomancer migrations are changing library code:
+Still to do:
 
 - **Stability markers.** TypeScript: `@experimental`, `@deprecated` and `@internal` doc tags on
   exports; .NET: `[Experimental("EARFUL0xx")]` and `[Obsolete]`. Started: the report events API
   carries `@experimental` and `EARFUL001` ([events.md](events.md)); the rest of the API is not
   marked yet.
-- **`repository` field in every `packages/*/package.json`**, matching `gowtom-tech/earful`. npm
-  provenance refuses to publish without it.
-- **Raise `engines.node` to `>=22`** in every package: Node 20 is no longer supported upstream, and
-  the test tooling (Vitest 5) already needs 22.
 - **Contract suite cases for forward compatibility**: a report with an unknown field is accepted,
   and the widget ignores unknown response fields.
 - **SPDX headers** (`// SPDX-License-Identifier: MIT`) in source files, and a REUSE check.
 - **Firefox and WebKit** projects in `playwright.config.ts`.
-- **`.gitignore` lists tracked files** (`dotnet/Directory.Build.props`, `dotnet/Earful.slnx`,
-  `dotnet/README.md`, ...). It has no effect on tracked files, but would hide a new copy of any of
-  them; remove those lines after the migrations land.
+
+Done: the `repository`, `homepage` and `bugs` fields in every package (npm provenance needs them),
+`engines.node` raised to `>=22.12`, and `.gitignore` no longer lists tracked files.
 
 ## Decisions
 
-Made by Kevin on 2026-11-07:
+Made by the maintainers on 2026-11-07:
 
 - **Security and conduct reports** go through GitHub only (private vulnerability reporting, and
   GitHub's reported content for conduct); there is no email address.

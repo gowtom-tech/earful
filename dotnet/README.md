@@ -19,8 +19,12 @@ database.
 | `Earful.Email` | Email notifier: bring your own transport (SMTP, SES, Resend...), files attached, never the reply email. |
 | `Earful.SkiaSharp` | Experimental. Re-encodes picture attachments with SkiaSharp (`AddSkiaReencoder()`). |
 | `Earful.ClamAV` | Experimental. Scans attachments with ClamAV's clamd (`UseClamAvScanner(o => o.Host = "clamav")`). |
+| `Earful.Webhook` | Experimental. Report events as signed webhooks (Standard Webhooks). See [events](../docs/events.md). |
+| `Earful.Amqp` | Experimental. Report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). |
+| `Earful.Aws` | Experimental. Report events to Amazon SQS (standard or FIFO) or SNS. |
 
-Version 0.1.0, not published yet.
+The version is in `Directory.Build.props`; changes are in [CHANGELOG.md](CHANGELOG.md). Not published
+to NuGet yet.
 
 ## Quick start (minimal API, Cosmos DB/MongoDB + Azure Blob + Discord)
 
@@ -82,7 +86,12 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   in): `AddFileSanitizer` (e.g. `AddSkiaReencoder()`), `UseFileScanner` (e.g. `UseClamAvScanner()`).
   Serve stored files with `AttachmentHeaders.For(storedFile)`.
 - The builder: `AddStore`, `AddFileStore`, `AddNotifier` for your own adapters; `UseDispatcher`
-  (`InlineDispatcher.Instance` to deliver before answering), `UseRateLimiter` (e.g. Redis-backed).
+  (`InlineDispatcher.Instance` to deliver before answering), `UseRateLimiter` (e.g. Redis-backed),
+  `AddTurnstile` or `UseChallengeVerifier` for a human check ([spam](../docs/spam.md)).
+- `app.MapEarfulTriage("/api/feedback/triage", o => o.Tokens.Add(token))`: the token-protected API
+  that people and agents use to list reports and record decisions ([triage](../docs/triage.md)).
+- Spans and counters come from the `Earful` activity source and meter
+  ([telemetry](../docs/telemetry.md)); report events from the outbox ([events](../docs/events.md)).
 
 Notes for hosts:
 
@@ -104,19 +113,19 @@ From this directory:
 ```sh
 dotnet build Earful.slnx
 dotnet test                       # unit tests (Earful.Tests)
-./tests/run-contract.sh           # builds the contract host, runs contract/suite against it (needs Node 20+)
+./tests/run-contract.sh           # builds the contract host, runs contract/suite against it (needs Node 22.12+)
 ```
 
 Adapter tests against real services are a separate project, deliberately left out of the solution
-so a plain `dotnet test` never needs Docker. They fail, never skip, when a service is missing:
+so a plain `dotnet test` never needs Docker. They fail, never skip, when a service is missing. The
+services are the same ones the TypeScript adapter tests use, from the repository root's
+`docker-compose.test.yml` (ClamAV is ready after about a minute):
 
 ```sh
-docker run -d --name earful-postgres -e POSTGRES_PASSWORD=feedback -e POSTGRES_DB=feedback -p 54329:5432 postgres:17-alpine
-docker run -d --name earful-mongo -p 27217:27017 mongo:8
-docker run -d --name earful-azurite -p 10200:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
-docker run -d --name earful-clamav -e CLAMAV_NO_FRESHCLAMD=true -p 33310:3310 clamav/clamav-debian:1.4.3   # ready after ~1 min
+docker compose -f ../docker-compose.test.yml up -d --wait
+../scripts/start-brokers.sh       # waits until RabbitMQ, Artemis, the Service Bus emulator and LocalStack answer
 dotnet test --project tests/Earful.IntegrationTests
 ```
 
-Override the endpoints with `EARFUL_POSTGRES`, `EARFUL_MONGO` and
-`EARFUL_AZURE_BLOB` (connection strings).
+The endpoints default to the ports in that file; override them with the `EARFUL_*` variables the
+tests read (for example `EARFUL_POSTGRES` and `EARFUL_MONGO`, as connection strings).

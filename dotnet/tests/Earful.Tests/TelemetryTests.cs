@@ -7,7 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace Earful.Tests;
 
 /// <summary>
-/// OpenTelemetry from the library itself (ExecPlan ChooseLocal 20261109-2245, milestone 7): spans from
+/// OpenTelemetry from the library itself: spans from
 /// an ActivitySource named "Earful", metrics on the "Earful" meter, and one structured log record per
 /// report (an OpenTelemetry event once an app exports logs). No OpenTelemetry package: System.Diagnostics
 /// only, so an app without OpenTelemetry pays nothing. Never the reply email or the visitor's words.

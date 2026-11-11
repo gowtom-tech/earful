@@ -165,7 +165,7 @@ public static partial class TriageEndpointRouteBuilderExtensions
 
     private static void CountDecision(string status, string? actor)
     {
-        // The kind of actor, from names like agent:devbox or person:kevin; fixed sets only, so a caller cannot mint series.
+        // The kind of actor, from names like agent:devbox or person:alex; fixed sets only, so a caller cannot mint series.
         var kind = actor is null ? "unknown" : ActorKind().Match(actor) is { Success: true } m ? m.Groups[1].Value : "other";
         Decisions.Add(1, new("earful.report.status", KnownStatuses.Contains(status) ? status : "other"), new("earful.actor.kind", kind));
     }

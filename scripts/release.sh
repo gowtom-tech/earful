@@ -4,7 +4,7 @@
 #
 # .github/workflows/release-please.yml does the same on every push to main once Actions are on. While
 # they are off (private repository: Actions would spend the organisation's minutes), this is the
-# release process. Modelled on ChooseLocal's scripts/local-release-please.sh.
+# release process.
 #
 # Phases:
 #   --dry-run  the next versions and changelog entries, computed by Release Please from the local

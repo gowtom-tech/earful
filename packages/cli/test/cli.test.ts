@@ -25,7 +25,7 @@ function report(over: Partial<FeedbackReport> = {}): FeedbackReport {
   };
 }
 
-async function setup(env: Record<string, string | undefined> = { EARFUL_URL: BASE, EARFUL_TOKEN: "t", USER: "kevin" }) {
+async function setup(env: Record<string, string | undefined> = { EARFUL_URL: BASE, EARFUL_TOKEN: "t", USER: "alex" }) {
   const raw = new MemoryFeedbackStore();
   const store = withEvents(raw, { source: "https://shop.test", publishers: [{ name: "agent", publish: async () => {} }] });
   const files = new MemoryFileStore();
@@ -138,7 +138,7 @@ describe("earful", () => {
     expect(JSON.parse(event!.payload).data).toMatchObject({
       previousStatus: "declined",
       status: "new",
-      actor: "person:kevin",
+      actor: "person:alex",
       reason: "worth another look",
     });
   });

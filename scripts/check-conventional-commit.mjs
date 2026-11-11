@@ -5,7 +5,6 @@
 // perf, deps... patch; feat minor; `!` or a BREAKING CHANGE footer major (one level lower while a
 // package is 0.x). A subject it cannot parse ("Merge branch 'x'", 'Revert "..."', "update stuff") is
 // skipped silently, so the change it carries ships without a version or changelog entry saying so.
-// The rules are the same as ChooseLocal's scripts/check-conventional-commit.mjs.
 //
 // Usage:
 //   node scripts/check-conventional-commit.mjs <msg-file>       commit-msg hook: the commit being made

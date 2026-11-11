@@ -108,7 +108,7 @@ export function eventContext(payload: string): Context {
 
 const STATUSES = new Set(["new", "in_progress", "addressed", "declined", "dismissed"]);
 
-/** The kind of actor, from names like agent:devbox or person:kevin: a short lowercase word, else other. */
+/** The kind of actor, from names like agent:devbox or person:alex: a short lowercase word, else other. */
 export const actorKind = (actor: string | undefined): string =>
   actor === undefined ? "unknown" : (/^([a-z]{1,20}):/.exec(actor)?.[1] ?? "other");
 

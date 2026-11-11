@@ -158,7 +158,7 @@ describe("telemetry", () => {
   });
 
   // Decisions, for "how often does the agent act, decline, get overruled": by the status it moved to
-  // and the kind of actor (the part before ":" in actor names like agent:devbox or person:kevin).
+  // and the kind of actor (the part before ":" in actor names like agent:devbox or person:alex).
   // Both from fixed sets, so a caller cannot mint series.
   it("counts each decision recorded through the triage API by status and actor kind", async () => {
     const raw = new MemoryFeedbackStore();
@@ -175,7 +175,7 @@ describe("telemetry", () => {
       );
     for (const body of [
       { status: "declined", actor: "agent:devbox", reason: "Out of scope" },
-      { status: "new", actor: "person:kevin", reason: "Worth another look" },
+      { status: "new", actor: "person:alex", reason: "Worth another look" },
       { status: "in_progress", actor: "Release Bot 3000" },
       { status: "in_progress" },
     ]) {
