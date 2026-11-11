@@ -1,6 +1,6 @@
 package dev.earful;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 import dev.earful.testing.MemoryFeedbackStore;
 import dev.earful.testing.MemoryFileStore;
@@ -77,6 +77,7 @@ class ServiceTest {
         var accepted = (SubmitResult.Accepted) result;
         var id = accepted.id();
         var report = store.reports.get(id);
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
         assertThat(report.category()).isEqualTo("bug");
         assertThat(report.message()).isEqualTo("Checkout fails");
         assertThat(report.contactEmail()).isEqualTo("me@example.com");
@@ -86,14 +87,11 @@ class ServiceTest {
         assertThat(report.createdAt()).isEqualTo(Instant.parse("2026-11-07T10:00:00Z"));
 
         assertThat(notifier.notifications).hasSize(1);
-        @SuppressWarnings("cast")
-        FeedbackNotification ping =
-                (FeedbackNotification) notifier.notifications.stream().findFirst().get();
+        var ping = notifier.notifications.stream().findFirst().orElseThrow();
         assertThat(ping.title()).isEqualTo("Acme feedback: bug");
         assertThat(ping.replyPossible()).isTrue();
         assertThat(ping.reporterLabel()).isEqualTo("sam");
         assertThat(ping.shortRef()).isEqualTo(id.toString().substring(0, 8));
-        // The email must not appear in the notification content.
         assertThat(ping.message()).doesNotContain("me@example.com");
         assertThat(ping.title()).doesNotContain("me@example.com");
     }
@@ -138,10 +136,13 @@ class ServiceTest {
 
         var accepted = (SubmitResult.Accepted) result;
         var id = accepted.id();
-        // The report should list the stored files (exact key/contentType/size will
-        // depend on production code; this test is expected to compile/fail).
-        var ping = notifier.notifications.stream().findFirst();
-        assertThat(ping).isPresent();
+        var filesList = store.reports.get(id).files();
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
+        assertThat(filesList).hasSize(2);
+        assertThat(filesList.get(0)).isEqualTo(new StoredFile(id + "/1.png", "image/png", 64));
+        var ping = notifier.notifications.stream().findFirst().orElseThrow();
+        assertThat(ping.files()).hasSize(2);
+        assertThat(ping.filesNote()).isEqualTo("1 picture, 1 video");
     }
 
     @Test
@@ -165,11 +166,12 @@ class ServiceTest {
         var accepted = (SubmitResult.Accepted) result;
         var id = accepted.id();
         var report = store.reports.get(id);
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
         assertThat(report.files()).isEmpty();
-        var ping = notifier.notifications.stream().findFirst();
-        assertThat(ping).isPresent();
-        // The note should mention files could not be stored.
-        assertThat(ping.get().filesNote()).contains("could not be stored");
+        var ping = notifier.notifications.stream().findFirst().orElseThrow();
+        assertThat(ping.files()).hasSize(2);
+        assertThat(ping.filesNote()).isEqualTo("2 could not be stored; shown here only");
+        assertThat(ping.filesNote()).contains("2");
     }
 
     @Test
@@ -190,9 +192,9 @@ class ServiceTest {
                         null, "x", null, null, List.of(Samples.of(FileKind.PNG)), null, null),
                 SubmissionContext.ANONYMOUS);
 
-        var ping = notifier.notifications.stream().findFirst();
-        assertThat(ping).isPresent();
-        assertThat(ping.get().filesNote()).contains("could not be stored");
+        var ping = notifier.notifications.stream().findFirst().orElseThrow();
+        assertThat(ping.filesNote()).isEqualTo("1 could not be stored; shown here only");
+        assertThat(notifier.notifications).hasSize(1);
     }
 
     @Test
@@ -204,14 +206,13 @@ class ServiceTest {
                         .appName("Acme")
                         .build();
 
-        var thrown =
-                org.assertj.core.api.Assertions.assertThatThrownBy(
+        assertThatThrownBy(
                         () ->
                                 svc.submit(
                                         new RawSubmission(
                                                 null, "x", null, null, List.of(), null, null),
-                                        SubmissionContext.ANONYMOUS));
-        thrown.isInstanceOf(Exception.class);
+                                        SubmissionContext.ANONYMOUS))
+                .isInstanceOf(Exception.class);
         assertThat(notifier.notifications).isEmpty();
     }
 
@@ -310,8 +311,8 @@ class ServiceTest {
 
         var id = ((SubmitResult.Accepted) result).id();
         var report = store.reports.get(id);
-        // The user agent should be capped at 300 chars (contract default).
         assertThat(report.userAgent()).hasSize(300);
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
     }
 
     // -----------------------------------------------------------------------
@@ -353,6 +354,36 @@ class ServiceTest {
         queue.close();
 
         assertThat(seen).containsExactly("a");
+    }
+
+    @Test
+    void sends_text_alone_over_the_memory_budget_and_releases_it() throws Exception {
+        // Delivery is held until the assertions on the queued bytes are made: the queue delivers on
+        // its own thread, and a file's bytes count against the budget until it is delivered.
+        var hold = new CountDownLatch(1);
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<FeedbackNotification>();
+        java.util.function.Consumer<FeedbackNotification> deliver =
+                n -> {
+                    try {
+                        hold.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    seen.add(n);
+                };
+        try (var queue = new NotificationQueue(200, 100)) {
+            queue.dispatch(makeNotificationWithFiles("a", 80), deliver);
+            queue.dispatch(makeNotificationWithFiles("b", 80), deliver);
+            assertThat(queue.queuedFileBytes()).isEqualTo(80);
+            hold.countDown();
+            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(queue.queuedFileBytes()).isEqualTo(0);
+            assertThat(seen).extracting(n -> n.files().size()).containsExactly(1, 0);
+            assertThat(seen.get(1).filesNote()).isEqualTo("1 picture");
+            queue.dispatch(makeNotificationWithFiles("c", 80), deliver);
+            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(seen.get(2).files()).hasSize(1);
+        }
     }
 
     @Test
@@ -427,6 +458,21 @@ class ServiceTest {
                 Instant.now(),
                 List.of(),
                 null);
+    }
+
+    private static FeedbackNotification makeNotificationWithFiles(String message, int fileBytes) {
+        byte[] file = new byte[fileBytes];
+        return new FeedbackNotification(
+                UUID.randomUUID(),
+                "Feedback: bug",
+                "bug",
+                message,
+                null,
+                false,
+                null,
+                Instant.now(),
+                List.of(new NotificationFile("1.png", "image/png", file, true)),
+                "1 picture");
     }
 
     /** A file store that throws on save. */

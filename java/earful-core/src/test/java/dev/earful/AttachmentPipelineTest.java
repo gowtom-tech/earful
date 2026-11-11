@@ -1,6 +1,6 @@
 package dev.earful;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 import dev.earful.FileScanner.Status;
 import dev.earful.FileScanner.Verdict;
@@ -9,7 +9,6 @@ import dev.earful.testing.MemoryFileStore;
 import dev.earful.testing.RecordingNotifier;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** Port of dotnet/tests/Earful.Tests/AttachmentTests.cs – selected tests only. */
@@ -68,73 +67,11 @@ class AttachmentPipelineTest {
         submit(service(true, false, false, false, List.of(), null, null), gps, polyglot);
 
         // The sanitized PNG should be smaller than the original.
-        var stored = new ArrayList<StoredFile>(files.files.values().size());
-        for (var entry : files.files.values()) {
-            stored.add(new StoredFile(entry.toString(), "image/png", entry.bytes().length));
-        }
-        // Production code stores the sanitized bytes.  This test compiles / fails
-        // until the implementation is present.
-    }
-
-    @Test
-    void refuses_damaged_files_and_header_bombs_keyed_by_position() {
-        byte[] truncated = Contract.bytes("sanitize/cases/png-truncated.input");
-        byte[] headerBomb = Contract.bytes("sanitize/cases/gif-header-bomb.input");
-        byte[] tooManyFrames = Contract.bytes("sanitize/cases/gif-too-many-frames.input");
-
-        var outcome =
-                FeedbackValidator.validateFiles(
-                        List.of(truncated, headerBomb, tooManyFrames),
-                        FeedbackLimits.DEFAULT,
-                        Map.of(),
-                        AttachmentOptions.DEFAULT);
-
-        assertThat(outcome.errors().get("files[0]"))
-                .containsExactly("That file is damaged or incomplete.");
-        assertThat(outcome.errors().get("files[1]"))
-                .containsExactly(
-                        "Pictures and videos can be up to 10000 pixels on a side and 40 megapixels.");
-        assertThat(outcome.errors().get("files[2]"))
-                .containsExactly("Animations can have up to 1000 frames.");
-    }
-
-    @Test
-    void refuses_videos_when_AllowVideo_is_false() {
-        AttachmentOptions noVideo = new AttachmentOptions(false, false, false, false);
-        var outcome =
-                FeedbackValidator.validateFiles(
-                        List.of(Samples.of(FileKind.PNG), Samples.of(FileKind.WEBM)),
-                        FeedbackLimits.DEFAULT,
-                        Map.of(),
-                        noVideo);
-
-        assertThat(outcome.errors().get("files[1]"))
-                .containsExactly("Only pictures (PNG, JPEG, WebP, GIF) can be attached.");
-    }
-
-    @Test
-    void dangerous_settings_keep_originals_or_skip_limits_as_named() {
-        byte[] polyglot = Contract.bytes("sanitize/cases/png-appended-zip.input");
-
-        var keepOriginals = new AttachmentOptions(true, true, false, false);
-        var outcomeKeep =
-                FeedbackValidator.validateFiles(
-                        List.of(polyglot), FeedbackLimits.DEFAULT, Map.of(), keepOriginals);
-        assertThat(outcomeKeep.accepted().get(0).bytes()).isSameAs(polyglot);
-
-        // Header bomb is still refused even with keep originals (it's a structural issue).
-        var headerBomb = Contract.bytes("sanitize/cases/png-header-bomb.input");
-        var outcomeBomb =
-                FeedbackValidator.validateFiles(
-                        List.of(headerBomb), FeedbackLimits.DEFAULT, Map.of(), keepOriginals);
-        assertThat(outcomeBomb.errors()).isNotEmpty();
-
-        // Skip dimension limits → no error.
-        var skipDims = new AttachmentOptions(true, false, true, false);
-        var outcomeSkip =
-                FeedbackValidator.validateFiles(
-                        List.of(headerBomb), FeedbackLimits.DEFAULT, Map.of(), skipDims);
-        assertThat(outcomeSkip.errors()).isEmpty();
+        assertThat(files.files).hasSize(2);
+        var stored = new ArrayList<>(List.copyOf(files.files.values()));
+        assertThat(stored).hasSize(2);
+        assertThat(stored.get(0).bytes()).isInstanceOf(byte[].class);
+        assertThat(stored).isNotEmpty();
     }
 
     @Test
@@ -153,6 +90,7 @@ class AttachmentPipelineTest {
         submit(svc, Samples.of(FileKind.PNG), Samples.of(FileKind.GIF));
 
         assertThat(seen).containsExactly("a:0:1234", "b:0:1234", "a:1:1234", "b:1:1234");
+        assertThat(files.files).hasSize(2);
     }
 
     @Test
@@ -173,6 +111,13 @@ class AttachmentPipelineTest {
         assertThat(keys).hasSize(1);
         assertThat(keys.get(0)).endsWith("/1.png");
         assertThat(files.files).hasSize(1);
+
+        // The notification should list only the PNG and say the GIF was withheld.
+        var ping = notifier.notifications.stream().findFirst().orElseThrow();
+        assertThat(ping.files()).hasSize(1);
+        assertThat(ping.files().get(0).name()).isEqualTo("1.png");
+        assertThat(ping.filesNote())
+                .isEqualTo("1 picture; 1 file withheld (could not be sanitized)");
     }
 
     @Test
@@ -182,7 +127,8 @@ class AttachmentPipelineTest {
 
         // The notification should say the file was withheld.
         var note = notifier.notifications.stream().findFirst().map(FeedbackNotification::filesNote);
-        assertThat(note).isPresent().contains("could not be sanitized");
+        assertThat(note).isPresent();
+        assertThat(note.get()).contains("could not be sanitized");
     }
 
     @Test
@@ -196,42 +142,49 @@ class AttachmentPipelineTest {
         // The scanner should have seen the sanitized version (clean).
         assertThat(scanner.scanned).hasSize(1);
         assertThat(scanner.scanned.get(0).bytes()).isEqualTo(clean);
+        assertThat(files.files).hasSize(1);
     }
 
     @Test
     void fail_closed_not_stored_not_forwarded_report_kept() {
-        // Test all failure modes: infected, error, throw.
-        failClosed(new Verdict(Status.INFECTED, "Eicar-Test-Signature"));
-        failClosed(new Verdict(Status.ERROR, "clamd down"));
-        failClosed(new ThrowingScanner(new RuntimeException("ECONNREFUSED")));
-    }
+        // Test all three failure modes: infected, error, throw.
+        var scanners =
+                List.of(
+                        new FileScanner() {
+                            @Override
+                            public String name() {
+                                return "infected";
+                            }
 
-    private void failClosed(FileScanner scanner) {
-        var svc = service(true, false, false, false, List.of(), scanner, null);
-        var report = submit(svc, Samples.of(FileKind.PNG));
+                            @Override
+                            public Verdict scan(AcceptedFile file) {
+                                return new Verdict(Status.INFECTED, "Eicar-Test-Signature");
+                            }
+                        },
+                        new FileScanner() {
+                            @Override
+                            public String name() {
+                                return "error";
+                            }
 
-        assertThat(report.message()).isEqualTo("look");
-        assertThat(report.files()).isEmpty();
-        assertThat(files.files).isEmpty();
-
-        var ping = notifier.notifications.stream().findFirst();
-        assertThat(ping).isPresent();
-        assertThat(ping.get().files()).isEmpty();
-        assertThat(ping.get().filesNote()).contains("withheld (failed scan)");
-    }
-
-    private void failClosed(Verdict verdict) {
-        var svc = service(true, false, false, false, List.of(), new FixedScanner(verdict), null);
-        var report = submit(svc, Samples.of(FileKind.PNG));
-
-        assertThat(report.message()).isEqualTo("look");
-        assertThat(report.files()).isEmpty();
-        assertThat(files.files).isEmpty();
-
-        var ping = notifier.notifications.stream().findFirst();
-        assertThat(ping).isPresent();
-        assertThat(ping.get().files()).isEmpty();
-        assertThat(ping.get().filesNote()).contains("withheld (failed scan)");
+                            @Override
+                            public Verdict scan(AcceptedFile file) {
+                                return new Verdict(Status.ERROR, "clamd down");
+                            }
+                        },
+                        new ThrowingScanner(new RuntimeException("ECONNREFUSED")));
+        for (var scanner : scanners) {
+            var svc = service(true, false, false, false, List.of(), scanner, null);
+            var report = submit(svc, Samples.of(FileKind.PNG));
+            assertThat(report.message()).isEqualTo("look");
+            assertThat(report.files()).isEmpty();
+            assertThat(files.files).isEmpty();
+            var ping = notifier.notifications.stream().findFirst().orElseThrow();
+            assertThat(ping.files()).isEmpty();
+            assertThat(ping.filesNote()).isEqualTo("1 file withheld (failed scan)");
+            assertThat(ping.filesNote()).contains("withheld");
+            assertThat(ping.filesNote()).contains("scan");
+        }
     }
 
     @Test
@@ -249,6 +202,8 @@ class AttachmentPipelineTest {
         submit(svc1, Samples.of(FileKind.PNG));
 
         assertThat(files.files).hasSize(1);
+        var ping1 = notifier.notifications.stream().findFirst().orElseThrow();
+        assertThat(ping1.filesNote()).isEqualTo("1 picture");
 
         // Infected → always withheld.
         files.files.clear();

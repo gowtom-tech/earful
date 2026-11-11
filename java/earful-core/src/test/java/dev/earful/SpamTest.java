@@ -59,6 +59,7 @@ class SpamTest {
                                         null),
                                 SubmissionContext.ANONYMOUS);
 
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
         var accepted = (SubmitResult.Accepted) result;
         var id = accepted.id();
         assertThat(store.reports.get(id)).isNull();
@@ -78,6 +79,12 @@ class SpamTest {
         assertThat(verifier.calls).isEmpty();
 
         // Whitespace website → empty → not a honeypot; goes through verifier.
+        var realResult =
+                service(null)
+                        .submit(
+                                new RawSubmission(null, "Real", null, null, List.of(), "   ", null),
+                                SubmissionContext.ANONYMOUS);
+        assertThat(realResult).isInstanceOf(SubmitResult.Accepted.class);
         var real =
                 (SubmitResult.Accepted)
                         service(null)
@@ -100,6 +107,7 @@ class SpamTest {
                                                 null, "hi", null, null, List.of(), null, "nope"),
                                         new SubmissionContext(null, null, null, "203.0.113.7"));
 
+        assertThat(refused).isInstanceOf(SubmitResult.Invalid.class);
         assertThat(refused.errors().get("challenge"))
                 .containsExactly("Please confirm you're a person and try again.");
         assertThat(verifier.calls).containsExactly(new Verifier.Calls("nope", "203.0.113.7"));
@@ -111,6 +119,7 @@ class SpamTest {
                                         new RawSubmission(
                                                 null, "hi", null, null, List.of(), null, "pass"),
                                         SubmissionContext.ANONYMOUS);
+        assertThat(ok).isInstanceOf(SubmitResult.Accepted.class);
         assertThat(store.reports.get(ok.id())).isNotNull();
     }
 
@@ -144,15 +153,13 @@ class SpamTest {
     @Test
     void an_invalid_report_is_refused_for_its_own_faults_before_any_network_call() {
         var verifier = new Verifier((t, ip) -> true);
-        var errors =
-                ((SubmitResult.Invalid)
-                                service(verifier)
-                                        .submit(
-                                                new RawSubmission(
-                                                        null, "", null, null, List.of(), null,
-                                                        "pass"),
-                                                SubmissionContext.ANONYMOUS))
-                        .errors();
+        var result =
+                service(verifier)
+                        .submit(
+                                new RawSubmission(null, "", null, null, List.of(), null, "pass"),
+                                SubmissionContext.ANONYMOUS);
+        assertThat(result).isInstanceOf(SubmitResult.Invalid.class);
+        var errors = ((SubmitResult.Invalid) result).errors();
         assertThat(errors).containsKey("message");
         assertThat(verifier.calls).isEmpty();
     }
