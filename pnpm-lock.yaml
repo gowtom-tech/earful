@@ -64,6 +64,12 @@ importers:
         specifier: 3.0.1
         version: 3.0.1(ajv@8.17.1)
 
+  examples/agent:
+    dependencies:
+      '@earful/webhook':
+        specifier: workspace:*
+        version: link:../../packages/webhook
+
   examples/node-server:
     dependencies:
       '@earful/core':
