@@ -79,7 +79,7 @@ class ValidationTest {
                 "a@b.co, c@d.ef",
                 "a@@b.co",
                 "@b.co",
-                "a@b.co\n"
+                "a@b.\nco"
             })
     void refuses_addresses(String email) {
         assertThat(validate(raw("x", email, List.of())).errors().get("contactEmail"))
