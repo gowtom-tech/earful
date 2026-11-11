@@ -7,7 +7,7 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import { AggregationTemporality, InMemoryMetricExporter, MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { BasicTracerProvider, InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createFeedbackService, inlineDispatcher, TELEMETRY_NAME } from "../src/index.js";
+import { createFeedbackService, createTriageHandler, inlineDispatcher, TELEMETRY_NAME } from "../src/index.js";
 import { MemoryFeedbackStore, MemoryFileStore, sampleFile } from "../src/testing.js";
 import type { Notifier } from "../src/types.js";
 
@@ -155,5 +155,39 @@ describe("telemetry", () => {
       expect(ns(before.endTime), `${before.name} ends before ${steps[i]!.name} starts`).toBeLessThanOrEqual(ns(steps[i]!.startTime) + 1e6);
     }
     expect(ns(steps[3]!.endTime) - ns(steps[3]!.startTime), "a step's span lasts as long as its step").toBeGreaterThanOrEqual(15e6);
+  });
+
+  // Decisions, for "how often does the agent act, decline, get overruled": by the status it moved to
+  // and the kind of actor (the part before ":" in actor names like agent:devbox or person:kevin).
+  // Both from fixed sets, so a caller cannot mint series.
+  it("counts each decision recorded through the triage API by status and actor kind", async () => {
+    const raw = new MemoryFeedbackStore();
+    const h = createTriageHandler({ store: raw, tokens: ["agent-token-0123456789"], basePath: "/t" });
+    const svc = createFeedbackService({ store: raw, notifiers: [], dispatcher: inlineDispatcher });
+    const report = (await svc.submit({ category: "bug", message: "Pay does nothing" })) as { id: string };
+    const decide = (body: object) =>
+      h(
+        new Request(`http://app.test/t/reports/${report.id}/status`, {
+          method: "POST",
+          headers: { authorization: "Bearer agent-token-0123456789", "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    for (const body of [
+      { status: "declined", actor: "agent:devbox", reason: "Out of scope" },
+      { status: "new", actor: "person:kevin", reason: "Worth another look" },
+      { status: "in_progress", actor: "Release Bot 3000" },
+      { status: "in_progress" },
+    ]) {
+      const res = await decide(body);
+      expect(res.status, JSON.stringify(body)).toBeLessThan(300);
+    }
+    const decisions = await counts("earful.decisions");
+    const has = (status: string, kind: string) =>
+      decisions.some((p) => p.attributes["earful.report.status"] === status && p.attributes["earful.actor.kind"] === kind && p.value >= 1);
+    expect(has("declined", "agent")).toBe(true);
+    expect(has("new", "person")).toBe(true);
+    expect(has("in_progress", "other")).toBe(true); // an actor name without a kind: prefix
+    expect(has("in_progress", "unknown")).toBe(true); // no actor at all
   });
 });

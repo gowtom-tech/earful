@@ -6,9 +6,11 @@
  *
  * @experimental This API may change in any minor release.
  */
+
 import type { EventLink, StatusChangeDetails } from "./events.js";
 import { attachmentHeaders } from "./http.js";
 import { FEEDBACK_STATUSES } from "./statuses.js";
+import { countDecision } from "./telemetry.js";
 import type { FeedbackReport, FeedbackStatus, FileStore, TriageStore } from "./types.js";
 
 /** Options for {@link createTriageHandler}. @experimental */
@@ -363,6 +365,7 @@ async function handleSetStatus(store: TriageStore, ref: string, request: Request
   if (links.length > 0) details.links = links;
 
   const ok = await store.setStatus(report.id, status, resolution, details);
+  if (ok) countDecision(status, actor);
   if (!ok) {
     return triageProblem(404, "Report not found.");
   }

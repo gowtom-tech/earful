@@ -105,3 +105,20 @@ export function eventContext(payload: string): Context {
   }
   return ROOT_CONTEXT;
 }
+
+const STATUSES = new Set(["new", "in_progress", "addressed", "declined", "dismissed"]);
+
+/** The kind of actor, from names like agent:devbox or person:kevin: a short lowercase word, else other. */
+export const actorKind = (actor: string | undefined): string =>
+  actor === undefined ? "unknown" : (/^([a-z]{1,20}):/.exec(actor)?.[1] ?? "other");
+
+/** A decision recorded through the triage API: the status it moved to and who, by kind. */
+export function countDecision(status: string, actor: string | undefined): void {
+  metrics
+    .getMeter(TELEMETRY_NAME)
+    .createCounter("earful.decisions", {
+      unit: "{decision}",
+      description: "Decisions recorded through the triage API, by the status they set and the kind of actor.",
+    })
+    .add(1, { "earful.report.status": STATUSES.has(status) ? status : "other", "earful.actor.kind": actorKind(actor) });
+}

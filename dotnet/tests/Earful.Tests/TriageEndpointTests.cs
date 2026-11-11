@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -110,6 +111,60 @@ public sealed class TriageEndpointTests : IAsyncDisposable
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         };
+
+    // Decisions, for "how often does the agent act, decline, get overruled": by the status set and the
+    // kind of actor (the part before ":"), both from fixed sets so a caller cannot mint series.
+    [Fact]
+    public async Task Counts_each_decision_by_status_and_actor_kind()
+    {
+        var seen = new List<(string? Status, string? Kind)>();
+        using var meters = new MeterListener();
+        meters.InstrumentPublished = (i, l) =>
+        {
+            if (i.Meter.Name == EarfulTelemetry.MeterName && i.Name == "earful.decisions")
+                l.EnableMeasurementEvents(i);
+        };
+        meters.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            string? status = null, kind = null;
+            foreach (var t in tags)
+            {
+                if (t.Key == "earful.report.status")
+                    status = t.Value as string;
+                if (t.Key == "earful.actor.kind")
+                    kind = t.Value as string;
+            }
+
+            lock (seen)
+                seen.Add((status, kind));
+        });
+        meters.Start();
+        var client = await StartAsync(o => o.Tokens.Add("t"));
+        var r = await SavedAsync();
+        foreach (var body in new object[]
+        {
+            new { status = "declined", actor = "agent:devbox", reason = "Out of scope" },
+            new { status = "new", actor = "person:kevin", reason = "Worth another look" },
+            new { status = "addressed", actor = "Release Bot 3000" },
+            new { status = "dismissed" },
+        })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/api/triage/reports/{r.Id}/status", UriKind.Relative))
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "t") },
+                Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+            };
+            Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(request, Ct)).StatusCode);
+        }
+
+        List<(string? Status, string? Kind)> snapshot;
+        lock (seen)
+            snapshot = [.. seen];
+        Assert.Contains(("declined", "agent"), snapshot);
+        Assert.Contains(("new", "person"), snapshot);
+        Assert.Contains(("addressed", "other"), snapshot); // an actor name without a kind: prefix
+        Assert.Contains(("dismissed", "unknown"), snapshot); // no actor at all
+    }
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;

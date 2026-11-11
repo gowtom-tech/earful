@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -150,8 +151,27 @@ public static partial class TriageEndpointRouteBuilderExtensions
         var details = new StatusChangeDetails(actor, reason, links);
         var changed = await store.SetStatusAsync(report.Id, status!, resolution, details, cancellationToken).ConfigureAwait(false);
 #pragma warning restore EARFUL001
+        if (changed)
+            CountDecision(status!, actor);
         return changed ? Results.NoContent() : Problem(StatusCodes.Status404NotFound, "Report not found.");
     }
+
+    // Decisions on the "Earful" meter (docs/telemetry.md), like Earful.Core's own instruments: listeners
+    // subscribe by name, so a Meter of that name here is the same signal without sharing internals.
+    private static readonly Meter TriageMeter = new(EarfulTelemetry.MeterName);
+    private static readonly Counter<long> Decisions = TriageMeter.CreateCounter<long>(
+        "earful.decisions", unit: "{decision}", description: "Decisions recorded through the triage API, by the status they set and the kind of actor.");
+    private static readonly HashSet<string> KnownStatuses = new(StringComparer.Ordinal) { "new", "in_progress", "addressed", "declined", "dismissed" };
+
+    private static void CountDecision(string status, string? actor)
+    {
+        // The kind of actor, from names like agent:devbox or person:kevin; fixed sets only, so a caller cannot mint series.
+        var kind = actor is null ? "unknown" : ActorKind().Match(actor) is { Success: true } m ? m.Groups[1].Value : "other";
+        Decisions.Add(1, new("earful.report.status", KnownStatuses.Contains(status) ? status : "other"), new("earful.actor.kind", kind));
+    }
+
+    [GeneratedRegex("^([a-z]{1,20}):", RegexOptions.CultureInvariant)]
+    private static partial Regex ActorKind();
 
     /// <summary>An optional (or required) string property within length bounds; null when absent or JSON null.</summary>
     private static string? String(JsonElement body, string name, Dictionary<string, string[]> errors, bool required, int min, int max)
