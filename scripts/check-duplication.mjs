@@ -14,6 +14,7 @@
 //   node scripts/check-duplication.mjs                 check (pnpm quality, the hooks and CI run this)
 //   node scripts/check-duplication.mjs --update        shrink the baseline to what is left
 //   node scripts/check-duplication.mjs --accept "why"  also accept the current new clones, with a reason
+//   node scripts/check-duplication.mjs --verbose       also list the clones across contexts
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -124,10 +125,12 @@ export function updatedBaseline(baseline, counts, reason) {
   return next;
 }
 
-function report({ added, shrinkable, counts, across }) {
+function report({ added, shrinkable, counts, across }, verbose) {
   if (across.length > 0) {
-    console.log(`duplication: ${across.length} clone(s) across bounded contexts, kept apart on purpose (not a failure):`);
-    for (const c of across) console.log(`  ${c.lines} lines  ${c.where}`);
+    console.log(
+      `duplication: ${across.length} clone(s) across bounded contexts, kept apart on purpose${verbose ? ":" : " (--verbose lists them)"}`,
+    );
+    if (verbose) for (const c of across) console.log(`  ${c.lines} lines  ${c.where}`);
   }
   for (const pair of shrinkable)
     console.log(`fewer clones now in ${pair}: run node scripts/check-duplication.mjs --update to lower the baseline`);
@@ -154,7 +157,7 @@ function main(args) {
     console.error("--accept needs a reason: why must these copies stay apart?");
     return 2;
   }
-  if (!args.includes("--update") && !reason) return report(result);
+  if (!args.includes("--update") && !reason) return report(result, args.includes("--verbose"));
   const next = updatedBaseline(baseline, result.counts, reason);
   const header = "Clones kept on purpose or not yet removed (scripts/check-duplication.mjs). Shrink freely; grow only with a reason.";
   writeFileSync(BASELINE, `${JSON.stringify({ $comment: header, pairs: next }, null, 2)}\n`);
