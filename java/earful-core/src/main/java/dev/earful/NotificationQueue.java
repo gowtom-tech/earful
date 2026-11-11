@@ -5,8 +5,9 @@ import java.util.function.Consumer;
 /**
  * The default dispatcher: delivers notifications one at a time on a background virtual thread, in
  * order. When it holds {@code capacity} notifications, new ones are dropped and logged. Files count
- * against {@code fileBudgetBytes}; over it, a notification is sent as text alone (its files
- * removed, a note saying so) and the budget is released when it is delivered.
+ * against {@code fileBudgetBytes} while queued; a notification whose files would go over it is sent
+ * as text alone (its files removed, its files note unchanged), and a delivered notification's bytes
+ * are released.
  */
 public final class NotificationQueue implements NotificationDispatcher, AutoCloseable {
     /** Capacity 200, file budget 48 MiB. */
@@ -22,6 +23,20 @@ public final class NotificationQueue implements NotificationDispatcher, AutoClos
     @Override
     public void dispatch(
             FeedbackNotification notification, Consumer<FeedbackNotification> deliver) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    /** The bytes of files in notifications waiting to be delivered. */
+    public long queuedFileBytes() {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    /**
+     * Waits until every queued notification has been delivered (or failed).
+     *
+     * @return false if they were not all done within the timeout
+     */
+    public boolean awaitIdle(java.time.Duration timeout) throws InterruptedException {
         throw new UnsupportedOperationException("not implemented yet");
     }
 
