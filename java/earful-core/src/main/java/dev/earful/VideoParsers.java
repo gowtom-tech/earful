@@ -3,7 +3,9 @@ package dev.earful;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The video parsers of the structural sanitizer: MP4 and WebM, as docs/contract.md ("Sanitizing")
@@ -63,16 +65,18 @@ final class VideoParsers {
     /** A parsed track. */
     private static final class Mp4Track {
         String handler = "";
-        long tkhdW = 0, tkhdH = 0;
+        long tkhdW = 0;
+        long tkhdH = 0;
         final List<Mp4Entry> entries = new ArrayList<>();
-        SampleSizesInfo sampleSizes = null;
-        Mp4Stsc stsc = null;
+        @Nullable SampleSizesInfo sampleSizes = null;
+        @Nullable Mp4Stsc stsc = null;
         final List<Long> chunks = new ArrayList<>();
     }
 
     private static final class Mp4Entry {
         final String type;
-        final long w, h;
+        final long w;
+        final long h;
 
         Mp4Entry(String type, long w, long h) {
             this.type = type;
@@ -82,8 +86,10 @@ final class VideoParsers {
     }
 
     private static final class SampleSizesInfo {
-        final long count, constant;
-        final int at, field;
+        final long count;
+        final long constant;
+        final int at;
+        final int field;
 
         SampleSizesInfo(long count, long constant, int at, int field) {
             this.count = count;
@@ -107,7 +113,8 @@ final class VideoParsers {
     private static final class Mp4State {
         final List<Mp4Track> tracks = new ArrayList<>();
         final List<Long> offsets = new ArrayList<>();
-        long samples, chunks;
+        long samples;
+        long chunks;
         final long maxSamples;
 
         Mp4State(long maxSamples) {
@@ -117,7 +124,8 @@ final class VideoParsers {
 
     /** A run of sample bytes: start offset and end offset. */
     private static final class Mp4Run {
-        final long start, end;
+        final long start;
+        final long end;
 
         Mp4Run(long start, long end) {
             this.start = start;
@@ -130,7 +138,7 @@ final class VideoParsers {
     }
 
     /** Read a box at pos, only looking inside [pos, limit). Returns null on OOB. */
-    private static Mp4Box readBox(byte[] b, long pos, long limit) {
+    private static @Nullable Mp4Box readBox(byte[] b, long pos, long limit) {
         if (pos + 8 > limit) return null;
         int p = (int) pos;
         String type = Binary.fourCc(b, p + 4);
@@ -173,7 +181,7 @@ final class VideoParsers {
             int end,
             int level,
             Mp4State state,
-            Mp4Track track,
+            @Nullable Mp4Track track,
             String parent) {
         if (level > MAX_MP4_DEPTH) throw fail();
         int pos = start;
@@ -227,7 +235,7 @@ final class VideoParsers {
                 if (p + 12 > box.end) throw fail();
                 int field = output[p + 7] & 0xFF;
                 long count = Binary.u32be(output, p + 8);
-                if (field != 4 && field != 8 && field != 16
+                if ((field != 4 && field != 8 && field != 16)
                         || ((count * field) + 7) / 8 > (long) box.end - p - 12) throw fail();
                 state.samples += count;
                 if (state.samples > state.maxSamples) throw fail();
@@ -263,15 +271,16 @@ final class VideoParsers {
         }
     }
 
-    /** Compute where a track's samples are, as runs. Returns null when tables disagree. */
-    private static List<Mp4Run> trackRuns(byte[] output, Mp4Track t, long mdatBytes) {
+    /** Compute where a track's samples are, as runs. Empty when the tables disagree. */
+    private static Optional<List<Mp4Run>> trackRuns(byte[] output, Mp4Track t, long mdatBytes) {
         SampleSizesInfo sizes = t.sampleSizes;
-        if (sizes == null || sizes.count == 0) return new ArrayList<>();
+        if (sizes == null || sizes.count == 0) return Optional.of(List.of());
         Mp4Stsc stsc = t.stsc;
-        if (stsc == null || stsc.count <= 0 || t.chunks.isEmpty()) return null;
+        if (stsc == null || stsc.count <= 0 || t.chunks.isEmpty()) return Optional.empty();
 
         List<Mp4Run> runList = new ArrayList<>();
-        long sample = 0, total = 0;
+        long sample = 0;
+        long total = 0;
 
         for (int e = 0; e < stsc.count; e++) {
             long firstChunk = Binary.u32be(output, stsc.at + e * 12);
@@ -281,15 +290,15 @@ final class VideoParsers {
                             ? Binary.u32be(output, stsc.at + (e + 1) * 12)
                             : t.chunks.size() + 1;
             if (firstChunk < 1 || nextFirst <= firstChunk || firstChunk > t.chunks.size())
-                return null;
+                return Optional.empty();
 
             for (long c = firstChunk; c < nextFirst && c <= t.chunks.size(); c++) {
-                if (perChunk > sizes.count - sample) return null;
+                if (perChunk > sizes.count - sample) return Optional.empty();
                 long length;
                 try {
                     if (sizes.field == 32 && sizes.constant != 0) {
                         length = checkedMul(sizes.constant, perChunk);
-                        if (length == -1) return null; // overflow
+                        if (length == -1) return Optional.empty(); // overflow
                     } else {
                         length = 0;
                         for (long k = 0; k < perChunk; k++) {
@@ -298,18 +307,18 @@ final class VideoParsers {
                     }
                     total += length;
                 } catch (ArithmeticException e2) {
-                    return null;
+                    return Optional.empty();
                 }
 
                 sample += perChunk;
-                if (total > mdatBytes) return null;
+                if (total > mdatBytes) return Optional.empty();
                 runList.add(
                         new Mp4Run(
                                 t.chunks.get((int) (c - 1)), t.chunks.get((int) (c - 1)) + length));
             }
         }
 
-        return sample == sizes.count ? runList : null;
+        return sample == sizes.count ? Optional.of(runList) : Optional.empty();
     }
 
     private static long checkedMul(long a, long b) {
@@ -321,25 +330,21 @@ final class VideoParsers {
     }
 
     private static long sizeOf(byte[] output, SampleSizesInfo sizes, long i) {
-        switch (sizes.field) {
-            case 32:
-                return Binary.u32be(output, sizes.at + (int) (i * 4));
-            case 16:
-                return Binary.u16be(output, sizes.at + (int) (i * 2));
-            case 8:
-                return output[sizes.at + (int) i] & 0xFF;
-            default:
-                {
-                    int idx = (int) (i >> 1);
-                    if (i % 2 == 0) return (output[sizes.at + idx] & 0xFF) >> 4;
-                    return (output[sizes.at + idx] & 0xFF) & 0x0F;
-                }
-        }
+        return switch (sizes.field) {
+            case 32 -> Binary.u32be(output, sizes.at + (int) (i * 4));
+            case 16 -> Binary.u16be(output, sizes.at + (int) (i * 2));
+            case 8 -> output[sizes.at + (int) i] & 0xFF;
+            default -> {
+                int nibbles = output[sizes.at + (int) (i >> 1)] & 0xFF;
+                yield i % 2 == 0 ? nibbles >> 4 : nibbles & 0x0F;
+            }
+        };
     }
 
     /** Find last run index whose start <= at, or -1. */
     private static int lastStartingAtOrBefore(long[] starts, long at) {
-        int lo = 0, hi = starts.length;
+        int lo = 0;
+        int hi = starts.length;
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
             if (starts[mid] <= at) lo = mid + 1;
@@ -366,7 +371,7 @@ final class VideoParsers {
         for (int i = 0; i < boxes.size(); i++) {
             Mp4Box box = boxes.get(i);
             if ("mdat".equals(box.type) && kept[i]) {
-                long dataStart = box.start + box.header;
+                long dataStart = (long) box.start + box.header;
                 regions[regionCount] = new long[] {dataStart, box.end};
                 mdatBytes += box.end - dataStart;
                 regionCount++;
@@ -380,11 +385,11 @@ final class VideoParsers {
         int mediaCount = 0;
         for (Mp4Track t : tracks) {
             if (!"vide".equals(t.handler) && !"soun".equals(t.handler)) continue;
-            List<Mp4Run> runs = trackRuns(output, t, mdatBytes);
-            if (runs == null) return false;
-            for (Mp4Run r : runs) {
+            Optional<List<Mp4Run>> runs = trackRuns(output, t, mdatBytes);
+            if (runs.isEmpty()) return false;
+            for (Mp4Run r : runs.get()) {
                 if (r.end <= r.start) continue;
-                if (!inside(r.start, r.end, regionsTrimmed, regionStarts)) return false;
+                if (!inside(regionsTrimmed, regionStarts, r.start, r.end)) return false;
                 if (mediaCount < media.length) {
                     media[mediaCount] = new long[] {r.start, r.end};
                     mediaCount++;
@@ -413,11 +418,11 @@ final class VideoParsers {
         long[][] toZero = new long[metadata.size() * 2][];
         int toZeroCount = 0;
         for (Mp4Track t : metadata) {
-            List<Mp4Run> runs = trackRuns(output, t, mdatBytes);
-            if (runs == null) return false;
-            for (Mp4Run r : runs) {
+            Optional<List<Mp4Run>> runs = trackRuns(output, t, mdatBytes);
+            if (runs.isEmpty()) return false;
+            for (Mp4Run r : runs.get()) {
                 if (r.end <= r.start) continue;
-                if (!inside(r.start, r.end, regionsTrimmed, regionStarts)) return false;
+                if (!inside(regionsTrimmed, regionStarts, r.start, r.end)) return false;
                 int before = lastStartingAtOrBefore(mergedStarts, r.end - 1);
                 if (before >= 0 && mergedTrimmed[before][1] > r.start) return false;
                 if (toZeroCount < toZero.length) {
@@ -435,7 +440,7 @@ final class VideoParsers {
     }
 
     private static boolean inside(
-            long runStart, long runEnd, long[][] regions, long[] regionStarts) {
+            long[][] regions, long[] regionStarts, long runStart, long runEnd) {
         int idx = lastStartingAtOrBefore(regionStarts, runStart);
         return idx >= 0 && runEnd <= regions[idx][1];
     }
@@ -492,9 +497,10 @@ final class VideoParsers {
                 kept[i] = true;
                 continue;
             }
-            long dataStart = box.start + box.header;
+            long dataStart = (long) box.start + box.header;
             long[] offsets = state.offsets.stream().mapToLong(Long::longValue).toArray();
-            int lo = 0, hi = offsets.length;
+            int lo = 0;
+            int hi = offsets.length;
             while (lo < hi) {
                 int mid = (lo + hi) >>> 1;
                 if (offsets[mid] < dataStart) lo = mid + 1;
@@ -539,7 +545,7 @@ final class VideoParsers {
         if (videoTracks == 0) throw new NoVideoException();
 
         boolean metadataTrack =
-                metadata.size() > 0
+                !metadata.isEmpty()
                         && !allowMetadataTracks
                         && !zeroMetadataSamples(output, boxes, kept, state.tracks, metadata);
         return new Parsed(output, sizes, 1, metadataTrack);
@@ -591,10 +597,6 @@ final class VideoParsers {
             return end != 0;
         }
 
-        long getEnd() {
-            return end;
-        }
-
         WebmElement(long id, long start, long data, long end) {
             this.id = id;
             this.start = start;
@@ -603,7 +605,7 @@ final class VideoParsers {
         }
     }
 
-    private static WebmElement readElement(byte[] b, long pos, long limit) {
+    private static @Nullable WebmElement readElement(byte[] b, long pos, long limit) {
         if (pos >= limit) return null;
         int p = (int) pos;
         int first = b[p] & 0xFF;
@@ -638,7 +640,7 @@ final class VideoParsers {
             if (octet != 0xFF) allOnes = false;
         }
 
-        long data = s + sizeLength;
+        long data = (long) s + sizeLength;
         if (allOnes) {
             return new WebmElement(id, p, data, 0);
         } else {
@@ -700,7 +702,8 @@ final class VideoParsers {
                     WebmElement v = video[0];
                     if (v == null) throw fail();
 
-                    long[] w = {0}, h = {0};
+                    long[] w = {0};
+                    long[] h = {0};
                     children(
                             b,
                             v,

@@ -12,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -261,33 +260,40 @@ class ServiceTest {
 
     @Test
     void answers_before_queued_delivery_happens() throws Exception {
-        var store = new MemoryFeedbackStore();
-        var files = new MemoryFileStore();
-        var notifier = new RecordingNotifier();
-        var latch = new CountDownLatch(1);
-        var notification = new AtomicReference<FeedbackNotification>();
+        // The notifier holds delivery until released, so "answered before delivery" is observed,
+        // not raced against the queue's own thread.
+        var release = new CountDownLatch(1);
+        var delivered = new java.util.concurrent.CopyOnWriteArrayList<FeedbackNotification>();
+        Notifier held =
+                new Notifier() {
+                    @Override
+                    public String name() {
+                        return "held";
+                    }
 
-        NotificationQueue queue = new NotificationQueue();
-        var svc =
-                FeedbackService.builder(store)
-                        .files(files)
-                        .notifiers(List.of(notifier))
-                        .dispatcher(queue)
-                        .appName("Acme")
-                        .clock(FIXED_CLOCK)
-                        .build();
-
-        svc.submit(
-                new RawSubmission(null, "x", null, null, List.of(), null, null),
-                SubmissionContext.ANONYMOUS);
-
-        // No notifier yet – it's queued.
-        assertThat(notifier.notifications).isEmpty();
-
-        // Drain the queue.
-        queue.close();
-
-        assertThat(notifier.notifications).hasSize(1);
+                    @Override
+                    public void send(FeedbackNotification notification)
+                            throws InterruptedException {
+                        release.await();
+                        delivered.add(notification);
+                    }
+                };
+        try (var queue = new NotificationQueue()) {
+            var result =
+                    FeedbackService.builder(new MemoryFeedbackStore())
+                            .notifiers(List.of(held))
+                            .dispatcher(queue)
+                            .clock(FIXED_CLOCK)
+                            .build()
+                            .submit(
+                                    new RawSubmission(null, "x", null, null, List.of(), null, null),
+                                    SubmissionContext.ANONYMOUS);
+            assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
+            assertThat(delivered).isEmpty();
+            release.countDown();
+            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(delivered).hasSize(1);
+        }
     }
 
     @Test

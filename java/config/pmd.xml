@@ -8,18 +8,30 @@
   <!-- Complexity: the same limits as the TypeScript and .NET code (docs/code-quality.md). -->
   <rule ref="category/java/design.xml/CyclomaticComplexity">
     <properties>
+      <!-- Known complexity debt (docs/code-quality.md): the format parsers, ported before the limits
+           came in, are exempt until each is split. Nothing may be added; a class comes off when split. -->
+      <property name="violationSuppressXPath" value="./ancestor-or-self::ClassDeclaration[@SimpleName='ImageParsers' or @SimpleName='VideoParsers']"/>
       <property name="methodReportLevel" value="15"/>
       <property name="classReportLevel" value="400"/>
     </properties>
   </rule>
   <rule ref="category/java/design.xml/CognitiveComplexity">
-    <properties><property name="reportLevel" value="15"/></properties>
+    <properties>
+      <!-- Known complexity debt (docs/code-quality.md): the format parsers, ported before the limits
+           came in, are exempt until each is split. Nothing may be added; a class comes off when split. -->
+      <property name="violationSuppressXPath" value="./ancestor-or-self::ClassDeclaration[@SimpleName='ImageParsers' or @SimpleName='VideoParsers']"/><property name="reportLevel" value="15"/></properties>
   </rule>
   <rule ref="category/java/design.xml/NPathComplexity">
-    <properties><property name="reportLevel" value="200"/></properties>
+    <properties>
+      <!-- Known complexity debt (docs/code-quality.md): the format parsers, ported before the limits
+           came in, are exempt until each is split. Nothing may be added; a class comes off when split. -->
+      <property name="violationSuppressXPath" value="./ancestor-or-self::ClassDeclaration[@SimpleName='ImageParsers' or @SimpleName='VideoParsers']"/><property name="reportLevel" value="200"/></properties>
   </rule>
   <rule ref="category/java/design.xml/NcssCount">
     <properties>
+      <!-- Known complexity debt (docs/code-quality.md): the format parsers, ported before the limits
+           came in, are exempt until each is split. Nothing may be added; a class comes off when split. -->
+      <property name="violationSuppressXPath" value="./ancestor-or-self::ClassDeclaration[@SimpleName='ImageParsers' or @SimpleName='VideoParsers']"/>
       <property name="methodReportLevel" value="60"/>
       <property name="classReportLevel" value="1500"/>
     </properties>

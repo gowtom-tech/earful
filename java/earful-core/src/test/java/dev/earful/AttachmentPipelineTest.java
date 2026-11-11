@@ -62,16 +62,22 @@ class AttachmentPipelineTest {
     void stores_the_sanitized_bytes_not_the_uploaded_ones() {
         byte[] gps = Contract.bytes("sanitize/cases/jpeg-exif-gps.input");
         byte[] polyglot = Contract.bytes("sanitize/cases/png-appended-zip.input");
-        byte[] clean = Contract.bytes("sanitize/cases/png-clean.input");
 
         submit(service(true, false, false, false, List.of(), null, null), gps, polyglot);
 
-        // The sanitized PNG should be smaller than the original.
-        assertThat(files.files).hasSize(2);
-        var stored = new ArrayList<>(List.copyOf(files.files.values()));
-        assertThat(stored).hasSize(2);
-        assertThat(stored.get(0).bytes()).isInstanceOf(byte[].class);
-        assertThat(stored).isNotEmpty();
+        var stored =
+                files.files.entrySet().stream()
+                        .sorted(java.util.Map.Entry.comparingByKey())
+                        .map(e -> e.getValue().bytes())
+                        .toList();
+        assertThat(stored.get(0).length).isLessThan(gps.length);
+        assertThat(new String(stored.get(0), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("Phone");
+        assertThat(stored.get(1)).isEqualTo(Contract.bytes("sanitize/cases/png-clean.input"));
+        assertThat(notifier.notifications).hasSize(1);
+        assertThat(notifier.notifications.peek().files())
+                .extracting(f -> f.bytes().length)
+                .containsExactlyElementsOf(stored.stream().map(x -> x.length).toList());
     }
 
     @Test

@@ -70,14 +70,13 @@ final class ImageParsers {
                         };
                 yield length == len;
             }
-            case "tRNS" -> {
-                yield switch (colorType) {
-                    case 0 -> length == 2;
-                    case 2 -> length == 6;
-                    case 3 -> length >= 1 && length <= 256;
-                    default -> false;
-                };
-            }
+            case "tRNS" ->
+                    switch (colorType) {
+                        case 0 -> length == 2;
+                        case 2 -> length == 6;
+                        case 3 -> length >= 1 && length <= 256;
+                        default -> false;
+                    };
             case "iCCP" -> {
                 // A 1-79 byte name, a NUL, compression method 0, then compressed profile.
                 int nul = -1;
@@ -104,8 +103,10 @@ final class ImageParsers {
         Binary.Out out = new Binary.Out(16);
         out.slice(b, 0, 8);
         long pos = 8;
-        long width = 0, height = 0;
-        boolean seenHeader = false, seenData = false;
+        long width = 0;
+        long height = 0;
+        boolean seenHeader = false;
+        boolean seenData = false;
         int frames = 0;
         int colorType = 0;
 
@@ -302,8 +303,10 @@ final class ImageParsers {
         boolean firstIsApp0 = false;
 
         long pos = 2;
-        long width = 0, height = 0;
-        boolean seenFrame = false, seenScan = false;
+        long width = 0;
+        long height = 0;
+        boolean seenFrame = false;
+        boolean seenScan = false;
         int scans = 0;
         int orientation = 0;
 
@@ -676,7 +679,8 @@ final class ImageParsers {
             sizes.add(canvasWidth, canvasHeight);
             keep = i -> WEBP_EXTENDED_KEEP.contains(types[i * 3]);
 
-            int animationFrames = 0, stills = 0;
+            int animationFrames = 0;
+            int stills = 0;
             for (int i = 1; i < count; i++) {
                 long t = types[i * 3];
                 int s = (int) starts[i * 3 + 1];
