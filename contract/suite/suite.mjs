@@ -313,6 +313,51 @@ test("415: neither multipart nor JSON", async (c) => {
   equal(body.errors, { request: [messages["request.unsupportedMediaType"]] }, "errors");
 });
 
+// --- spam: the honeypot and the human check (docs/spam.md) -----------------------------------
+
+test("honeypot: a filled `website` field answers like a success, but nothing is stored or notified", async (c) => {
+  for (const send of [
+    () => c.postJson({ message: "Cheap followers", website: "https://spam.example" }),
+    () => c.postForm({ message: "Cheap followers", website: "x" }),
+  ]) {
+    const id = await accepted(await send());
+    const res = await fetch(c.url(`/__contract/reports/${id}`));
+    equal(res.status, 404, "a honeypot submission is not stored (and so never notified)");
+  }
+});
+
+test("honeypot: an empty `website` field is a normal report", async (c) => {
+  const id = await accepted(await c.postJson({ message: "The map is blank", website: "" }));
+  const { report } = await c.inspect(id);
+  equal(report.message, "The map is blank", "stored");
+});
+
+test("human check: without a token, or with one the verifier refuses, 400 errors.challenge", async (c) => {
+  for (const body of [{ message: "hi" }, { message: "hi", challengeToken: "fail" }, { message: "hi", challengeToken: "" }]) {
+    const errors = await validationErrors(await c.postJson(body, "/feedback-challenged"));
+    equal(errors.challenge, [messages["challenge.failed"]], `errors.challenge for ${JSON.stringify(body)}`);
+  }
+  const errors = await validationErrors(await c.postForm({ message: "hi", challengeToken: "fail" }, [], "/feedback-challenged"));
+  equal(errors.challenge, [messages["challenge.failed"]], "multipart, refused token");
+});
+
+test("human check: a token the verifier accepts goes through, and is not stored", async (c) => {
+  const id = await accepted(await c.postJson({ message: "Checkout fails", challengeToken: "pass" }, "/feedback-challenged"));
+  const { report } = await c.inspect(id);
+  equal(report.message, "Checkout fails", "stored");
+  assert(!("challengeToken" in report), "the token is not part of the report");
+  await accepted(await c.postForm({ message: "with a form", challengeToken: "pass" }, [], "/feedback-challenged"));
+});
+
+test("human check: the honeypot is decided first, so a bot learns nothing from the check", async (c) => {
+  const id = await accepted(await c.postJson({ message: "spam", website: "x" }, "/feedback-challenged"));
+  equal((await fetch(c.url(`/__contract/reports/${id}`))).status, 404, "not stored");
+});
+
+test("human check: without a verifier, a token is ignored", async (c) => {
+  await accepted(await c.postJson({ message: "hi", challengeToken: "anything" }));
+});
+
 test("429: over the rate limit, with Retry-After", async (c) => {
   await accepted(await c.postJson({ message: "1" }, "/feedback-limited"));
   await accepted(await c.postJson({ message: "2" }, "/feedback-limited"));

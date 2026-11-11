@@ -20,5 +20,6 @@
   "request.tooLarge": "That report is too large to send.",
   "request.unsupportedMediaType": "Send the report as multipart/form-data or application/json.",
   "request.rateLimited": "That's a lot of feedback in a short time. Please try again in a minute.",
-  "request.malformed": "The report could not be read."
+  "request.malformed": "The report could not be read.",
+  "challenge.failed": "Please confirm you're a person and try again."
 }

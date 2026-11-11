@@ -27,6 +27,8 @@ Anything else is refused with `415`.
 | `contactEmail` | no       | Trimmed; empty means none. At most `maxEmailLength` (320) characters and matches the address rule below. Stored, and **never** passed to a notifier.                                                               |
 | `page`         | no       | The path the visitor was on. The query string and fragment are dropped. Kept only if it starts with `/` and not `//`, then cut to `maxPageLength` (200). Anything else is silently stored as null. Never an error. |
 | `files`        | no       | Up to `maxFiles` (3). See "Files".                                                                                                                                                                                 |
+| `website`      | no       | The honeypot: the widget renders it where no person sees or fills it. Not empty means a bot: the answer is the usual 202 with a made-up id, and nothing is stored, notified or published. Counted as outcome `spam`. Checked before anything else. |
+| `challengeToken` | no     | A human-check token (e.g. Cloudflare Turnstile). Only read when the host configures a verifier; then it is required, and a missing or refused one is a 400 with `errors.challenge` (`challenge.failed`). Never stored. |
 
 Address rule (both implementations use exactly this regular expression, so they agree on every
 input):
@@ -168,6 +170,7 @@ routes exist only in the test host, never in the libraries.
 | `POST /feedback-failing-files`    | a file store that always throws                               |
 | `POST /feedback-failing-notifier` | a notifier that always throws                                 |
 | `POST /feedback-infected`         | a scanner that reports every file infected                    |
+| `POST /feedback-challenged`       | a human-check verifier that accepts only the token `pass`     |
 | `GET /__contract/reports/{id}`    | `{ "report": {...}, "notifications": [...] }`, 404 if unknown |
 | `POST /__contract/reset`          | forgets everything, resets rate limits                        |
 
