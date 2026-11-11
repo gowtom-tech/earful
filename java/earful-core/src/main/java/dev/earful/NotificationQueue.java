@@ -1,0 +1,33 @@
+package dev.earful;
+
+import java.util.function.Consumer;
+
+/**
+ * The default dispatcher: delivers notifications one at a time on a background virtual thread, in
+ * order. When it holds {@code capacity} notifications, new ones are dropped and logged. Files count
+ * against {@code fileBudgetBytes}; over it, a notification is sent as text alone (its files
+ * removed, a note saying so) and the budget is released when it is delivered.
+ */
+public final class NotificationQueue implements NotificationDispatcher, AutoCloseable {
+    /** Capacity 200, file budget 48 MiB. */
+    public NotificationQueue() {
+        this(200, 48L * 1024 * 1024);
+    }
+
+    /** A queue with these bounds. */
+    public NotificationQueue(int capacity, long fileBudgetBytes) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    @Override
+    public void dispatch(
+            FeedbackNotification notification, Consumer<FeedbackNotification> deliver) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    /** Stops taking new notifications and waits up to 10 seconds for queued ones to go out. */
+    @Override
+    public void close() {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+}
