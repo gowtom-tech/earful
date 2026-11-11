@@ -13,3 +13,7 @@ playwright-report/
 fuzz-diff.jsonl
 dotnet/.baseline/
 .check/
+
+# Java
+java/.gradle/
+java/**/build/
