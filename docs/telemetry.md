@@ -58,7 +58,7 @@ so whatever consumes them can continue the same trace.
 
 | Instrument | Type | Attributes |
 |---|---|---|
-| `earful.reports` | counter | `earful.report.category` (`bug`, `idea`, `other`; `unknown` for a refused report with any other value, so a stranger cannot mint series), `earful.report.outcome` |
+| `earful.reports` | counter | `earful.report.category` (`bug`, `idea`, `other`; `unknown` for a refused report with any other value, so a stranger cannot mint series), `earful.report.outcome` (`accepted`, `refused`, `spam`: a filled honeypot) |
 | `earful.notifications` | counter | `earful.notifier`, `earful.notification.outcome` (`sent`, `failed`) |
 | `earful.decisions` | counter | one per decision recorded through the triage API: `earful.report.status` (the status set; `other` for one Earful does not know), `earful.actor.kind` (the part before `:` in the actor, e.g. `agent` for `agent:devbox`, `person`, `release`; `other` for a name without one, `unknown` for no actor) |
 | `earful.events.delivered`, `.failed`, `.dead_lettered` | counters | `publisher` (report events, [events.md](events.md)); .NET |

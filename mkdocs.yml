@@ -51,6 +51,7 @@ nav:
       - Let an agent work your feedback (experimental): agents.md
       - Privacy: privacy.md
       - Attachment security: attachment-security.md
+      - Spam protection: spam.md
       - Versioning and support: versioning.md
       - Upgrading: upgrading.md
   - Adapters:
