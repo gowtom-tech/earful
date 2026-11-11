@@ -6,3 +6,4 @@
 *.webm binary
 *.mp4 binary
 contract/events/golden/*.json -text
+*.bat text eol=crlf
