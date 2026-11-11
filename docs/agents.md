@@ -120,6 +120,47 @@ prompt injection as surely as a form handler is exposed to SQL injection. What h
 - **Fail towards a person.** On any error, leave the report (or hand it back as `new` with the
   reason) rather than guess.
 
+## Running a coding agent in production: what we run
+
+ChooseLocal's agent reads each report with Claude Code and, when a fix is small and safe, opens a
+draft pull request. This is how it is set up, in order; swap in your own names. Its program is not
+in Earful yet (it will be: until then the example above is the starting point), but the setup is the
+same for any agent that changes code.
+
+1. **A box of its own** (any small Linux machine; ours also runs other tools): a system user with no
+   shell, no sudo and no docker group; the program and the model's CLI owned by root, so nothing the
+   agent runs can change them.
+2. **A read-only checkout** of your repository, through a read-only deploy key. Install packages
+   with install scripts off (`npm ci --ignore-scripts`) so the tests can later run offline.
+3. **Secrets, never on a command line**: the webhook signing secret, the agent's own triage token,
+   later a GitHub token, in a root-only env file (`0600`) the service reads. Ours come from a vault
+   over ssh's stdin.
+4. **A sandbox for the model**: no network, no secrets, file tools only, the worktree writable and
+   nothing else (we use bubblewrap). Tests run in a second sandbox, offline, on the files the model
+   staged; one retry with the failure output. git runs with hooks and fsmonitor off and
+   `--no-verify`, so nothing in the repository executes outside the sandbox.
+5. **Guards that are not up to the model**: a list of paths it may never change (CI, infrastructure,
+   dependency manifests, secrets, the agent itself), a cap on files changed, symlinks and submodules
+   refused, draft pull requests only, on branches of its own, and a daily cap on reports.
+6. **A public HTTPS endpoint** for the webhook only (we use a Cloudflare Tunnel to `127.0.0.1`); a
+   separate token for its `/metrics`.
+7. **Point your app at it** (the webhook publisher and a triage token, steps above), and **watch it**:
+   alerts when it is unreachable, when every job fails, when events go undelivered, and when several
+   reports hit one page within an hour.
+8. **Dry run first.** It decides, commits in a local worktree and records its decision, but pushes
+   nothing. Read its decisions on real reports before trusting it.
+9. **Then pull requests**: a fine-grained GitHub token, **one repository**, **Contents** and **Pull
+   requests** read and write (Metadata read-only comes with them), 90 days, rotated on a calendar
+   reminder. Branch-protect your default branch if your plan allows it: a token that can push
+   branches can push to an unprotected default branch.
+10. **One instance per application.** Two apps get two agents (two users, two units, two sets of
+    secrets and tokens), even on one box: one agent holds one repository's credentials, its tests
+    and guard lists are that repository's, and a flood of reports to one cannot use up the other's
+    budget.
+
+What it costs us: the model's subscription (shared with other tools), a small box we already had,
+and about $0.40 a month for the outbox relay polling a serverless database every 15 seconds.
+
 ## Close the loop
 
 If the agent's fixes are merged, put the report reference in the commit (ChooseLocal uses a
