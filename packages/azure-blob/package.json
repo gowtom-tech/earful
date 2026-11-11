@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "Azure Blob Storage private file storage for Earful.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/azure-blob"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/azure-blob#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -30,6 +37,6 @@
     "@earful/test-support": "workspace:*"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

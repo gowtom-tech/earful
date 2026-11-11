@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "Re-encodes Earful picture attachments with sharp (libvips), so only the picture itself is kept.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/sharp"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/sharp#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -30,7 +37,7 @@
     "sharp": "^0.35.5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "keywords": [
     "feedback",

@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "Discord webhook notifier for earful: one embed per report, screenshots attached, optional fixed @everyone ping.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/discord"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/discord#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -27,6 +34,6 @@
     "@earful/core": "workspace:*"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

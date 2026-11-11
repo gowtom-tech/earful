@@ -17,7 +17,7 @@ Thanks for helping. Small, focused changes with tests are the easiest to review 
 
 ## Setup
 
-Node 20+, pnpm 10, Docker (for adapter tests), .NET 10 SDK (for `dotnet/`).
+Node 22.12+, pnpm 10, Docker (for adapter tests), .NET 10 SDK (for `dotnet/`).
 
 ```sh
 pnpm install              # also points git at .githooks (Conventional Commit subjects)

@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "S3-compatible private file storage for Earful (AWS S3, Cloudflare R2, MinIO, Backblaze B2...).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/s3"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/s3#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -30,6 +37,6 @@
     "@earful/test-support": "workspace:*"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

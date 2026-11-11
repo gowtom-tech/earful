@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for Earful reports.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/mongodb"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/mongodb#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -31,6 +38,6 @@
     "mongodb6": "npm:mongodb@6.22.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

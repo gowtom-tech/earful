@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "AMQP 1.0 event publisher for earful: report events as durable, settled messages to RabbitMQ 4, Azure Service Bus, ActiveMQ Artemis or Amazon MQ. Experimental.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/amqp"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/amqp#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -31,6 +38,6 @@
     "rhea": "3.0.5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

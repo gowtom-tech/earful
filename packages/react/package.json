@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "React wrapper for the Earful widget. Works in Next.js (client component).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/react"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/react#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -33,6 +40,6 @@
     "react-dom": "^19.3.1"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

@@ -3,6 +3,13 @@
   "version": "0.2.6",
   "description": "Validation, file sniffing, ordering and the HTTP handler for Earful servers. Framework-free; runs on Node, Next.js route handlers, Bun and Deno.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/core#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -36,7 +43,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "keywords": [
     "feedback",
