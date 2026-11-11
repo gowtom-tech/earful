@@ -19,6 +19,14 @@
       "recommended": true,
       "style": {
         "noNonNullAssertion": "off"
+      },
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": {
+            "maxAllowedComplexity": 15
+          }
+        }
       }
     }
   },
@@ -26,5 +34,41 @@
     "formatter": {
       "quoteStyle": "double"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "contract/suite/files.mjs",
+        "contract/test/sanitize-golden.test.ts",
+        "examples/agent/agent.mjs",
+        "packages/amqp/src/index.ts",
+        "packages/cli/src/cli.ts",
+        "packages/core/src/attachments.ts",
+        "packages/core/src/http.ts",
+        "packages/core/src/relay.ts",
+        "packages/core/src/sanitize.ts",
+        "packages/core/src/service.ts",
+        "packages/core/src/triage.ts",
+        "packages/core/src/turnstile.ts",
+        "packages/core/src/validate.ts",
+        "packages/core/test/sanitize.fuzz.test.ts",
+        "packages/core/test/spam.test.ts",
+        "packages/test-support/src/corpus.ts",
+        "packages/test-support/src/fuzz.ts",
+        "packages/widget/src/attachments.ts"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveCognitiveComplexity": {
+              "level": "warn",
+              "options": {
+                "maxAllowedComplexity": 15
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

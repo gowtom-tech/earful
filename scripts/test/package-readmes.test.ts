@@ -26,6 +26,24 @@ function exportedSource(pkg: (typeof packages)[number] | undefined, subpath: str
   return read(join(pkg.dir, entry));
 }
 
+/** Every name in an example's `import { ... } from "<pkg><subpath>"` is exported there. */
+function expectExported(pkg: string, subpath: string, names: string) {
+  const target = packages.find((p) => p.manifest.name === pkg);
+  expect(target, `${pkg} is not a package here`).toBeDefined();
+  const source = exportedSource(target, `.${subpath}`);
+  expect(source, `${pkg}${subpath} is not an export`).not.toBe("");
+  const imported = names.split(",").map(
+    (raw) =>
+      raw
+        .trim()
+        .replace(/^type\s+/, "")
+        .split(/\s+as\s+/)[0],
+  );
+  for (const name of imported.filter(Boolean)) {
+    expect(source, `${pkg}${subpath} does not export ${name}`).toMatch(new RegExp(`\\b${name}\\b`));
+  }
+}
+
 const REPO = "https://github.com/gowtom-tech/earful/blob/main/";
 
 describe("package READMEs", () => {
@@ -59,17 +77,7 @@ describe("package READMEs", () => {
 
       it("imports in its examples only what the packages export", () => {
         for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+"(@earful\/[a-z-]+)(\/[a-z-]+)?"/g)) {
-          const target = packages.find((p) => p.manifest.name === m[2]);
-          expect(target, `${m[2]} is not a package here`).toBeDefined();
-          const source = exportedSource(target, `.${m[3] ?? ""}`);
-          expect(source, `${m[2]}${m[3] ?? ""} is not an export`).not.toBe("");
-          for (const raw of m[1].split(",")) {
-            const name = raw
-              .trim()
-              .replace(/^type\s+/, "")
-              .split(/\s+as\s+/)[0];
-            if (name) expect(source, `${m[2]}${m[3] ?? ""} does not export ${name}`).toMatch(new RegExp(`\\b${name}\\b`));
-          }
+          expectExported(m[2] ?? "", m[3] ?? "", m[1] ?? "");
         }
       });
 

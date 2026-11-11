@@ -29,6 +29,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # No new copy of code inside one package, .NET project or Java module (docs/code-quality.md).
+      - run: pnpm quality
       # The lockfile has no duplicate versions pnpm could collapse (vitest runs the same check).
       - run: pnpm dedupe --check
       - run: pnpm typecheck

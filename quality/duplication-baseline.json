@@ -1,0 +1,29 @@
+{
+  "$comment": "Clones kept on purpose or not yet removed (scripts/check-duplication.mjs). Shrink freely; grow only with a reason.",
+  "pairs": {
+    "dotnet/src/Earful.Aws/AwsEarfulBuilderExtensions.cs <-> dotnet/src/Earful.Aws/AwsEarfulBuilderExtensions.cs": {
+      "count": 1,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    },
+    "dotnet/src/Earful.Aws/AwsPublishers.cs <-> dotnet/src/Earful.Aws/AwsPublishers.cs": {
+      "count": 1,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    },
+    "dotnet/src/Earful.Core/StructuralSanitizer.cs <-> dotnet/src/Earful.Core/StructuralSanitizer.cs": {
+      "count": 1,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    },
+    "dotnet/src/Earful.PostgreSql/PostgresFeedbackStore.cs <-> dotnet/src/Earful.PostgreSql/PostgresFeedbackStore.cs": {
+      "count": 1,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    },
+    "packages/aws/src/sns.ts <-> packages/aws/src/sqs.ts": {
+      "count": 2,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    },
+    "packages/test-support/src/fuzz.ts <-> packages/test-support/src/fuzz.ts": {
+      "count": 1,
+      "because": "present when the duplication gate came in (2026-11-11), to be removed"
+    }
+  }
+}

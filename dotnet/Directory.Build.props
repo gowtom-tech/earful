@@ -19,4 +19,8 @@
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false"/>
   </ItemGroup>
+  <ItemGroup>
+    <!-- CA1502's limit: cyclomatic complexity 15 per method (docs/code-quality.md). -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" Link="CodeMetricsConfig.txt" />
+  </ItemGroup>
 </Project>

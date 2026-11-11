@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The fast gate every change goes through before it is pushed, whoever wrote it: the pre-push hook
+# runs it, and so does the Pi runner after each job (a failure goes back to Pi to fix). It checks
+# what the reviewers would otherwise have to: format and lint (with the complexity limits),
+# types, copies inside one bounded context, and for Java and .NET the build with its analyzers
+# (Error Prone, NullAway, PMD; .NET analyzers as errors), each only when that language changed.
+# Tests are the job's own check; `pnpm check` runs everything. See docs/code-quality.md.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
+changed=$( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
+touched() { grep -qE "$1" <<<"$changed"; }
+
+step() { echo "== agent-check: $1"; shift; "$@"; }
+step "lint and complexity (biome)" pnpm -s lint
+step "duplication" node scripts/check-duplication.mjs
+if touched '^(packages|contract|scripts|examples)/|\.tsx?$'; then step "types" pnpm -s typecheck; fi
+if touched '^java/'; then step "java build and analyzers" bash -c 'cd java && ./gradlew --no-daemon -q compileJava compileTestJava pmdMain spotlessCheck'; fi
+if touched '^dotnet/'; then step ".NET build and analyzers" bash -c 'cd dotnet && dotnet build Earful.slnx -warnaserror -v q -nologo'; fi
+echo "== agent-check: passed"

@@ -100,6 +100,7 @@ leaves out what needs Docker services. The adapter tests run on their own Compos
 
 | Gate | Command | Fails when |
 |---|---|---|
+| Complexity and duplication | `pnpm lint`, `pnpm quality`, `dotnet build`, `./gradlew build` ([code quality](docs/code-quality.md)) | a function is over 15, or code is copied inside one package or module |
 | Commit subjects | `pnpm commits` (and the commit-msg and pre-push hooks) | a subject is not a Conventional Commit |
 | Lockfile | `pnpm dedupe --check` | the lockfile has versions pnpm could deduplicate |
 | Coverage | `pnpm test:coverage`, `pnpm test:dotnet:coverage` | coverage drops under the floors in `vitest.config.ts` and `dotnet/coverage-floor.json` |

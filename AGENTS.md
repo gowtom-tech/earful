@@ -14,9 +14,15 @@ often get wrong:
   without a discussion first (`docs/privacy.md`).
 - **Do not edit versions or changelogs by hand**; Release Please owns them.
 
+- **No function over a complexity of 15, and no copy-paste inside one package or module**
+  ([code quality](docs/code-quality.md)). Extract a function instead. Copies across packages,
+  adapters and languages are fine. Never add a file to a known-debt list or grow
+  `quality/duplication-baseline.json` to get past a gate.
+
 Checks to run before you say you are done:
 
 ```sh
+scripts/agent-check            # lint, complexity, duplication, types, Java and .NET analyzers (~15 s)
 pnpm install && pnpm check     # every CI gate; --skip services without Docker
 ```
 

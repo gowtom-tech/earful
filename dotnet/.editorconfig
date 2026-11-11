@@ -9,6 +9,8 @@ dotnet_diagnostic.CA1873.severity = none
 dotnet_diagnostic.CA1711.severity = none
 # because: libraries here are consumed by apps, and ConfigureAwait(false) is used throughout already
 dotnet_diagnostic.CA2007.severity = none
+# Complexity: cyclomatic complexity at most 15 per method (CodeMetricsConfig.txt, docs/code-quality.md).
+dotnet_diagnostic.CA1502.severity = error
 
 [tests/**.cs]
 # because: test names and doubles are not public API
@@ -17,3 +19,21 @@ dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1515.severity = none
 dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA2000.severity = none
+
+# Known complexity debt (docs/code-quality.md): CA1502 is only reported in these files until each is split.
+[src/Earful.Amqp/AmqpPublisher.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.AspNetCore/FeedbackEndpoint.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.AspNetCore/TriageEndpoint.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.Core/EventRelay.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.Core/FeedbackService.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.Core/StructuralSanitizer.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[src/Earful.Core/Testing/InMemory.cs]
+dotnet_diagnostic.CA1502.severity = suggestion
+[tests/Earful.Tests/StructuralSanitizerFuzzTests.cs]
+dotnet_diagnostic.CA1502.severity = suggestion

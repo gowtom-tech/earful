@@ -1,0 +1,8 @@
+#!/bin/sh
+# Format and lint (with the complexity limits) the staged files, and refuse a new copy of code inside
+# one package or module: quick enough for every commit. The pre-push hook runs scripts/agent-check.
+set -e
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+pnpm -s exec biome check --staged --no-errors-on-unmatched
+node scripts/check-duplication.mjs

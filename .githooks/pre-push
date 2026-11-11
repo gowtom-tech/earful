@@ -1,4 +1,9 @@
 #!/bin/sh
-# Every commit being pushed has a Conventional Commit subject: catches amends, rebases and
-# --no-verify commits the commit-msg hook did not see. git passes the refs being pushed on stdin.
-exec node "$(git rev-parse --show-toplevel)/scripts/check-conventional-commit.mjs" --pre-push
+# Every commit being pushed has a Conventional Commit subject (catches amends, rebases and
+# --no-verify commits the commit-msg hook did not see), then scripts/agent-check: lint, complexity,
+# duplication, types, and the Java and .NET analyzers for what changed.
+root="$(git rev-parse --show-toplevel)"
+# git passes the refs on stdin; keep them for the commit check, then run the fast gate.
+refs=$(cat)
+printf "%s\n" "$refs" | node "$root/scripts/check-conventional-commit.mjs" --pre-push || exit 1
+exec "$root/scripts/agent-check"

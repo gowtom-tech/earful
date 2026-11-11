@@ -41,6 +41,7 @@ function startServices() {
 
 const gates = [
   { name: "lint", tags: [], steps: [sh("pnpm lint")] },
+  { name: "duplication", tags: [], steps: [sh("pnpm quality")] },
   { name: "lockfile", tags: [], steps: [sh("pnpm dedupe --check --prefer-offline")] },
   {
     name: "commits",
