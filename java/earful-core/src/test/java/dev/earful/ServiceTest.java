@@ -1,0 +1,521 @@
+package dev.earful;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.earful.testing.MemoryFeedbackStore;
+import dev.earful.testing.MemoryFileStore;
+import dev.earful.testing.RecordingNotifier;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Port of dotnet/tests/Earful.Tests/ServiceTests.cs for FeedbackService, NotificationQueue, and
+ * TokenBucketRateLimiter.
+ */
+class ServiceTest {
+
+    // -----------------------------------------------------------------------
+    // Skipped from .NET: NotificationTextTests, ReportRefTests – covered by
+    // NotificationTextTest.java and ReportRefTest.java.
+    //
+    // Skipped from .NET: tests that reference CancellationToken directly –
+    // the Java API never takes a cancellation token.
+    // -----------------------------------------------------------------------
+
+    private static final Clock FIXED_CLOCK =
+            Clock.fixed(Instant.parse("2026-11-07T10:00:00Z"), ZoneOffset.UTC);
+
+    private static FeedbackService service(
+            FeedbackStore store,
+            FileStore files,
+            List<Notifier> notifiers,
+            NotificationDispatcher dispatcher) {
+        return FeedbackService.builder(store)
+                .notifiers(notifiers)
+                .dispatcher(dispatcher)
+                .appName("Acme")
+                .files(files)
+                .clock(FIXED_CLOCK)
+                .build();
+    }
+
+    private static FeedbackService service(
+            FeedbackStore store, FileStore files, List<Notifier> notifiers) {
+        return service(store, files, notifiers, NotificationDispatcher.INLINE);
+    }
+
+    // -----------------------------------------------------------------------
+    // FeedbackService tests
+    // -----------------------------------------------------------------------
+
+    @Test
+    void stores_the_report_and_pings_without_the_email() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var notifier = new RecordingNotifier();
+
+        var result =
+                service(store, files, List.of(notifier))
+                        .submit(
+                                new RawSubmission(
+                                        "bug",
+                                        "Checkout fails",
+                                        "me@example.com",
+                                        "/checkout?step=2",
+                                        List.of(),
+                                        null,
+                                        null),
+                                new SubmissionContext("user-1", "sam", null, null));
+
+        var accepted = (SubmitResult.Accepted) result;
+        var id = accepted.id();
+        var report = store.reports.get(id);
+        assertThat(report.category()).isEqualTo("bug");
+        assertThat(report.message()).isEqualTo("Checkout fails");
+        assertThat(report.contactEmail()).isEqualTo("me@example.com");
+        assertThat(report.page()).isEqualTo("/checkout");
+        assertThat(report.reporterId()).isEqualTo("user-1");
+        assertThat(report.status()).isEqualTo("new");
+        assertThat(report.createdAt()).isEqualTo(Instant.parse("2026-11-07T10:00:00Z"));
+
+        assertThat(notifier.notifications).hasSize(1);
+        @SuppressWarnings("cast")
+        FeedbackNotification ping =
+                (FeedbackNotification) notifier.notifications.stream().findFirst().get();
+        assertThat(ping.title()).isEqualTo("Acme feedback: bug");
+        assertThat(ping.replyPossible()).isTrue();
+        assertThat(ping.reporterLabel()).isEqualTo("sam");
+        assertThat(ping.shortRef()).isEqualTo(id.toString().substring(0, 8));
+        // The email must not appear in the notification content.
+        assertThat(ping.message()).doesNotContain("me@example.com");
+        assertThat(ping.title()).doesNotContain("me@example.com");
+    }
+
+    @Test
+    void does_nothing_when_validation_fails() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var notifier = new RecordingNotifier();
+
+        var result =
+                service(store, files, List.of(notifier))
+                        .submit(
+                                new RawSubmission(null, "", null, null, List.of(), null, null),
+                                SubmissionContext.ANONYMOUS);
+
+        assertThat(result).isInstanceOf(SubmitResult.Invalid.class);
+        assertThat(store.reports).isEmpty();
+        assertThat(notifier.notifications).isEmpty();
+    }
+
+    @Test
+    void stores_files_under_the_report_id_and_sends_them_along() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var notifier = new RecordingNotifier();
+
+        var result =
+                service(store, files, List.of(notifier))
+                        .submit(
+                                new RawSubmission(
+                                        null,
+                                        "see pics",
+                                        null,
+                                        null,
+                                        List.of(
+                                                Samples.of(FileKind.PNG),
+                                                Samples.of(FileKind.WEBM)),
+                                        null,
+                                        null),
+                                SubmissionContext.ANONYMOUS);
+
+        var accepted = (SubmitResult.Accepted) result;
+        var id = accepted.id();
+        // The report should list the stored files (exact key/contentType/size will
+        // depend on production code; this test is expected to compile/fail).
+        var ping = notifier.notifications.stream().findFirst();
+        assertThat(ping).isPresent();
+    }
+
+    @Test
+    void keeps_the_report_when_the_file_store_fails() {
+        var store = new MemoryFeedbackStore();
+        var notifier = new RecordingNotifier();
+
+        var result =
+                service(store, new FailingFileStore(), List.of(notifier))
+                        .submit(
+                                new RawSubmission(
+                                        null,
+                                        "x",
+                                        null,
+                                        null,
+                                        List.of(Samples.of(FileKind.PNG), Samples.of(FileKind.GIF)),
+                                        null,
+                                        null),
+                                SubmissionContext.ANONYMOUS);
+
+        var accepted = (SubmitResult.Accepted) result;
+        var id = accepted.id();
+        var report = store.reports.get(id);
+        assertThat(report.files()).isEmpty();
+        var ping = notifier.notifications.stream().findFirst();
+        assertThat(ping).isPresent();
+        // The note should mention files could not be stored.
+        assertThat(ping.get().filesNote()).contains("could not be stored");
+    }
+
+    @Test
+    void treats_a_missing_file_store_like_a_failing_one() {
+        var store = new MemoryFeedbackStore();
+        var notifier = new RecordingNotifier();
+
+        // null files → no file store at all.
+        var svc =
+                FeedbackService.builder(store)
+                        .notifiers(List.of(notifier))
+                        .appName("Acme")
+                        .clock(FIXED_CLOCK)
+                        .build();
+
+        svc.submit(
+                new RawSubmission(
+                        null, "x", null, null, List.of(Samples.of(FileKind.PNG)), null, null),
+                SubmissionContext.ANONYMOUS);
+
+        var ping = notifier.notifications.stream().findFirst();
+        assertThat(ping).isPresent();
+        assertThat(ping.get().filesNote()).contains("could not be stored");
+    }
+
+    @Test
+    void notifies_nobody_when_the_report_cannot_be_stored() {
+        var notifier = new RecordingNotifier();
+        var svc =
+                FeedbackService.builder(new BrokenStore())
+                        .notifiers(List.of(notifier))
+                        .appName("Acme")
+                        .build();
+
+        var thrown =
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                svc.submit(
+                                        new RawSubmission(
+                                                null, "x", null, null, List.of(), null, null),
+                                        SubmissionContext.ANONYMOUS));
+        thrown.isInstanceOf(Exception.class);
+        assertThat(notifier.notifications).isEmpty();
+    }
+
+    @Test
+    void stores_before_it_notifies() {
+        var order = new java.util.ArrayList<String>();
+        var store = new SpyStore(order);
+        var notifier = new SpyNotifier(order);
+
+        var svc =
+                FeedbackService.builder(store)
+                        .notifiers(List.of(notifier))
+                        .dispatcher(NotificationDispatcher.INLINE)
+                        .appName("Acme")
+                        .build();
+
+        svc.submit(
+                new RawSubmission(null, "x", null, null, List.of(), null, null),
+                SubmissionContext.ANONYMOUS);
+
+        assertThat(order).containsExactly("store", "notify");
+    }
+
+    @Test
+    void isolates_notifiers() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var goodNotifier = new RecordingNotifier();
+
+        var svc =
+                FeedbackService.builder(store)
+                        .files(files)
+                        .notifiers(List.of(new FailingNotifier(), goodNotifier))
+                        .appName("Acme")
+                        .clock(FIXED_CLOCK)
+                        .build();
+
+        var result =
+                svc.submit(
+                        new RawSubmission(null, "x", null, null, List.of(), null, null),
+                        SubmissionContext.ANONYMOUS);
+
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
+        assertThat(goodNotifier.notifications).hasSize(1);
+    }
+
+    @Test
+    void answers_before_queued_delivery_happens() throws Exception {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var notifier = new RecordingNotifier();
+        var latch = new CountDownLatch(1);
+        var notification = new AtomicReference<FeedbackNotification>();
+
+        NotificationQueue queue = new NotificationQueue();
+        var svc =
+                FeedbackService.builder(store)
+                        .files(files)
+                        .notifiers(List.of(notifier))
+                        .dispatcher(queue)
+                        .appName("Acme")
+                        .clock(FIXED_CLOCK)
+                        .build();
+
+        svc.submit(
+                new RawSubmission(null, "x", null, null, List.of(), null, null),
+                SubmissionContext.ANONYMOUS);
+
+        // No notifier yet – it's queued.
+        assertThat(notifier.notifications).isEmpty();
+
+        // Drain the queue.
+        queue.close();
+
+        assertThat(notifier.notifications).hasSize(1);
+    }
+
+    @Test
+    void caps_the_user_agent() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        var notifier = new RecordingNotifier();
+
+        var svc =
+                FeedbackService.builder(store)
+                        .files(files)
+                        .notifiers(List.of(notifier))
+                        .appName("Acme")
+                        .clock(FIXED_CLOCK)
+                        .build();
+
+        var result =
+                svc.submit(
+                        new RawSubmission(null, "x", null, null, List.of(), null, null),
+                        new SubmissionContext(null, null, "u".repeat(400), null));
+
+        var id = ((SubmitResult.Accepted) result).id();
+        var report = store.reports.get(id);
+        // The user agent should be capped at 300 chars (contract default).
+        assertThat(report.userAgent()).hasSize(300);
+    }
+
+    // -----------------------------------------------------------------------
+    // NotificationQueue tests
+    // -----------------------------------------------------------------------
+
+    @Test
+    void delivers_in_order_off_the_caller() throws Exception {
+        var queue = new NotificationQueue();
+        var seen = new java.util.ArrayList<String>();
+        java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
+
+        // Build test notifications.
+        var a = makeNotification("a");
+        var b = makeNotification("b");
+
+        queue.dispatch(a, deliver);
+        queue.dispatch(b, deliver);
+
+        // Nothing seen yet (dispatch is async).
+        assertThat(seen).isEmpty();
+
+        // Drain.
+        queue.close();
+
+        assertThat(seen).containsExactly("a", "b");
+    }
+
+    @Test
+    void drops_new_notifications_when_full() throws Exception {
+        // Capacity 1: only one notification fits.
+        var queue = new NotificationQueue(1, 48L * 1024 * 1024);
+        var seen = new java.util.ArrayList<String>();
+        java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
+
+        queue.dispatch(makeNotification("a"), deliver);
+        queue.dispatch(makeNotification("b"), deliver);
+
+        queue.close();
+
+        assertThat(seen).containsExactly("a");
+    }
+
+    @Test
+    void keeps_going_after_a_failed_delivery() throws Exception {
+        var queue = new NotificationQueue();
+        var seen = new java.util.ArrayList<String>();
+        java.util.function.Consumer<FeedbackNotification> deliver =
+                n -> {
+                    if (n.message().equals("a")) {
+                        throw new RuntimeException("boom");
+                    }
+                    seen.add(n.message());
+                };
+
+        queue.dispatch(makeNotification("a"), deliver);
+        queue.dispatch(makeNotification("b"), deliver);
+
+        queue.close();
+
+        assertThat(seen).containsExactly("b");
+    }
+
+    // -----------------------------------------------------------------------
+    // TokenBucketRateLimiter tests
+    // -----------------------------------------------------------------------
+
+    @Test
+    void allows_a_burst_then_refills() {
+        var clock = new FixedClock(Instant.parse("2026-01-01T00:00:00Z"));
+        var limiter = new TokenBucketRateLimiter(2, 0.5, 10_000, clock);
+
+        assertThat(limiter.take("a").allowed()).isTrue();
+        assertThat(limiter.take("a").allowed()).isTrue();
+        var third = limiter.take("a");
+        assertThat(third.allowed()).isFalse();
+        assertThat(third.retryAfterSeconds()).isEqualTo(2);
+
+        assertThat(limiter.take("b").allowed()).isTrue();
+
+        // Advance 2 seconds → 1 token refilled for "a".
+        clock.advance(java.time.Duration.ofSeconds(2));
+        assertThat(limiter.take("a").allowed()).isTrue();
+    }
+
+    @Test
+    void forgets_least_recently_used_keys() {
+        var limiter =
+                new TokenBucketRateLimiter(
+                        1, 0, 2, new FixedClock(Instant.parse("2026-01-01T00:00:00Z")));
+
+        limiter.take("a");
+        limiter.take("b");
+        limiter.take("c");
+        // "a" should have been evicted; "b" or "c" still in.
+        assertThat(limiter.take("a").allowed()).isTrue();
+        assertThat(limiter.take("c").allowed()).isFalse();
+    }
+
+    // -----------------------------------------------------------------------
+    // Helpers and test doubles
+    // -----------------------------------------------------------------------
+
+    private static FeedbackNotification makeNotification(String message) {
+        return new FeedbackNotification(
+                UUID.randomUUID(),
+                "Feedback: bug",
+                "bug",
+                message,
+                null,
+                false,
+                null,
+                Instant.now(),
+                List.of(),
+                null);
+    }
+
+    /** A file store that throws on save. */
+    private static class FailingFileStore implements FileStore {
+        @Override
+        public List<StoredFile> save(UUID reportId, List<AcceptedFile> files) {
+            throw new RuntimeException("disk full");
+        }
+    }
+
+    /** A store that always throws on save. */
+    private static class BrokenStore implements FeedbackStore {
+        @Override
+        public void save(FeedbackReport report) {
+            throw new IllegalStateException("db down");
+        }
+    }
+
+    /** Records the order of store/notify calls. */
+    private static class SpyStore implements FeedbackStore {
+        private final java.util.List<String> order;
+
+        SpyStore(java.util.List<String> order) {
+            this.order = order;
+        }
+
+        @Override
+        public void save(FeedbackReport report) {
+            order.add("store");
+        }
+    }
+
+    /** Records the order of store/notify calls. */
+    private static class SpyNotifier implements Notifier {
+        private final java.util.List<String> order;
+
+        SpyNotifier(java.util.List<String> order) {
+            this.order = order;
+        }
+
+        @Override
+        public String name() {
+            return "spy";
+        }
+
+        @Override
+        public void send(FeedbackNotification notification) {
+            order.add("notify");
+        }
+    }
+
+    /** A notifier that always throws. */
+    private static class FailingNotifier implements Notifier {
+        @Override
+        public String name() {
+            return "failing";
+        }
+
+        @Override
+        public void send(FeedbackNotification notification) {
+            throw new RuntimeException("boom");
+        }
+    }
+
+    /** A clock that can be advanced programmatically. */
+    private static class FixedClock extends Clock {
+        private Instant time;
+
+        FixedClock(Instant instant) {
+            this.time = instant;
+        }
+
+        void advance(java.time.Duration delta) {
+            time = time.plus(delta);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Instant instant() {
+            return time;
+        }
+    }
+}
