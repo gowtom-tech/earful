@@ -82,20 +82,20 @@ final class Binary {
 
     /** Output built from slices of the input and new bytes. */
     static final class Out {
-        private final ByteArrayOutputStream out;
+        private final ByteArrayOutputStream buffer;
 
         Out(int sizeHint) {
-            out = new ByteArrayOutputStream(Math.max(16, sizeHint));
+            buffer = new ByteArrayOutputStream(Math.max(16, sizeHint));
         }
 
         Out slice(byte[] b, int start, int end) {
             need(b, start, (long) end - start);
-            out.write(b, start, end - start);
+            buffer.write(b, start, end - start);
             return this;
         }
 
         Out bytes(byte... b) {
-            out.writeBytes(b);
+            buffer.writeBytes(b);
             return this;
         }
 
@@ -104,11 +104,11 @@ final class Binary {
         }
 
         int size() {
-            return out.size();
+            return buffer.size();
         }
 
         byte[] toByteArray() {
-            return out.toByteArray();
+            return buffer.toByteArray();
         }
     }
 }

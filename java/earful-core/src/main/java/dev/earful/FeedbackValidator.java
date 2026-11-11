@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -62,52 +61,18 @@ public final class FeedbackValidator {
         long total = 0;
         for (int index = 0; index < files.size(); index++) {
             byte[] bytes = files.get(index);
-            String key = "files[" + index + "]";
-            String problem = null;
-            Optional<FileKind> sniffed =
-                    bytes.length == 0 ? Optional.empty() : FileSniffer.sniff(bytes);
-            if (bytes.length == 0) {
-                problem = MessageKeys.FILE_EMPTY;
-            } else if (sniffed.isEmpty()) {
-                problem = MessageKeys.FILE_UNSUPPORTED;
-            } else if (sniffed.get().isVideo()) {
-                if (!attachments.allowVideo()) {
-                    problem = MessageKeys.FILE_VIDEO_NOT_ALLOWED;
-                } else if (bytes.length > limits.maxVideoBytes()) {
-                    problem = MessageKeys.FILE_VIDEO_TOO_LARGE;
-                } else if (++videos > 1) {
-                    problem = MessageKeys.FILE_TOO_MANY_VIDEOS;
-                }
-            } else if (bytes.length > limits.maxImageBytes()) {
-                problem = MessageKeys.FILE_IMAGE_TOO_LARGE;
+            Checked checked = checkFile(index, bytes, videos, limits, attachments);
+            if (checked.video()) {
+                videos++;
             }
-            if (problem != null) {
-                errors.put(key, List.of(FeedbackMessages.say(problem, limits, messages)));
-                continue;
+            if (checked.file() != null) {
+                total += bytes.length;
+                accepted.add(checked.file());
+            } else if (checked.problem() != null) {
+                errors.put(
+                        "files[" + index + "]",
+                        List.of(FeedbackMessages.say(checked.problem(), limits, messages)));
             }
-            FileKind kind = sniffed.get();
-            // Cut what follows the file's end, strip metadata, check the declared size: before
-            // anything decodes it.
-            SanitizeOutcome structure =
-                    StructuralSanitizer.sanitize(
-                            kind,
-                            bytes,
-                            limits,
-                            attachments.dangerouslySkipDimensionLimits(),
-                            attachments.dangerouslyAllowMetadataTracks());
-            byte[] sanitized = structure.bytes();
-            if (structure.error() != null || sanitized == null) {
-                String error =
-                        structure.error() == null ? MessageKeys.FILE_MALFORMED : structure.error();
-                errors.put(key, List.of(FeedbackMessages.say(error, limits, messages)));
-                continue;
-            }
-            total += bytes.length;
-            accepted.add(
-                    new AcceptedFile(
-                            index,
-                            kind,
-                            attachments.dangerouslyKeepOriginalFiles() ? bytes : sanitized));
         }
         if (errors.isEmpty() && total > limits.maxTotalFileBytes()) {
             errors.put(
@@ -116,7 +81,75 @@ public final class FeedbackValidator {
                             FeedbackMessages.say(
                                     MessageKeys.FILES_TOTAL_TOO_LARGE, limits, messages)));
         }
-        return new FilesOutcome(errors.isEmpty() ? List.copyOf(accepted) : List.of(), errors);
+        return new FilesOutcome(errors.isEmpty() ? accepted : List.of(), errors);
+    }
+
+    /**
+     * One file's outcome.
+     *
+     * @param file the accepted file, or null
+     * @param problem the message key it was refused with, or null
+     * @param video whether it counts towards the one video a report may carry
+     */
+    private record Checked(@Nullable AcceptedFile file, @Nullable String problem, boolean video) {}
+
+    /** Kind, then the checks before the structure, then the structural sanitizer. */
+    private static Checked checkFile(
+            int index,
+            byte[] bytes,
+            int videosSoFar,
+            FeedbackLimits limits,
+            AttachmentOptions attachments) {
+        FileKind kind = bytes.length == 0 ? null : FileSniffer.sniff(bytes).orElse(null);
+        if (kind == null) {
+            return new Checked(
+                    null,
+                    bytes.length == 0 ? MessageKeys.FILE_EMPTY : MessageKeys.FILE_UNSUPPORTED,
+                    false);
+        }
+        String problem = precheck(bytes, kind, limits, attachments, videosSoFar);
+        if (problem != null) {
+            return new Checked(null, problem, false);
+        }
+        // Cut what follows the file's end, strip metadata, check the declared size: before anything
+        // decodes it.
+        SanitizeOutcome structure =
+                StructuralSanitizer.sanitize(
+                        kind,
+                        bytes,
+                        limits,
+                        attachments.dangerouslySkipDimensionLimits(),
+                        attachments.dangerouslyAllowMetadataTracks());
+        byte[] sanitized = structure.bytes();
+        if (sanitized == null) {
+            String refused = structure.error();
+            return new Checked(
+                    null, refused == null ? MessageKeys.FILE_MALFORMED : refused, kind.isVideo());
+        }
+        byte[] kept = attachments.dangerouslyKeepOriginalFiles() ? bytes : sanitized;
+        return new Checked(new AcceptedFile(index, kind, kept), null, kind.isVideo());
+    }
+
+    /**
+     * The checks after the kind and before the structure, in the contract's order: videos allowed,
+     * size, one video. Null when the file may go on to the sanitizer.
+     */
+    private static @Nullable String precheck(
+            byte[] bytes,
+            FileKind kind,
+            FeedbackLimits limits,
+            AttachmentOptions attachments,
+            int videosSoFar) {
+        if (!kind.isVideo()) {
+            return bytes.length > limits.maxImageBytes() ? MessageKeys.FILE_IMAGE_TOO_LARGE : null;
+        }
+        if (!attachments.allowVideo()) {
+            return MessageKeys.FILE_VIDEO_NOT_ALLOWED;
+        }
+        if (bytes.length > limits.maxVideoBytes()) {
+            return MessageKeys.FILE_VIDEO_TOO_LARGE;
+        }
+        return videosSoFar > 0 ? MessageKeys.FILE_TOO_MANY_VIDEOS : null;
     }
 
     /** The path without query or fragment, if it starts with "/" and not "//", cut to the limit. */

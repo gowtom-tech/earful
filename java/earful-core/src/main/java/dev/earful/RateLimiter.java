@@ -1,6 +1,7 @@
 package dev.earful;
 
 /** Limits how often a client may submit. */
+@FunctionalInterface
 public interface RateLimiter {
     /** Takes one request from the key's allowance. */
     RateLimitDecision take(String key);

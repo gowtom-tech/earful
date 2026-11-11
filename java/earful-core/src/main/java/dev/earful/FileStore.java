@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Where attachments are kept, in private storage, under Earful's own names. */
+@FunctionalInterface
 public interface FileStore {
     /** Stores a report's files as {@code {reportId}/{n}.{ext}}, n counting from 1. */
     List<StoredFile> save(UUID reportId, List<AcceptedFile> files);
