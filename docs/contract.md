@@ -105,7 +105,7 @@ private storage. The visitor's file names are never used anywhere.
 | Status                       | When                                        | Body                                                                     |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------ |
 | `202 Accepted`               | stored                                      | `{ "id": "<uuid>" }`                                                     |
-| `400 Bad Request`            | validation failed                           | problem details, see below                                               |
+| `400 Bad Request`            | validation failed, or a body that cannot be read | problem details, see below (`errors.request` for an unreadable body) |
 | `413 Content Too Large`      | the body is over `maxRequestBytes` (10 MiB) | problem details, `errors.request`                                        |
 | `415 Unsupported Media Type` | neither multipart nor JSON                  | problem details, `errors.request`                                        |
 | `429 Too Many Requests`      | over the rate limit                         | problem details, `errors.request`, and a `Retry-After` header in seconds |
@@ -128,13 +128,18 @@ a .NET server produces them without custom code:
 ```
 
 Error keys: `message`, `contactEmail`, `files` (about the set: too many, too large in total),
-`files[i]` (about the file at zero-based position `i` among the `files` parts), `request` (413, 415,
-429). All text errors and all file errors are reported together. `files` "too large in total" is
+`files[i]` (about the file at zero-based position `i` among the `files` parts), `challenge` (a
+missing or refused human-check token), `request` (a 400 for a body that cannot be read, and every
+413, 415 and 429). All text errors and all file errors are reported together. `files` "too large in total" is
 only reported when no single file was refused.
 
 The default English messages are in [`contract/messages.json`](../contract/messages.json).
 Placeholders are filled from the limits in force; megabyte figures are `bytes / 1048576` rounded to
-one decimal, with a trailing `.0` dropped (`3`, `9.5`).
+one decimal, with a trailing `.0` dropped (`3`, `9.5`), and megapixel figures (`maxMegapixels`,
+`maxAnimationMegapixels`) are `pixels / 1000000` the same way. Halves round up. An unknown placeholder is left as it is.
+
+`Retry-After` on a 429 is whole seconds until the limit lets one more request through: with a token
+bucket, `max(1, ceil((1 - tokens) / refillPerSecond))`, or `3600` when it never refills.
 
 ## What happens on 202
 
@@ -157,6 +162,90 @@ Notifications never contain the reply email, only whether one was given. Visitor
 where a chat service acts on mentions (for Discord: the embed, never `content`); any `@everyone`
 ping is fixed text chosen by the host.
 
+## Notifications
+
+A notification is built once per accepted report and handed to every notifier. Its text is part of
+the contract (the suite reads it from the contract host), so chats look the same whichever server
+sent them.
+
+- **Title:** `{appName} feedback: {category}`, or `Feedback: {category}` when no app name is
+  configured.
+- **Message:** the stored message, unchanged.
+- **Fields**, in this order, each shown as a label and a value:
+
+  | Label            | Value                                                                       | Shown        |
+  | ---------------- | --------------------------------------------------------------------------- | ------------ |
+  | `Page`           | the stored page, or `-` when there is none                                  | always       |
+  | `Reporter`       | the label the host gives for its signed-in user                             | when given   |
+  | `Reply possible` | `yes, email stored` or `no email given`                                     | always       |
+  | `Ref`            | the short ref (below)                                                       | always       |
+  | `Attachments`    | the files note (below)                                                      | when not empty |
+
+- **Plain text** (`text` in the contract host, and what a text-only notifier sends): the title, a
+  blank line, the message, a blank line, then one `Label: value` line per field, joined by `\n`,
+  with no trailing newline.
+- **Files:** the files that passed every check, sanitizers and scanner (not the withheld ones),
+  named `{n}.{ext}` in upload order (`1.png`, `2.webm`), never by the visitor's names. They are sent
+  even when storing them failed: the notification is then their only copy.
+- **Files note:** up to two parts, joined by `; `:
+  1. if storing the files failed, `{n} could not be stored; shown here only` (`n` the number of
+     files sent); otherwise, if there are files, what they are: `1 picture`, `{n} pictures`,
+     `1 video`, `{n} videos`, pictures first, joined by `, ` (`2 pictures, 1 video`);
+  2. if files were withheld, `{files} withheld (failed scan)` and then
+     `{files} withheld (could not be sanitized)`, each only when its count is not zero, joined by
+     `; `, where `{files}` is `1 file` or `{n} files`.
+
+  With neither part the note is empty (null in the contract host) and the `Attachments` field is
+  not shown.
+
+The reply email is never part of a notification, in any field or file.
+
+## Identifiers and times
+
+- A report `id` is a random (version 4) UUID, written in lower case with dashes.
+- The **short ref** is the first 8 hex digits of the id (`3f2b8c1d` for
+  `3f2b8c1d-5e6a-...`). Notifications, logs and events show it; people quote it.
+- Wherever a person types a ref (the triage API's `/reports/{ref}` routes, and so the CLI), a ref or any id
+  prefix is accepted with or without dashes and in any case: it is trimmed, its dashes removed and
+  lower-cased; it must then be 1 to 32 hex digits, and dashes are put back after the 8th, 12th, 16th
+  and 20th digit to match it against the dashed ids (`3F2B8C1D4E` → `3f2b8c1d-4e`). A prefix that
+  matches more than one report finds none (404), as does anything that is not hex.
+- Times are written as ISO 8601 in UTC with milliseconds and `Z`
+  (`2026-11-07T10:00:00.123Z`).
+- Lists of reports are newest first by `createdAt`; the order of reports with the same time is not
+  specified.
+
+## Events
+
+The CloudEvents a server may publish are specified in [events](events.md), with JSON Schemas and
+golden files in [`contract/events`](../contract/events). An implementation must write the golden
+files **byte for byte** from [`golden/input.json`](../contract/events/golden/input.json):
+
+| Golden file                          | Built from                                                         |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `report.created.json`                | `report`, `source`                                                 |
+| `report.created.contact-email.json`  | the same, with the publisher's opt-in to include `contactEmail`    |
+| `report.created.traced.json`         | the same as `report.created.json`, plus `traceContext`             |
+| `report.status_changed.json`         | `statusChange` (for `report.id`), `source`                         |
+| `report.status_changed.details.json` | the same, plus `statusChangeDetails` (actor, reason, links)        |
+| `report.status_changed.traced.json`  | the same as `report.status_changed.json`, plus `traceContext`      |
+
+The serialization rules the golden files fix:
+
+- No whitespace between tokens, and no trailing newline.
+- Envelope members in this order: `specversion`, `id`, `source`, `type`, `subject`, `time`,
+  `datacontenttype`, `dataschema`, then `traceparent` and `tracestate` when present, then `data`.
+- `report.created` data in this order: `reportId`, `shortRef`, `category`, `message`, `page`,
+  `reporterId`, `replyPossible`, `createdAt`, `files` (each `key`, `contentType`, `size`), then
+  `contactEmail` only when included. `page` and `reporterId` are written as `null` when absent.
+- `report.status_changed` data in this order: `reportId`, `shortRef`, `previousStatus`, `status`,
+  `resolution` (`null` when none), `changedAt`, then `actor`, `reason` and `links` (each `rel`,
+  `href`), each left out, not `null`, when absent.
+- Strings escape only what JSON requires: `"` and `\`, and the control characters U+0000 to
+  U+001F, as `\b \t \n \f \r` where those exist and as `\u00xx` (lower-case hex) otherwise.
+  Everything else is written as UTF-8 as it is, including `<`, `>`, `&`, `'`, U+007F, U+2028 and
+  characters outside the BMP.
+
 ## The contract host (for the test suite)
 
 To check behaviour that is not visible over HTTP, each implementation ships a small test host that
@@ -171,6 +260,7 @@ routes exist only in the test host, never in the libraries.
 | `POST /feedback-failing-notifier` | a notifier that always throws                                 |
 | `POST /feedback-infected`         | a scanner that reports every file infected                    |
 | `POST /feedback-challenged`       | a human-check verifier that accepts only the token `pass`     |
+| `/triage/...`                     | the [triage API](triage.md) over the same store and files, with the one token `contract-token` |
 | `GET /__contract/reports/{id}`    | `{ "report": {...}, "notifications": [...] }`, 404 if unknown |
 | `POST /__contract/reset`          | forgets everything, resets rate limits                        |
 
