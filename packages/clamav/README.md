@@ -26,4 +26,4 @@ Run `clamd` next to your app, for example the multi-arch `clamav/clamav-debian` 
 signatures fresh with freshclam. It needs a minute and about 1.5 GB of memory to load them.
 `scanner.ping()` answers whether `clamd` is up, for health checks.
 
-Tested against `clamav/clamav-debian:1.4.3`. See [docs/attachment-security.md](../../docs/attachment-security.md).
+Tested against `clamav/clamav-debian:1.4.3`. See [docs/attachment-security.md](https://github.com/gowtom-tech/earful/blob/main/docs/attachment-security.md).

@@ -2,7 +2,7 @@
 
 **Experimental.** Sends Earful report events to Amazon SQS or SNS on the official AWS SDK v3, so a
 report becomes a task on a queue, or fans out to queues, Lambda functions and HTTPS subscribers.
-See [docs/events.md](../../docs/events.md).
+See [docs/events.md](https://github.com/gowtom-tech/earful/blob/main/docs/events.md).
 
 ```sh
 npm install @earful/core @earful/aws @aws-sdk/client-sqs   # or @aws-sdk/client-sns

@@ -1,6 +1,11 @@
 # @earful/cli
 
-The `earful` command-line tool for listing, viewing, and triaging feedback reports through an Earful triage API.
+The `earful` command-line tool for listing, viewing, and triaging feedback reports through an
+Earful triage API.
+
+```sh
+npm install -g @earful/cli
+```
 
 ## Environment variables
 

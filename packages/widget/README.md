@@ -1,0 +1,36 @@
+# @earful/widget
+
+A framework-free feedback web component: a right-edge tab, bug/idea/other categories, optional
+reply email, paste or capture a screenshot, record 30 seconds of screen. Posts to your own
+endpoint.
+
+```sh
+npm install @earful/widget
+```
+
+```html
+<earful-feedback endpoint="/api/feedback"></earful-feedback>
+<script src="/earful.js"></script> <!-- @earful/widget/earful.js -->
+```
+
+Or import the module:
+
+```ts
+import { defineEarful, DEFAULT_STRINGS, openFeedback } from "@earful/widget";
+
+defineEarful();
+```
+
+The element exposes `strings` for translation or rewording, `categories` to control which
+categories appear, `requestInit` for extra headers like CSRF tokens, `fetcher` to replace the
+`fetch` call, `modal` to centre the form over a backdrop, `page` to set the reporting page,
+and `challenge` for invisible human checks. It emits `earful:sent` (with the report id),
+`earful:close` when the form closes, and `earful:capture` when a capture starts or ends.
+The `openFeedback()` function opens the widget from anywhere: a menu item, an error page,
+a keyboard shortcut.
+
+Attributes: `endpoint` (default `/api/feedback`), `page`, `capture="off"` to hide screenshots and
+recording, `max-recording-seconds` (default 30) and `modal`. The widget sends the report as
+`multipart/form-data`; the server decides each file's type from its bytes and sanitizes it.
+
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).

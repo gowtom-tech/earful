@@ -28,4 +28,4 @@ the image libraries). Earful checks the declared dimensions against `maxDimensio
 before decoding, and passes `maxPixels` to sharp as `limitInputPixels`.
 
 Works with `sharp` >= 0.34; tested with 0.35. For Docker images, install with the target platform
-(`npm install --os=linux --cpu=x64 sharp`). See [docs/attachment-security.md](../../docs/attachment-security.md).
+(`npm install --os=linux --cpu=x64 sharp`). See [docs/attachment-security.md](https://github.com/gowtom-tech/earful/blob/main/docs/attachment-security.md).

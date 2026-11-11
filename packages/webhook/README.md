@@ -5,7 +5,7 @@ task for an agent, a support desk, n8n, Zapier or your own endpoint. Each event 
 (structured JSON, `application/cloudevents+json`) signed per
 [Standard Webhooks](https://www.standardwebhooks.com/): `webhook-id` (the event id),
 `webhook-timestamp` and `webhook-signature` (HMAC-SHA256). Any 2xx counts as delivered; anything
-else, a redirect or a timeout is retried by the relay with backoff. See [docs/events.md](../../docs/events.md).
+else, a redirect or a timeout is retried by the relay with backoff. See [docs/events.md](https://github.com/gowtom-tech/earful/blob/main/docs/events.md).
 
 ```sh
 npm install @earful/core @earful/webhook
