@@ -4,5 +4,6 @@
 set -e
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
+[ -d node_modules ] || { echo "$(basename "$0"): no node_modules here; run pnpm install first (a new worktree has none)" >&2; exit 1; }
 pnpm -s exec biome check --staged --no-errors-on-unmatched
 node scripts/check-duplication.mjs
