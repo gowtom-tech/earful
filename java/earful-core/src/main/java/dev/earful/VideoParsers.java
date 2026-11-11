@@ -1,5 +1,10 @@
 package dev.earful;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+
 /**
  * The video parsers of the structural sanitizer: MP4 and WebM, as docs/contract.md ("Sanitizing")
  * describes them. Each returns the sanitized bytes, every declared size and the frame count (1), or
@@ -8,15 +13,823 @@ package dev.earful;
 final class VideoParsers {
     private VideoParsers() {}
 
-    /**
-     * @param allowMetadataTracks keep timed-metadata samples as they are instead of zeroing them
-     * @param maxVideoSamples the most samples and chunks all tracks together may declare
-     */
-    static Parsed mp4(byte[] b, boolean allowMetadataTracks, long maxVideoSamples) {
-        throw new UnsupportedOperationException("not implemented yet");
+    // ---------- MP4 helpers ----------
+
+    private static final Set<String> MP4_TOP =
+            Set.of(
+                    "ftyp", "moov", "mdat", "free", "skip", "wide", "moof", "mfra", "styp", "sidx",
+                    "ssix", "prft", "pdin", "emsg", "uuid", "meta", "udta");
+
+    private static final Set<String> MP4_NEUTRALISE =
+            Set.of("udta", "meta", "uuid", "XMP_", "\u00A9xyz", "wide", "emsg", "pdin", "sidx");
+
+    private static final Set<String> MP4_CONTAINERS =
+            Set.of(
+                    "moov", "trak", "mdia", "minf", "dinf", "stbl", "edts", "mvex", "moof", "traf",
+                    "mfra");
+
+    private static final int MAX_MP4_DEPTH = 16;
+
+    private static final Set<String> MP4_METADATA_HANDLERS = Set.of("meta", "camm");
+
+    private static final Set<String> MP4_METADATA_ENTRIES =
+            Set.of("gpmd", "camm", "mebx", "mett", "metx", "urim");
+
+    private static final Set<String> MP4_VISUAL_ENTRIES =
+            Set.of(
+                    "avc1", "avc2", "avc3", "avc4", "hvc1", "hev1", "dvh1", "dvhe", "dva1", "dvav",
+                    "vvc1", "vvi1", "evc1", "av01", "vp08", "vp09", "mp4v", "s263", "h263", "encv",
+                    "jpeg", "mjpa", "mjpb", "mjp2", "png ", "apch", "apcn", "apcs", "apco", "ap4h",
+                    "ap4x", "raw ", "2vuy", "yuv2", "cvid", "SVQ3", "dvc ", "dvcp", "vc-1", "avs3");
+
+    private static final byte[] FREE_BYTES =
+            "free".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+
+    /** A box: type, start of header (including size+type bytes), and end (exclusive). */
+    private static final class Mp4Box {
+        final String type;
+        final int start;
+        final int header; // 8 or 16
+        final int end;
+
+        Mp4Box(String type, int start, int header, int end) {
+            this.type = type;
+            this.start = start;
+            this.header = header;
+            this.end = end;
+        }
     }
 
+    /** A parsed track. */
+    private static final class Mp4Track {
+        String handler = "";
+        long tkhdW = 0, tkhdH = 0;
+        final List<Mp4Entry> entries = new ArrayList<>();
+        SampleSizesInfo sampleSizes = null;
+        Mp4Stsc stsc = null;
+        final List<Long> chunks = new ArrayList<>();
+    }
+
+    private static final class Mp4Entry {
+        final String type;
+        final long w, h;
+
+        Mp4Entry(String type, long w, long h) {
+            this.type = type;
+            this.w = w;
+            this.h = h;
+        }
+    }
+
+    private static final class SampleSizesInfo {
+        final long count, constant;
+        final int at, field;
+
+        SampleSizesInfo(long count, long constant, int at, int field) {
+            this.count = count;
+            this.constant = constant;
+            this.at = at;
+            this.field = field;
+        }
+    }
+
+    private static final class Mp4Stsc {
+        final long count;
+        final int at;
+
+        Mp4Stsc(long count, int at) {
+            this.count = count;
+            this.at = at;
+        }
+    }
+
+    /** State collected while walking the MP4. */
+    private static final class Mp4State {
+        final List<Mp4Track> tracks = new ArrayList<>();
+        final List<Long> offsets = new ArrayList<>();
+        long samples, chunks;
+        final long maxSamples;
+
+        Mp4State(long maxSamples) {
+            this.maxSamples = maxSamples;
+        }
+    }
+
+    /** A run of sample bytes: start offset and end offset. */
+    private static final class Mp4Run {
+        final long start, end;
+
+        Mp4Run(long start, long end) {
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    private static MalformedFileException fail() {
+        throw new MalformedFileException();
+    }
+
+    /** Read a box at pos, only looking inside [pos, limit). Returns null on OOB. */
+    private static Mp4Box readBox(byte[] b, long pos, long limit) {
+        if (pos + 8 > limit) return null;
+        int p = (int) pos;
+        String type = Binary.fourCc(b, p + 4);
+        long size = Binary.u32be(b, p);
+        int header = 8;
+        if (size == 1) {
+            if (pos + 16 > limit) return null;
+            long high = Binary.u32be(b, p + 8);
+            long low = Binary.u32be(b, p + 12);
+            size = high > 0x1FFFFFL ? Long.MAX_VALUE / 2 : (high << 32) + low;
+            header = 16;
+        } else if (size == 0) {
+            size = limit - pos;
+        }
+        if (size < header || pos + size > limit) return null;
+        return new Mp4Box(type, p, header, (int) (pos + size));
+    }
+
+    /** Neutralise (zero out) a box, optionally renaming its type to "free". */
+    private static void neutralise(byte[] output, Mp4Box box, boolean rename) {
+        if (rename) {
+            System.arraycopy(FREE_BYTES, 0, output, box.start + 4, 4);
+        }
+        Arrays.fill(output, box.start + box.header, box.end, (byte) 0);
+    }
+
+    /** Read a full box's entry count and check that count entries of width fit. */
+    private static int[] fullBoxEntries(byte[] output, Mp4Box box, int width) {
+        int p = box.start + box.header;
+        if (p + 8 > box.end) throw fail();
+        long count = Binary.u32be(output, p + 4);
+        if (count * (long) width > (long) box.end - p - 8) throw fail();
+        return new int[] {p + 8, (int) count};
+    }
+
+    /** Walk a container box recursively (bounded by MAX_MP4_DEPTH). */
+    private static void walkMp4Container(
+            byte[] output,
+            int start,
+            int end,
+            int level,
+            Mp4State state,
+            Mp4Track track,
+            String parent) {
+        if (level > MAX_MP4_DEPTH) throw fail();
+        int pos = start;
+        while (pos < end) {
+            Mp4Box box = readBox(output, pos, end);
+            if (box == null) throw fail();
+            int p = box.start + box.header;
+
+            if (MP4_NEUTRALISE.contains(box.type)) {
+                neutralise(output, box, true);
+            } else if ("free".equals(box.type) || "skip".equals(box.type)) {
+                neutralise(output, box, false);
+            } else if ("trak".equals(box.type)) {
+                Mp4Track t = new Mp4Track();
+                state.tracks.add(t);
+                walkMp4Container(output, p, box.end, level + 1, state, t, box.type);
+            } else if (MP4_CONTAINERS.contains(box.type)) {
+                walkMp4Container(output, p, box.end, level + 1, state, track, box.type);
+            } else if ("tkhd".equals(box.type) && track != null) {
+                if (p + 1 > box.end) throw fail();
+                int at = output[p] == 1 ? p + 88 : p + 76;
+                if (at + 8 > box.end) throw fail();
+                long w = Binary.u32be(output, at) >> 16;
+                long h = Binary.u32be(output, at + 4) >> 16;
+                track.tkhdW = w;
+                track.tkhdH = h;
+            } else if ("hdlr".equals(box.type) && track != null && "mdia".equals(parent)) {
+                if (p + 12 > box.end) throw fail();
+                track.handler = Binary.fourCc(output, p + 8);
+            } else if ("stsd".equals(box.type) && track != null) {
+                int[] fc = fullBoxEntries(output, box, 8);
+                int q = fc[0];
+                for (int i = 0; i < fc[1]; i++) {
+                    Mp4Box entry = readBox(output, q, box.end);
+                    if (entry == null) throw fail();
+                    boolean visual = (entry.end - entry.start) >= entry.header + 28;
+                    long w = visual ? Binary.u16be(output, entry.start + entry.header + 24) : 0;
+                    long h = visual ? Binary.u16be(output, entry.start + entry.header + 26) : 0;
+                    track.entries.add(new Mp4Entry(entry.type, w, h));
+                    q = entry.end;
+                }
+            } else if ("stsz".equals(box.type) && track != null) {
+                if (p + 12 > box.end) throw fail();
+                long constant = Binary.u32be(output, p + 4);
+                long count = Binary.u32be(output, p + 8);
+                if (constant == 0 && count * 4L > (long) box.end - p - 12) throw fail();
+                state.samples += count;
+                if (state.samples > state.maxSamples) throw fail();
+                track.sampleSizes = new SampleSizesInfo(count, constant, p + 12, 32);
+            } else if ("stz2".equals(box.type) && track != null) {
+                if (p + 12 > box.end) throw fail();
+                int field = output[p + 7] & 0xFF;
+                long count = Binary.u32be(output, p + 8);
+                if (field != 4 && field != 8 && field != 16
+                        || ((count * field) + 7) / 8 > (long) box.end - p - 12) throw fail();
+                state.samples += count;
+                if (state.samples > state.maxSamples) throw fail();
+                track.sampleSizes = new SampleSizesInfo(count, 0, p + 12, field);
+            } else if ("stsc".equals(box.type) && track != null) {
+                int[] fc = fullBoxEntries(output, box, 12);
+                track.stsc = new Mp4Stsc(fc[1], fc[0]);
+            } else if ("stco".equals(box.type)) {
+                int[] fc = fullBoxEntries(output, box, 4);
+                state.chunks += fc[1];
+                if (state.chunks > state.maxSamples) throw fail();
+                for (int i = 0; i < fc[1]; i++) {
+                    long offset = Binary.u32be(output, fc[0] + i * 4);
+                    state.offsets.add(offset);
+                    if (track != null) track.chunks.add(offset);
+                }
+            } else if ("co64".equals(box.type)) {
+                int[] fc = fullBoxEntries(output, box, 8);
+                state.chunks += fc[1];
+                if (state.chunks > state.maxSamples) throw fail();
+                for (int i = 0; i < fc[1]; i++) {
+                    long high = Binary.u32be(output, fc[0] + i * 8);
+                    long offset =
+                            high > 0x1FFFFFL
+                                    ? 9007199254740991L
+                                    : (high << 32) + Binary.u32be(output, fc[0] + i * 8 + 4);
+                    state.offsets.add(offset);
+                    if (track != null) track.chunks.add(offset);
+                }
+            }
+
+            pos = box.end;
+        }
+    }
+
+    /** Compute where a track's samples are, as runs. Returns null when tables disagree. */
+    private static List<Mp4Run> trackRuns(byte[] output, Mp4Track t, long mdatBytes) {
+        SampleSizesInfo sizes = t.sampleSizes;
+        if (sizes == null || sizes.count == 0) return new ArrayList<>();
+        Mp4Stsc stsc = t.stsc;
+        if (stsc == null || stsc.count <= 0 || t.chunks.isEmpty()) return null;
+
+        List<Mp4Run> runList = new ArrayList<>();
+        long sample = 0, total = 0;
+
+        for (int e = 0; e < stsc.count; e++) {
+            long firstChunk = Binary.u32be(output, stsc.at + e * 12);
+            long perChunk = Binary.u32be(output, stsc.at + e * 12 + 4);
+            long nextFirst =
+                    e + 1 < stsc.count
+                            ? Binary.u32be(output, stsc.at + (e + 1) * 12)
+                            : t.chunks.size() + 1;
+            if (firstChunk < 1 || nextFirst <= firstChunk || firstChunk > t.chunks.size())
+                return null;
+
+            for (long c = firstChunk; c < nextFirst && c <= t.chunks.size(); c++) {
+                if (perChunk > sizes.count - sample) return null;
+                long length;
+                try {
+                    if (sizes.field == 32 && sizes.constant != 0) {
+                        length = checkedMul(sizes.constant, perChunk);
+                        if (length == -1) return null; // overflow
+                    } else {
+                        length = 0;
+                        for (long k = 0; k < perChunk; k++) {
+                            length += sizeOf(output, sizes, sample + k);
+                        }
+                    }
+                    total += length;
+                } catch (ArithmeticException e2) {
+                    return null;
+                }
+
+                sample += perChunk;
+                if (total > mdatBytes) return null;
+                runList.add(
+                        new Mp4Run(
+                                t.chunks.get((int) (c - 1)), t.chunks.get((int) (c - 1)) + length));
+            }
+        }
+
+        return sample == sizes.count ? runList : null;
+    }
+
+    private static long checkedMul(long a, long b) {
+        if (a == 0 || b == 0) return 0;
+        if (a > 0 && b > 0) {
+            if (a > Long.MAX_VALUE / b) return -1;
+        }
+        return a * b;
+    }
+
+    private static long sizeOf(byte[] output, SampleSizesInfo sizes, long i) {
+        switch (sizes.field) {
+            case 32:
+                return Binary.u32be(output, sizes.at + (int) (i * 4));
+            case 16:
+                return Binary.u16be(output, sizes.at + (int) (i * 2));
+            case 8:
+                return output[sizes.at + (int) i] & 0xFF;
+            default:
+                {
+                    int idx = (int) (i >> 1);
+                    if (i % 2 == 0) return (output[sizes.at + idx] & 0xFF) >> 4;
+                    return (output[sizes.at + idx] & 0xFF) & 0x0F;
+                }
+        }
+    }
+
+    /** Find last run index whose start <= at, or -1. */
+    private static int lastStartingAtOrBefore(long[] starts, long at) {
+        int lo = 0, hi = starts.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (starts[mid] <= at) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo - 1;
+    }
+
+    /** Zero metadata samples in place. Returns false if can't do it. */
+    private static boolean zeroMetadataSamples(
+            byte[] output,
+            List<Mp4Box> boxes,
+            boolean[] kept,
+            List<Mp4Track> tracks,
+            List<Mp4Track> metadata) {
+        // No fragments
+        for (Mp4Box box : boxes) {
+            if ("moof".equals(box.type)) return false;
+        }
+
+        long[][] regions = new long[boxes.size()][];
+        int regionCount = 0;
+        long mdatBytes = 0;
+        for (int i = 0; i < boxes.size(); i++) {
+            Mp4Box box = boxes.get(i);
+            if ("mdat".equals(box.type) && kept[i]) {
+                long dataStart = box.start + box.header;
+                regions[regionCount] = new long[] {dataStart, box.end};
+                mdatBytes += box.end - dataStart;
+                regionCount++;
+            }
+        }
+        long[][] regionsTrimmed = Arrays.copyOf(regions, regionCount);
+        long[] regionStarts = new long[regionCount];
+        for (int i = 0; i < regionCount; i++) regionStarts[i] = regionsTrimmed[i][0];
+
+        long[][] media = new long[boxes.size() * 2][];
+        int mediaCount = 0;
+        for (Mp4Track t : tracks) {
+            if (!"vide".equals(t.handler) && !"soun".equals(t.handler)) continue;
+            List<Mp4Run> runs = trackRuns(output, t, mdatBytes);
+            if (runs == null) return false;
+            for (Mp4Run r : runs) {
+                if (r.end <= r.start) continue;
+                if (!inside(r.start, r.end, regionsTrimmed, regionStarts)) return false;
+                if (mediaCount < media.length) {
+                    media[mediaCount] = new long[] {r.start, r.end};
+                    mediaCount++;
+                }
+            }
+        }
+        long[][] mediaTrimmed = Arrays.copyOf(media, mediaCount);
+
+        // Sort media by start
+        Arrays.sort(mediaTrimmed, 0, mediaCount, (a, b) -> Long.compare(a[0], b[0]));
+        long[][] merged = new long[mediaCount][];
+        int mergedCount = 0;
+        for (int mi = 0; mi < mediaCount; mi++) {
+            long[] s = mediaTrimmed[mi];
+            if (mergedCount > 0 && s[0] <= merged[mergedCount - 1][1]) {
+                merged[mergedCount - 1][1] = Math.max(merged[mergedCount - 1][1], s[1]);
+            } else {
+                merged[mergedCount] = new long[] {s[0], s[1]};
+                mergedCount++;
+            }
+        }
+        long[][] mergedTrimmed = Arrays.copyOf(merged, mergedCount);
+        long[] mergedStarts = new long[mergedCount];
+        for (int i = 0; i < mergedCount; i++) mergedStarts[i] = mergedTrimmed[i][0];
+
+        long[][] toZero = new long[metadata.size() * 2][];
+        int toZeroCount = 0;
+        for (Mp4Track t : metadata) {
+            List<Mp4Run> runs = trackRuns(output, t, mdatBytes);
+            if (runs == null) return false;
+            for (Mp4Run r : runs) {
+                if (r.end <= r.start) continue;
+                if (!inside(r.start, r.end, regionsTrimmed, regionStarts)) return false;
+                int before = lastStartingAtOrBefore(mergedStarts, r.end - 1);
+                if (before >= 0 && mergedTrimmed[before][1] > r.start) return false;
+                if (toZeroCount < toZero.length) {
+                    toZero[toZeroCount] = new long[] {r.start, r.end};
+                    toZeroCount++;
+                }
+            }
+        }
+        long[][] toZeroTrimmed = Arrays.copyOf(toZero, toZeroCount);
+
+        for (long[] s : toZeroTrimmed) {
+            Arrays.fill(output, (int) s[0], (int) s[1], (byte) 0);
+        }
+        return true;
+    }
+
+    private static boolean inside(
+            long runStart, long runEnd, long[][] regions, long[] regionStarts) {
+        int idx = lastStartingAtOrBefore(regionStarts, runStart);
+        return idx >= 0 && runEnd <= regions[idx][1];
+    }
+
+    /**
+     * MP4 parser.
+     *
+     * @param allowMetadataTracks keep timed-metadata samples as they are
+     * @param maxVideoSamples max samples+chunks
+     */
+    static Parsed mp4(byte[] b, boolean allowMetadataTracks, long maxVideoSamples) {
+        List<Mp4Box> boxes = new ArrayList<>();
+        int pos = 0;
+        while (pos + 8 <= b.length) {
+            if (!MP4_TOP.contains(Binary.fourCc(b, pos + 4))) break;
+            Mp4Box box = readBox(b, pos, b.length);
+            if (box == null) throw fail();
+            boxes.add(box);
+            pos = box.end;
+        }
+
+        if (boxes.isEmpty() || !"ftyp".equals(boxes.get(0).type)) throw fail();
+        boolean hasMoov = false;
+        for (Mp4Box box : boxes) {
+            if ("moov".equals(box.type)) {
+                hasMoov = true;
+                break;
+            }
+        }
+        if (!hasMoov) throw fail();
+
+        // Copy the valid portion of the input
+        byte[] output = Arrays.copyOfRange(b, 0, pos);
+
+        Mp4State state = new Mp4State(maxVideoSamples);
+
+        for (Mp4Box box : boxes) {
+            if (MP4_NEUTRALISE.contains(box.type)) {
+                neutralise(output, box, true);
+            } else if ("free".equals(box.type) || "skip".equals(box.type)) {
+                neutralise(output, box, false);
+            } else if (MP4_CONTAINERS.contains(box.type)) {
+                walkMp4Container(output, box.start + box.header, box.end, 1, state, null, box.type);
+            }
+        }
+
+        // Determine which mdat boxes are kept
+        state.offsets.sort(null);
+        boolean[] kept = new boolean[boxes.size()];
+        for (int i = 0; i < boxes.size(); i++) {
+            Mp4Box box = boxes.get(i);
+            if (!"mdat".equals(box.type)) continue;
+            if (i > 0 && "moof".equals(boxes.get(i - 1).type)) {
+                kept[i] = true;
+                continue;
+            }
+            long dataStart = box.start + box.header;
+            long[] offsets = state.offsets.stream().mapToLong(Long::longValue).toArray();
+            int lo = 0, hi = offsets.length;
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                if (offsets[mid] < dataStart) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo < offsets.length && offsets[lo] < box.end) {
+                kept[i] = true;
+            } else {
+                neutralise(output, box, true);
+            }
+        }
+
+        Sizes sizes = new Sizes();
+        int videoTracks = 0;
+        List<Mp4Track> metadata = new ArrayList<>();
+
+        for (Mp4Track t : state.tracks) {
+            // Check if metadata track
+            if (MP4_METADATA_HANDLERS.contains(t.handler)
+                    || t.entries.stream().anyMatch(e -> MP4_METADATA_ENTRIES.contains(e.type))) {
+                metadata.add(t);
+            }
+            if (t.tkhdW > 0 && t.tkhdH > 0) {
+                sizes.add(t.tkhdW, t.tkhdH);
+            }
+            for (Mp4Entry e : t.entries) {
+                if (MP4_VISUAL_ENTRIES.contains(e.type) && e.w > 0 && e.h > 0) {
+                    sizes.add(e.w, e.h);
+                }
+            }
+            if (!"vide".equals(t.handler)) continue;
+            videoTracks++;
+            if (t.tkhdW <= 0 || t.tkhdH <= 0 || t.entries.isEmpty()) throw fail();
+            for (Mp4Entry e : t.entries) {
+                if (e.w == 0 || e.h == 0) throw fail();
+                if (!MP4_VISUAL_ENTRIES.contains(e.type)) {
+                    sizes.add(e.w, e.h);
+                }
+            }
+        }
+
+        if (videoTracks == 0) throw new NoVideoException();
+
+        boolean metadataTrack =
+                metadata.size() > 0
+                        && !allowMetadataTracks
+                        && !zeroMetadataSamples(output, boxes, kept, state.tracks, metadata);
+        return new Parsed(output, sizes, 1, metadataTrack);
+    }
+
+    // ---------- WebM helpers ----------
+
+    private static final long EBML_HEADER = 0x1A45DFA3L;
+    private static final long SEGMENT = 0x18538067L;
+    private static final long CLUSTER = 0x1F43B675L;
+    private static final long TRACKS = 0x1654AE6BL;
+    private static final long TAGS = 0x1254C367L;
+    private static final long ATTACHMENTS = 0x1941A469L;
+    private static final long VOID_ID = 0xEC;
+    private static final long CRC32 = 0xBF;
+    private static final long INFO = 0x1549A966L;
+    private static final long TITLE = 0x7BA9L;
+    private static final long DATE_UTC = 0x4461L;
+    private static final long TRACK_ENTRY = 0xAEL;
+    private static final long TRACK_TYPE = 0x83L;
+    private static final long VIDEO_ID = 0xE0L;
+    private static final long PIXEL_WIDTH = 0xB0L;
+    private static final long PIXEL_HEIGHT = 0xBAL;
+
+    private static final Set<Long> SEGMENT_CHILDREN =
+            Set.of(
+                    0x114D9B74L,
+                    INFO,
+                    TRACKS,
+                    CLUSTER,
+                    0x1C53BB6BL,
+                    ATTACHMENTS,
+                    0x1043A770L,
+                    TAGS,
+                    VOID_ID,
+                    CRC32);
+
+    private static final Set<Long> CLUSTER_CHILDREN =
+            Set.of(0xE7L, 0xA7L, 0xABL, 0xA3L, 0xA0L, 0xAFL, 0x5854L, VOID_ID, CRC32);
+
+    /** An EBML element. end == 0 means unknown size. */
+    private static final class WebmElement {
+        final long id;
+        final long start; // start of element (including id and size)
+        final long data; // start of payload
+        final long end; // exclusive end, 0 if unknown
+
+        boolean hasEnd() {
+            return end != 0;
+        }
+
+        long getEnd() {
+            return end;
+        }
+
+        WebmElement(long id, long start, long data, long end) {
+            this.id = id;
+            this.start = start;
+            this.data = data;
+            this.end = end;
+        }
+    }
+
+    private static WebmElement readElement(byte[] b, long pos, long limit) {
+        if (pos >= limit) return null;
+        int p = (int) pos;
+        int first = b[p] & 0xFF;
+        int idLength;
+        if (first >= 0x80) idLength = 1;
+        else if (first >= 0x40) idLength = 2;
+        else if (first >= 0x20) idLength = 3;
+        else if (first >= 0x10) idLength = 4;
+        else return null;
+
+        if (p + idLength >= (int) limit) return null;
+
+        long id = 0;
+        for (int i = 0; i < idLength; i++) {
+            id = (id << 8) | (b[p + i] & 0xFF);
+        }
+        int s = p + idLength;
+        int lead = b[s] & 0xFF;
+        if (lead == 0) return null;
+
+        int sizeLength = 1;
+        while ((lead & (0x80 >>> (sizeLength - 1))) == 0) {
+            sizeLength++;
+        }
+        if (s + sizeLength > (int) limit) return null;
+
+        long value = lead & (0xFFL >>> sizeLength);
+        boolean allOnes = value == (0xFFL >>> sizeLength);
+        for (int i = 1; i < sizeLength; i++) {
+            int octet = b[s + i] & 0xFF;
+            value = (value << 8) | octet;
+            if (octet != 0xFF) allOnes = false;
+        }
+
+        long data = s + sizeLength;
+        if (allOnes) {
+            return new WebmElement(id, p, data, 0);
+        } else {
+            return new WebmElement(id, p, data, data + value);
+        }
+    }
+
+    private static void children(
+            byte[] b, WebmElement parent, java.util.function.Consumer<WebmElement> visit) {
+        long end = parent.end;
+        long p = parent.data;
+        while (p < end) {
+            WebmElement e = readElement(b, p, end);
+            if (e == null || !e.hasEnd() || e.end > end) throw fail();
+            visit.accept(e);
+            p = e.end;
+        }
+    }
+
+    private static long uint(byte[] b, WebmElement e) {
+        if (e.end - e.data > 8) throw fail();
+        // Read as unsigned 64-bit integer by accumulating in a mask-friendly way
+        long v = 0;
+        int len = (int) (e.end - e.data);
+        long d = e.data;
+        for (int i = 0; i < len; i++) {
+            v = (v << 8) | (b[(int) (d + i)] & 0xFF);
+        }
+        // If the high bit is set (value >= Long.MAX_VALUE+1 when unsigned),
+        // it's larger than any reasonable dimension, so saturate.
+        if (len == 8 && (b[(int) d] & 0x80) != 0) return Long.MAX_VALUE;
+        return v;
+    }
+
+    /** Read video tracks. Returns count. */
+    private static int webmTracks(
+            byte[] b, WebmElement tracks, Sizes sizes, List<WebmElement> zero) {
+        int[] videoTracks = {0};
+        children(
+                b,
+                tracks,
+                entry -> {
+                    if (entry.id == VOID_ID) zero.add(entry);
+                    if (entry.id != TRACK_ENTRY) return;
+
+                    long[] type = {0};
+                    WebmElement[] video = {null};
+                    children(
+                            b,
+                            entry,
+                            c -> {
+                                if (c.id == VOID_ID) zero.add(c);
+                                else if (c.id == TRACK_TYPE) type[0] = uint(b, c);
+                                else if (c.id == VIDEO_ID) video[0] = c;
+                            });
+
+                    if (type[0] != 1 && video[0] == null) return;
+                    videoTracks[0]++;
+                    WebmElement v = video[0];
+                    if (v == null) throw fail();
+
+                    long[] w = {0}, h = {0};
+                    children(
+                            b,
+                            v,
+                            field -> {
+                                if (field.id == VOID_ID) zero.add(field);
+                                else if (field.id == PIXEL_WIDTH) w[0] = uint(b, field);
+                                else if (field.id == PIXEL_HEIGHT) h[0] = uint(b, field);
+                            });
+                    if (w[0] == 0 || h[0] == 0) throw fail();
+                    sizes.add(w[0], h[0]);
+                });
+        return videoTracks[0];
+    }
+
+    private static byte[] voidElement(int length) {
+        byte[] output = new byte[length];
+        output[0] = (byte) VOID_ID;
+        int width = Math.min(8, length - 1);
+        long n = (long) length - 1 - width;
+        for (int i = width; i >= 1; i--) {
+            output[i] = (byte) (n & 0xFF);
+            n >>= 8;
+        }
+        output[1] |= (byte) (0x80 >>> (width - 1));
+        return output;
+    }
+
+    /** WebM parser. */
     static Parsed webm(byte[] b) {
-        throw new UnsupportedOperationException("not implemented yet");
+        WebmElement h = readElement(b, 0, b.length);
+        if (h == null || h.id != EBML_HEADER || h.end == 0 || h.end > b.length) throw fail();
+
+        WebmElement segment = readElement(b, h.end, b.length);
+        if (segment == null || segment.id != SEGMENT) throw fail();
+
+        boolean known = segment.hasEnd();
+        if (known && segment.end > b.length) throw fail();
+        long limit = known ? segment.end : (long) b.length;
+
+        Sizes sizes = new Sizes();
+        List<WebmElement> voided = new ArrayList<>();
+        List<WebmElement> zero = new ArrayList<>();
+        int videoTracks = 0;
+
+        long pos = segment.data;
+        long cut = limit;
+        boolean stopped = false;
+
+        while (pos < limit && !stopped) {
+            WebmElement element = readElement(b, pos, limit);
+            if (element == null || !SEGMENT_CHILDREN.contains(element.id)) {
+                if (known) throw fail();
+                cut = pos;
+                break;
+            }
+
+            if (!element.hasEnd()) {
+                // Only a Cluster may have unknown size
+                if (element.id != CLUSTER) throw fail();
+                long q = element.data;
+                while (q < limit) {
+                    WebmElement child = readElement(b, q, limit);
+                    if (child == null) {
+                        pos = q;
+                        if (known) throw fail();
+                        cut = pos;
+                        stopped = true;
+                        break;
+                    }
+                    if (!CLUSTER_CHILDREN.contains(child.id)) break;
+                    if (!child.hasEnd() || child.end > limit) throw fail();
+                    if (child.id == VOID_ID) zero.add(child);
+                    q = child.end;
+                }
+                if (!stopped) pos = q;
+                continue;
+            }
+
+            if (element.end > limit) throw fail();
+
+            if (element.id == TAGS || element.id == ATTACHMENTS) {
+                voided.add(element);
+            } else if (element.id == VOID_ID) {
+                zero.add(element);
+            } else if (element.id == TRACKS) {
+                videoTracks += webmTracks(b, element, sizes, zero);
+            } else if (element.id == INFO) {
+                children(
+                        b,
+                        element,
+                        c -> {
+                            if (c.id == TITLE || c.id == DATE_UTC || c.id == VOID_ID) {
+                                zero.add(c);
+                            }
+                        });
+            } else if (element.id == CLUSTER) {
+                children(
+                        b,
+                        element,
+                        c -> {
+                            if (c.id == VOID_ID) zero.add(c);
+                        });
+            }
+
+            pos = element.end;
+        }
+
+        if (pos >= limit) cut = limit;
+
+        if (videoTracks == 0) throw new NoVideoException();
+
+        byte[] output = Arrays.copyOfRange(b, 0, (int) cut);
+
+        // Zero out elements in place
+        for (WebmElement e : zero) {
+            if (e.hasEnd()) {
+                Arrays.fill(output, (int) e.data, (int) e.end, (byte) 0);
+            }
+        }
+
+        // Void out segments (Tags, Attachments) with proper EBML void encoding
+        for (WebmElement e : voided) {
+            if (e.hasEnd()) {
+                int len = (int) (e.end - e.start);
+                byte[] ve = voidElement(len);
+                System.arraycopy(ve, 0, output, (int) e.start, len);
+            }
+        }
+
+        return new Parsed(output, sizes, 1);
     }
 }
