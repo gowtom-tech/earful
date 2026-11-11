@@ -1,8 +1,9 @@
 import { context as otelContext } from "@opentelemetry/api";
 import { createAttachmentPipeline, withheldNote } from "./attachments.js";
 import { type Dispatcher, NotificationQueue } from "./dispatch.js";
-import { DEFAULT_LIMITS, type Limits, type Messages } from "./rules.js";
+import { DEFAULT_LIMITS, DEFAULT_MESSAGES, formatMessage, type Limits, type Messages } from "./rules.js";
 import { categoryDimension, countNotification, countReport, inSpan, markFailed } from "./telemetry.js";
+import type { ChallengeVerifier } from "./turnstile.js";
 import type {
   AcceptedFile,
   AttachmentOptions,
@@ -38,6 +39,8 @@ export interface FeedbackServiceOptions {
   dispatcher?: Dispatcher;
   /** Per-notifier time limit in milliseconds. Default 30 000. */
   notifyTimeoutMs?: number;
+  /** Verify human challenge tokens (Cloudflare Turnstile, etc.). */
+  challenge?: ChallengeVerifier;
   logger?: Logger;
   /** For tests. */
   now?: () => Date;
@@ -53,6 +56,8 @@ export interface SubmissionContext {
   reporterLabel?: string | null;
   /** Stored only when given; the HTTP handler passes it only with `storeUserAgent`. */
   userAgent?: string | null;
+  /** The visitor's IP address, forwarded to the challenge verifier. */
+  remoteIp?: string | null;
 }
 
 export type SubmitResult = { ok: true; id: string } | { ok: false; errors: ValidationErrors };
@@ -86,6 +91,11 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
   const timeoutMs = options.notifyTimeoutMs ?? 30_000;
 
   const attachments = createAttachmentPipeline(options.attachments, { ...DEFAULT_LIMITS, ...options.limits }, logger);
+  const challenge = options.challenge;
+  const challengeFailed = formatMessage(
+    { ...DEFAULT_MESSAGES, ...options.messages }["challenge.failed"] ?? DEFAULT_MESSAGES["challenge.failed"],
+    { ...DEFAULT_LIMITS, ...options.limits },
+  );
 
   if (!options.files) {
     logger.info("earful: no file store configured; attached files will only reach the notifiers");
@@ -127,6 +137,22 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
 
   return {
     async submit(raw, context = {}) {
+      // 1. The honeypot: a field people never see or fill. Filled, it is a bot: it gets the usual answer
+      // (so it learns nothing), and nothing is stored, notified or published.
+      const websiteRaw = raw.website;
+      const isSpam = typeof websiteRaw === "string" && websiteRaw.trim().length > 0;
+      if (isSpam) {
+        const spamId = newId();
+        const category = categoryDimension(raw.category);
+        countReport(category, "spam");
+        await inSpan("earful.report.submit", async (span) => {
+          span.setAttribute("earful.report.outcome", "spam");
+          span.setAttribute("earful.report.category", category);
+        });
+        return { ok: true, id: spamId };
+      }
+
+      // 2. Validation.
       const checked = validateSubmission(raw, { limits: options.limits, messages: options.messages, files: attachments.policy });
       if (!checked.ok) {
         // The visitor's mistake, not an error: a span and a count, never the free-text category.
@@ -137,6 +163,23 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
           span.setAttribute("earful.report.category", category);
         });
         return checked;
+      }
+
+      // 3. The human check, when the host configured one: after validation, so only an otherwise
+      // acceptable report costs a call to the verifier. A throw counts as a refusal.
+      if (challenge) {
+        const token = typeof raw.challengeToken === "string" ? raw.challengeToken.trim() : "";
+        const remoteIp = context.remoteIp ?? undefined;
+        const human = token !== "" && (await challenge.verify(token, remoteIp !== undefined ? { remoteIp } : {}).catch(() => false));
+        if (!human) {
+          const category = categoryDimension(raw.category);
+          countReport(category, "refused");
+          await inSpan("earful.report.submit", async (span) => {
+            span.setAttribute("earful.report.outcome", "refused");
+            span.setAttribute("earful.report.category", category);
+          });
+          return { ok: false, errors: { challenge: [challengeFailed] } };
+        }
       }
 
       const id = newId();

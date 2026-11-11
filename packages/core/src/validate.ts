@@ -9,6 +9,10 @@ export interface RawSubmission {
   message?: unknown;
   contactEmail?: unknown;
   page?: unknown;
+  /** Honeypot field: when present and non-blank the submission is spam. */
+  website?: unknown;
+  /** Cloudflare Turnstile challenge token. */
+  challengeToken?: unknown;
   /** The `files` parts, in order. */
   files?: readonly Uint8Array[];
 }

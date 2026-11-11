@@ -49,6 +49,9 @@ export function createContractHost(): Server {
     "/feedback-failing-files": mount({ files: new FailingFileStore() }),
     "/feedback-failing-notifier": mount({ notifiers: [new FailingNotifier()] }),
     "/feedback-infected": mount({ attachments: { scanner: new FixedScanner({ status: "infected", signature: "Contract-Test" }) } }),
+    "/feedback-challenged": mount({
+      challenge: { verify: async (t: string) => t === "pass" },
+    }),
   };
 
   return createServer(async (req, res) => {

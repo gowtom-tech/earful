@@ -49,7 +49,7 @@ export interface Limits {
 }
 
 // @public
-export type MessageKey = "message.required" | "message.tooLong" | "contactEmail.invalid" | "files.tooMany" | "files.totalTooLarge" | "file.empty" | "file.unsupported" | "file.imageTooLarge" | "file.videoTooLarge" | "file.tooManyVideos" | "file.videoNotAllowed" | "file.malformed" | "file.noVideo" | "file.metadataTrack" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.animationTooLarge" | "request.tooLarge" | "request.unsupportedMediaType" | "request.malformed" | "request.rateLimited";
+export type MessageKey = "message.required" | "message.tooLong" | "contactEmail.invalid" | "files.tooMany" | "files.totalTooLarge" | "file.empty" | "file.unsupported" | "file.imageTooLarge" | "file.videoTooLarge" | "file.tooManyVideos" | "file.videoNotAllowed" | "file.malformed" | "file.noVideo" | "file.metadataTrack" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.animationTooLarge" | "request.tooLarge" | "request.unsupportedMediaType" | "request.malformed" | "request.rateLimited" | "challenge.failed";
 
 // @public (undocumented)
 export type Messages = Record<MessageKey, string>;

@@ -38,6 +38,13 @@ export interface AttachmentOptions {
 export function backoffDelay(attempts: number, baseMs: number, maxMs: number, random?: () => number): number;
 
 // @public
+export interface ChallengeVerifier {
+    verify(token: string, context: {
+        remoteIp?: string;
+    }): Promise<boolean>;
+}
+
+// @public
 export interface ClaimedDelivery extends OutboxEntry {
     attempts: number;
     lease: string;
@@ -160,6 +167,7 @@ export interface FeedbackHandlerOptions extends FeedbackServiceOptions {
     clientKey?: (request: Request) => string | Promise<string>;
     identify?: (request: Request) => SubmissionContext | null | Promise<SubmissionContext | null>;
     rateLimiter?: RateLimiter | false;
+    remoteIp?: (request: Request) => string | undefined;
     storeUserAgent?: boolean;
 }
 
@@ -217,6 +225,7 @@ export interface FeedbackService {
 export interface FeedbackServiceOptions {
     appName?: string;
     attachments?: AttachmentOptions;
+    challenge?: ChallengeVerifier;
     dispatcher?: Dispatcher;
     files?: FileStore;
     // (undocumented)
@@ -337,7 +346,7 @@ export interface Logger {
 }
 
 // @public
-export type MessageKey = "message.required" | "message.tooLong" | "contactEmail.invalid" | "files.tooMany" | "files.totalTooLarge" | "file.empty" | "file.unsupported" | "file.imageTooLarge" | "file.videoTooLarge" | "file.tooManyVideos" | "file.videoNotAllowed" | "file.malformed" | "file.noVideo" | "file.metadataTrack" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.animationTooLarge" | "request.tooLarge" | "request.unsupportedMediaType" | "request.malformed" | "request.rateLimited";
+export type MessageKey = "message.required" | "message.tooLong" | "contactEmail.invalid" | "files.tooMany" | "files.totalTooLarge" | "file.empty" | "file.unsupported" | "file.imageTooLarge" | "file.videoTooLarge" | "file.tooManyVideos" | "file.videoNotAllowed" | "file.malformed" | "file.noVideo" | "file.metadataTrack" | "file.dimensionsTooLarge" | "file.tooManyFrames" | "file.animationTooLarge" | "request.tooLarge" | "request.unsupportedMediaType" | "request.malformed" | "request.rateLimited" | "challenge.failed";
 
 // @public (undocumented)
 export type Messages = Record<MessageKey, string>;
@@ -469,6 +478,7 @@ export interface RateLimiter {
 export interface RawSubmission {
     // (undocumented)
     category?: unknown;
+    challengeToken?: unknown;
     // (undocumented)
     contactEmail?: unknown;
     files?: readonly Uint8Array[];
@@ -476,6 +486,7 @@ export interface RawSubmission {
     message?: unknown;
     // (undocumented)
     page?: unknown;
+    website?: unknown;
 }
 
 // @public
@@ -683,6 +694,7 @@ export interface StoredFile {
 
 // @public
 export interface SubmissionContext {
+    remoteIp?: string | null;
     reporterId?: string | null;
     reporterLabel?: string | null;
     userAgent?: string | null;
@@ -743,6 +755,11 @@ export interface TriageStore extends FeedbackStore {
     list(options?: ListOptions): Promise<FeedbackReport[]>;
     setStatus(id: string, status: FeedbackStatus, resolution?: string | null, details?: StatusChangeDetails): Promise<boolean>;
 }
+
+// Warning: (ae-forgotten-export) The symbol "TurnstileVerifierOptions" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function turnstileVerifier(input: TurnstileVerifierOptions): ChallengeVerifier;
 
 // @public
 export function validateFiles(files: readonly Uint8Array[], limits?: Limits, say?: (key: MessageKey) => string, policy?: FilePolicy): {

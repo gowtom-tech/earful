@@ -55,7 +55,7 @@ export async function inSpan<T>(
 
 // Instruments are created per call for the same reason as the tracer; the SDK hands back the
 // instrument it already has for an identical name and description.
-export function countReport(category: string, outcome: "accepted" | "refused"): void {
+export function countReport(category: string, outcome: "accepted" | "refused" | "spam"): void {
   metrics
     .getMeter(TELEMETRY_NAME)
     .createCounter("earful.reports", { unit: "{report}", description: "Reports submitted, by category and outcome (accepted, refused)." })

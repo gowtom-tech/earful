@@ -73,7 +73,8 @@ export type MessageKey =
   | "request.tooLarge"
   | "request.unsupportedMediaType"
   | "request.malformed"
-  | "request.rateLimited";
+  | "request.rateLimited"
+  | "challenge.failed";
 
 export type Messages = Record<MessageKey, string>;
 
@@ -100,6 +101,7 @@ export const DEFAULT_MESSAGES: Readonly<Messages> = Object.freeze({
   "request.unsupportedMediaType": "Send the report as multipart/form-data or application/json.",
   "request.malformed": "The report could not be read.",
   "request.rateLimited": "That's a lot of feedback in a short time. Please try again in a minute.",
+  "challenge.failed": "Please confirm you're a person and try again.",
 });
 
 /** Bytes as megabytes for people: one decimal, a trailing ".0" dropped (3, 9.5). */

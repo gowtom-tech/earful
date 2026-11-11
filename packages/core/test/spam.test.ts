@@ -109,6 +109,12 @@ describe("turnstileVerifier", () => {
       fetch: fakeFetch({ success: true, hostname: "shop.example" }).fetch,
     });
     expect(await ours.verify("t", {})).toBe(true);
+    const anyHost = turnstileVerifier({
+      secret: "s",
+      hostnames: [],
+      fetch: fakeFetch({ success: true, hostname: "anything.example" }).fetch,
+    });
+    expect(await anyHost.verify("t", {}), "an empty list restricts nothing").toBe(true);
     expect(await turnstileVerifier({ secret: "s", fetch: fakeFetch(new Error("offline")).fetch }).verify("t", {})).toBe(false);
   });
 

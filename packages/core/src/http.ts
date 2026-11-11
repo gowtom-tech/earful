@@ -20,6 +20,8 @@ export interface FeedbackHandlerOptions extends FeedbackServiceOptions {
   identify?: (request: Request) => SubmissionContext | null | Promise<SubmissionContext | null>;
   /** Store the User-Agent header with the report. Off by default (privacy). */
   storeUserAgent?: boolean;
+  /** Derive the visitor's IP from the request. Passed to the challenge verifier when set. */
+  remoteIp?: (request: Request) => string | undefined;
 }
 
 export type FeedbackHandler = ((request: Request) => Promise<Response>) & { service: FeedbackService };
@@ -103,8 +105,8 @@ async function parse(request: Request, body: Uint8Array, mediaType: string): Pro
     try {
       const json: unknown = JSON.parse(new TextDecoder().decode(body));
       if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
-      const { category, message, contactEmail, page } = json as Record<string, unknown>;
-      return { category, message, contactEmail, page, files: [] };
+      const { category, message, contactEmail, page, website, challengeToken } = json as Record<string, unknown>;
+      return { category, message, contactEmail, page, website, challengeToken, files: [] };
     } catch {
       return null;
     }
@@ -124,6 +126,8 @@ async function parse(request: Request, body: Uint8Array, mediaType: string): Pro
       message: field(form.get("message")),
       contactEmail: field(form.get("contactEmail")),
       page: field(form.get("page")),
+      website: field(form.get("website")),
+      challengeToken: field(form.get("challengeToken")),
       files,
     };
   } catch {
@@ -185,6 +189,7 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions): Feedback
     const context: SubmissionContext = {
       ...identity,
       userAgent: options.storeUserAgent ? request.headers.get("user-agent") : null,
+      remoteIp: options.remoteIp ? (options.remoteIp(request) ?? null) : null,
     };
 
     try {
