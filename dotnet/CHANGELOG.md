@@ -2,6 +2,14 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.6](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.5...dotnet-v0.2.6) (2026-11-11)
+
+
+### Features
+
+* **dotnet:** a honeypot field and an optional human check, with a Cloudflare Turnstile verifier ([b2c84cd](https://github.com/gowtom-tech/earful/commit/b2c84cd9f8b75af5aa635be04322b7243291ee7b))
+* **spam:** merge the .NET honeypot and human check ([7cc9c05](https://github.com/gowtom-tech/earful/commit/7cc9c05036b941d7bc4b72d062e5d9818ec0fc07))
+
 ## [0.2.5](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.4...dotnet-v0.2.5) (2026-11-11)
 
 

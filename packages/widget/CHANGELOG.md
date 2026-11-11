@@ -2,6 +2,20 @@
 
 @earful/widget. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.6](https://github.com/gowtom-tech/earful/compare/widget-v0.2.5...widget-v0.2.6) (2026-11-11)
+
+
+### Features
+
+* **widget:** a honeypot field people never see, and an optional human-check token before each send ([96c6972](https://github.com/gowtom-tech/earful/commit/96c69724389384d791c09a4e0ddd46dbd953427e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful/core bumped to 0.2.6
+
 ## [0.2.5](https://github.com/gowtom-tech/earful/compare/widget-v0.2.4...widget-v0.2.5) (2026-11-11)
 
 

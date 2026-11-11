@@ -2,6 +2,13 @@
 
 @earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.6](https://github.com/gowtom-tech/earful/compare/core-v0.2.5...core-v0.2.6) (2026-11-11)
+
+
+### Features
+
+* **core:** a honeypot field and an optional human check, with a Cloudflare Turnstile verifier ([1c24e83](https://github.com/gowtom-tech/earful/commit/1c24e838d51ad6e0c8c532f59ff1772a027a4f29))
+
 ## [0.2.5](https://github.com/gowtom-tech/earful/compare/core-v0.2.4...core-v0.2.5) (2026-11-11)
 
 

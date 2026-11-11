@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.6](https://github.com/gowtom-tech/earful/compare/cli-v0.2.5...cli-v0.2.6) (2026-11-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.6
+
 ## [0.2.5](https://github.com/gowtom-tech/earful/compare/cli-v0.2.4...cli-v0.2.5) (2026-11-11)
 
 
