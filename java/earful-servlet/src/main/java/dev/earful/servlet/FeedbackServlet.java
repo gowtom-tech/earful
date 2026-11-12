@@ -47,6 +47,9 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
     private final transient Function<jakarta.servlet.http.HttpServletRequest, SubmissionContext>
             identify;
     private final boolean storeUserAgent;
+    private final transient @Nullable
+            Function<jakarta.servlet.http.HttpServletRequest, @Nullable String>
+            remoteIp;
 
     private FeedbackServlet(Builder builder) {
         this.service = builder.service;
@@ -54,6 +57,7 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         this.clientKey = builder.clientKey;
         this.identify = builder.identify;
         this.storeUserAgent = builder.storeUserAgent;
+        this.remoteIp = builder.remoteIp;
     }
 
     /** A builder for an endpoint submitting to {@code service}. */
@@ -107,7 +111,12 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         String userAgent = storeUserAgent ? request.getHeader("User-Agent") : null;
         SubmissionContext submission =
                 new SubmissionContext(
-                        ctx.reporterId(), ctx.reporterLabel(), userAgent, request.getRemoteAddr());
+                        ctx.reporterId(),
+                        ctx.reporterLabel(),
+                        userAgent,
+                        // Only when the host asks: an IP sent to a verifier is personal data
+                        // leaving the server (docs/privacy.md).
+                        remoteIp == null ? null : remoteIp.apply(request));
         try {
             SubmitResult result = service.submit(raw, submission);
             if (result instanceof SubmitResult.Accepted accepted) {
@@ -290,6 +299,8 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         private Function<jakarta.servlet.http.HttpServletRequest, SubmissionContext> identify =
                 request -> SubmissionContext.ANONYMOUS;
         private boolean storeUserAgent;
+        private @Nullable Function<jakarta.servlet.http.HttpServletRequest, @Nullable String>
+                remoteIp;
 
         private Builder(FeedbackService service) {
             this.service = service;
@@ -322,6 +333,19 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         /** Store the request's User-Agent with the report (off by default). */
         public Builder storeUserAgent(boolean storeUserAgent) {
             this.storeUserAgent = storeUserAgent;
+            return this;
+        }
+
+        /**
+         * The visitor's IP, passed to the human-check verifier (for Turnstile's remote IP field).
+         * Unset by default, so no IP leaves the server: Turnstile works without it. For example
+         * {@code HttpServletRequest::getRemoteAddr} behind a proxy that sets it from trusted
+         * forwarded headers.
+         */
+        public Builder remoteIp(
+                @Nullable Function<jakarta.servlet.http.HttpServletRequest, @Nullable String>
+                        remoteIp) {
+            this.remoteIp = remoteIp;
             return this;
         }
 
