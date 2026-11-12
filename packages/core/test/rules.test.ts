@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS, DEFAULT_MESSAGES, formatMB, formatMessage } from "../src/rules.js";
+import { stripControls, trimSpace } from "../src/text.js";
 
 const contract = (name: string) => {
   const json = JSON.parse(readFileSync(new URL(`../../../contract/${name}`, import.meta.url), "utf8"));
@@ -49,5 +50,17 @@ describe("formatMessage", () => {
 
   it("leaves unknown placeholders alone", () => {
     expect(formatMessage("{nope} and {maxFiles}", DEFAULT_LIMITS)).toBe("{nope} and 3");
+  });
+});
+
+describe("visitor text rules", () => {
+  it("trims the contract's whitespace set, not JavaScript's", () => {
+    expect(trimSpace("\u0085﻿  x 　 ")).toBe("x");
+    expect(trimSpace("​x​")).toBe("​x​"); // zero-width space is not whitespace
+    expect(trimSpace("᠎x")).toBe("᠎x"); // nor the Mongolian vowel separator
+  });
+
+  it("removes control characters but keeps tab, newline and carriage return", () => {
+    expect(stripControls("a\u0000b\u001bc\u007fd\u0085e\u009ff\tg\nh\ri")).toBe("abcdef\tg\nh\ri");
   });
 });

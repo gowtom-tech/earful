@@ -1,6 +1,7 @@
 import { DEFAULT_LIMITS, DEFAULT_MESSAGES, EMAIL_PATTERN, formatMessage, type Limits, type MessageKey, type Messages } from "./rules.js";
 import { sanitizeStructure } from "./sanitize.js";
 import { contentTypeOf, extensionOf, isVideo, sniffFile } from "./sniff.js";
+import { stripControls, trimSpace } from "./text.js";
 import type { AcceptedFile } from "./types.js";
 
 /** A report as it arrived, before any checks. Text fields may be anything the client sent. */
@@ -50,7 +51,8 @@ export interface ValidationOptions {
   files?: FilePolicy;
 }
 
-const text = (value: unknown): string | null => (typeof value === "string" ? value.trim() : null);
+/** A string trimmed by the contract's whitespace set, or null for anything else. */
+const trimmed = (value: unknown): string | null => (typeof value === "string" ? trimSpace(value) : null);
 
 /** The files that may be kept (none when anything was refused), and why the others were not. */
 export function validateFiles(
@@ -143,19 +145,32 @@ function processSingleFile(
   };
 }
 
+/** Characters a browser's path never holds (docs/contract.md): a page with one is stored as null. */
+const PAGE_REFUSED =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the contract requires these ranges to be checked
+  /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+
 /** A same-site path without query or fragment, cut to the limit, or null. */
 export function normalisePage(value: unknown, maxLength: number = DEFAULT_LIMITS.maxPageLength): string | null {
-  const raw = text(value);
+  const raw = trimmed(value);
   if (!raw) return null;
   const cut = raw.search(/[?#]/);
   const path = cut >= 0 ? raw.slice(0, cut) : raw;
+  if (PAGE_REFUSED.test(path)) return null;
   if (!path.startsWith("/") || path.startsWith("//")) return null;
-  return path.length > maxLength ? path.slice(0, maxLength) : path;
+  if (path.length > maxLength) {
+    const trimmedPath = path.slice(0, maxLength);
+    const last = trimmedPath.charCodeAt(trimmedPath.length - 1);
+    // Never between the two halves of a surrogate pair.
+    if (last >= 0xd800 && last <= 0xdbff) return trimmedPath.slice(0, maxLength - 1);
+    return trimmedPath;
+  }
+  return path;
 }
 
 /** The category if allowed, else the last allowed one. */
 export function normaliseCategory(value: unknown, categories: readonly string[] = DEFAULT_LIMITS.categories): string {
-  const raw = text(value)?.toLowerCase();
+  const raw = trimmed(value)?.toLowerCase();
   const fallback = categories[categories.length - 1] ?? "other";
   return raw && categories.includes(raw) ? raw : fallback;
 }
@@ -169,11 +184,12 @@ export function validateSubmission(raw: RawSubmission, options: ValidationOption
   const files = validateFiles(raw.files ?? [], limits, say, options.files);
   const errors: ValidationErrors = { ...files.errors };
 
-  const message = text(raw.message);
+  const rawMessage = typeof raw.message === "string" ? raw.message : null;
+  const message = rawMessage !== null ? trimSpace(stripControls(rawMessage)) : null;
   if (!message) errors.message = [say("message.required")];
   else if (message.length > limits.maxMessageLength) errors.message = [say("message.tooLong")];
 
-  const email = text(raw.contactEmail) || null;
+  const email = trimmed(raw.contactEmail) || null;
   if (email !== null && (email.length > limits.maxEmailLength || !EMAIL_PATTERN.test(email))) {
     errors.contactEmail = [say("contactEmail.invalid")];
   }

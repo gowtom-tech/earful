@@ -14,6 +14,7 @@ import {
   trace,
 } from "@opentelemetry/api";
 import type { EventTraceContext } from "./events.js";
+import { trimSpace } from "./text.js";
 
 /** The tracer and meter name apps listen to: `"Earful"`. */
 export const TELEMETRY_NAME = "Earful";
@@ -21,8 +22,11 @@ export const TELEMETRY_NAME = "Earful";
 /** The categories that may become a metric dimension; anything else is `unknown`, so a stranger cannot mint series. */
 const KNOWN_CATEGORIES = new Set(["bug", "idea", "other"]);
 
-export const categoryDimension = (category: unknown): string =>
-  typeof category === "string" && KNOWN_CATEGORIES.has(category.trim().toLowerCase()) ? category.trim().toLowerCase() : "unknown";
+export const categoryDimension = (category: unknown): string => {
+  if (typeof category !== "string") return "unknown";
+  const trimmed = trimSpace(category).toLowerCase();
+  return KNOWN_CATEGORIES.has(trimmed) ? trimmed : "unknown";
+};
 
 /** Marks a span as failed. The error's text only: never anything a visitor typed. */
 export function markFailed(span: Span, error: unknown): void {

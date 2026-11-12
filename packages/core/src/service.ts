@@ -3,6 +3,7 @@ import { createAttachmentPipeline, withheldNote } from "./attachments.js";
 import { type Dispatcher, NotificationQueue } from "./dispatch.js";
 import { DEFAULT_LIMITS, DEFAULT_MESSAGES, formatMessage, type Limits, type Messages } from "./rules.js";
 import { categoryDimension, countNotification, countReport, inSpan, markFailed } from "./telemetry.js";
+import { trimSpace } from "./text.js";
 import type { ChallengeVerifier } from "./turnstile.js";
 import type {
   AcceptedFile,
@@ -106,7 +107,7 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
       // 1. The honeypot: a field people never see or fill. Filled, it is a bot: it gets the usual answer
       // (so it learns nothing), and nothing is stored, notified or published.
       const websiteRaw = raw.website;
-      const isSpam = typeof websiteRaw === "string" && websiteRaw.trim().length > 0;
+      const isSpam = typeof websiteRaw === "string" && trimSpace(websiteRaw).length > 0;
       if (isSpam) {
         const spamId = newId();
         const category = categoryDimension(raw.category);
@@ -128,7 +129,7 @@ export function createFeedbackService(options: FeedbackServiceOptions): Feedback
       // 3. The human check, when the host configured one: after validation, so only an otherwise
       // acceptable report costs a call to the verifier. A throw counts as a refusal.
       if (challenge) {
-        const token = typeof raw.challengeToken === "string" ? raw.challengeToken.trim() : "";
+        const token = typeof raw.challengeToken === "string" ? trimSpace(raw.challengeToken) : "";
         const remoteIpVal = context.remoteIp ?? undefined;
         if (token === "" || !(await verifyChallenge(challenge, token, remoteIpVal))) {
           await recordOutcome(raw.category, "refused");

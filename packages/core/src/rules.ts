@@ -136,9 +136,12 @@ export function formatMessage(template: string, limits: Limits): string {
 
 /**
  * The reply-address rule from the contract. A regular expression rather than a full RFC 5322
- * parser, so every implementation accepts exactly the same addresses.
+ * parser, so every implementation accepts exactly the same addresses (docs/contract.md, character for character).
  */
-export const EMAIL_PATTERN = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
+export const EMAIL_PATTERN =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what the rule excludes
+  // biome-ignore lint/complexity/noUselessEscapeInRegex: kept identical to the contract's text
+  /^[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+@[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+\.[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+$/;
 
 /** MIME types a browser reports for files the server will accept (a hint only; bytes decide). */
 export const IMAGE_MIME_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
