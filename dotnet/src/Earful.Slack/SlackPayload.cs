@@ -34,12 +34,12 @@ public static class SlackPayload
             blocks = new object[]
             {
                 new { type = "header", text = new { type = "plain_text", text = Cap(notification.Title, HeaderMax) } },
-                new { type = "section", text = new { type = "mrkdwn", text = Cap(Escape(notification.Message), MessageMax) } },
+                new { type = "section", text = new { type = "mrkdwn", text = Cap(Escape(notification.Message), MessageMax), verbatim = true } },
                 new
                 {
                     type = "section",
                     fields = NotificationText.Fields(shown).Take(MaxFields)
-                        .Select(f => new { type = "mrkdwn", text = Cap($"*{f.Label}*\n{Escape(f.Value)}", FieldMax) })
+                        .Select(f => new { type = "mrkdwn", text = Cap($"*{f.Label}*\n{Escape(f.Value)}", FieldMax), verbatim = true })
                         .ToArray(),
                 },
             },
@@ -47,5 +47,13 @@ public static class SlackPayload
         return JsonSerializer.Serialize(body);
     }
 
-    private static string Cap(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
+    /// <summary>Cut to max code units with an ellipsis, never between the two halves of a surrogate pair.</summary>
+    private static string Cap(string value, int max)
+    {
+        if (value.Length <= max) return value;
+        var end = IsHighSurrogate(value, max - 2) ? max - 2 : max - 1;
+        return value[..end] + "…";
+    }
+
+    private static bool IsHighSurrogate(string s, int index) => index >= 0 && char.IsHighSurrogate(s[index]);
 }

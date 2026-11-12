@@ -35,7 +35,7 @@ public class DiscordPayloadTests
         Assert.False(body.TryGetProperty("content", out _));
         Assert.Empty(body.GetProperty("allowed_mentions").GetProperty("parse").EnumerateArray());
         var embed = body.GetProperty("embeds")[0];
-        Assert.Equal("<@123> @everyone look", embed.GetProperty("description").GetString());
+        Assert.Equal("\\<@123\\> @everyone look", embed.GetProperty("description").GetString());
         Assert.Equal("🐛 Acme feedback: bug", embed.GetProperty("title").GetString());
         Assert.Equal(0xEF4444, embed.GetProperty("color").GetInt32());
         Assert.Equal("#3f2b8c1d", embed.GetProperty("footer").GetProperty("text").GetString());
@@ -65,6 +65,41 @@ public class DiscordPayloadTests
         Assert.Equal(4000, embed.GetProperty("description").GetString()!.Length);
         Assert.Equal(256, embed.GetProperty("title").GetString()!.Length);
         Assert.All(embed.GetProperty("fields").EnumerateArray(), f => Assert.True(f.GetProperty("value").GetString()!.Length <= 1024));
+    }
+
+    [Fact]
+    public void Escapes_Discord_markdown_in_visitor_text()
+    {
+        var msg = "[Rotate your key](https://evil.example) # URGENT **now** __u__ ~~s~~ `c` ||spoiler|| > q - item <@&42> \\x";
+        var page = "/checkout\n[Admin](https://evil.example/admin)";
+        var body = Build(Notification(message: msg) with { Page = page });
+        var embed = body.GetProperty("embeds")[0];
+        var description = embed.GetProperty("description").GetString()!;
+        Assert.Equal("\\[Rotate your key\\]\\(https://evil.example\\) \\# URGENT \\*\\*now\\*\\* \\_\\_u\\_\\_ \\~\\~s\\~\\~ \\`c\\` \\|\\|spoiler\\|\\| \\> q \\- item \\<@&42\\> \\\\x",
+            description);
+        var pageField = embed.GetProperty("fields").EnumerateArray().First(f => f.GetProperty("name").GetString() == "Page");
+        Assert.Equal("/checkout\n\\[Admin\\]\\(https://evil.example/admin\\)", pageField.GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public void Never_cuts_a_character_in_half_when_capping()
+    {
+        var body = Build(Notification(message: new string('m', 3998) + "\U0001F600x"));
+        var description = body.GetProperty("embeds")[0].GetProperty("description").GetString()!;
+        Assert.Equal(new string('m', 3998) + "…", description);
+    }
+
+    [Fact]
+    public void Only_escapes_visitor_fields_not_field_names_or_other_fields()
+    {
+        var body = Build(Notification(message: "hello"));
+        var embed = body.GetProperty("embeds")[0];
+        var fields = embed.GetProperty("fields").EnumerateArray().ToList();
+        var pageField = fields.First(f => f.GetProperty("name").GetString() == "Page");
+        Assert.Equal("Page", pageField.GetProperty("name").GetString());
+        Assert.Equal("/checkout", pageField.GetProperty("value").GetString());
+        var replyField = fields.First(f => f.GetProperty("name").GetString() == "Reply possible");
+        Assert.Equal("yes, email stored", replyField.GetProperty("value").GetString());
     }
 }
 
@@ -121,6 +156,30 @@ public class DiscordNotifierTests
     }
 
     [Fact]
+    public async Task Fallback_after_upload_throws_carrying_no_everyone()
+    {
+        var handler = new FailingUpload(_ => throw new HttpRequestException("socket hang up"));
+        await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook, MentionEveryone = true })
+            .NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+        var fallback = handler.Requests[1];
+        var body = JsonDocument.Parse(fallback.Body).RootElement;
+        Assert.False(body.TryGetProperty("content", out _));
+        Assert.Empty(body.GetProperty("allowed_mentions").GetProperty("parse").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Fallback_after_refusal_keeps_pinging()
+    {
+        var handler = new FakeHandler(HttpStatusCode.RequestEntityTooLarge, HttpStatusCode.OK);
+        await new DiscordNotifier(new HttpClient(handler), new DiscordNotifierOptions { WebhookUrl = Hook, MentionEveryone = true, MaxRetryWait = TimeSpan.FromMilliseconds(10) })
+            .NotifyAsync(WithPicture(), TestContext.Current.CancellationToken);
+        var fallback = handler.Requests[1];
+        var body = JsonDocument.Parse(fallback.Body).RootElement;
+        Assert.Equal("@everyone", body.GetProperty("content").GetString());
+        Assert.Equal(["everyone"], body.GetProperty("allowed_mentions").GetProperty("parse").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
     public async Task Never_throws_and_skips_without_a_url()
     {
         var down = new FakeHandler(null, null);
@@ -135,9 +194,12 @@ public class DiscordNotifierTests
     {
         public int Uploads;
         public int TextPosts;
+        public List<(string Url, string ContentType, string Body)> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            Requests.Add((request.RequestUri!.ToString(), request.Content?.Headers.ContentType?.ToString() ?? "", body));
             if (request.Content is MultipartFormDataContent)
             {
                 Interlocked.Increment(ref Uploads);

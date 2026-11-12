@@ -33,6 +33,26 @@ public class SlackTests
         [.. body.GetProperty("blocks")[2].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("text").GetString()!)];
 
     [Fact]
+    public void Marks_every_mrkdwn_text_verbatim()
+    {
+        var body = Build(Notification(message: "@channel @here @everyone https://evil.example", files: 0));
+        var blocks = body.GetProperty("blocks");
+        JsonElement[] mrkdwn = [blocks[1].GetProperty("text"), .. blocks[2].GetProperty("fields").EnumerateArray()];
+        Assert.All(mrkdwn, t =>
+        {
+            Assert.Equal("mrkdwn", t.GetProperty("type").GetString());
+            Assert.True(t.GetProperty("verbatim").GetBoolean());
+        });
+    }
+
+    [Fact]
+    public void Never_cuts_a_character_in_half_when_capping()
+    {
+        var body = Build(Notification(message: new string('m', 2998) + "\U0001F600x", files: 0));
+        Assert.Equal(new string('m', 2998) + "…", body.GetProperty("blocks")[1].GetProperty("text").GetProperty("text").GetString());
+    }
+
+    [Fact]
     public void Escapes_visitor_text_so_it_cannot_mention_or_link()
     {
         var body = Build(Notification());

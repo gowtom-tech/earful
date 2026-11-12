@@ -103,7 +103,9 @@ public sealed class DiscordNotifier : INotifier
         // Whatever stops the upload (refused, a 5xx, a 429, the client's timeout, a resilience
         // pipeline's own exception, a dropped connection, even the caller's budget running out), the
         // team still gets the text, exactly once: the report and its files are stored.
+        // Without an HTTP answer the upload may have landed: the fallback must not ping a second time.
         TimeSpan? retryAfter = null;
+        var pingAgain = true;
         try
         {
             using var response = await PostWithFilesAsync(url, notification, cancellationToken).ConfigureAwait(false);
@@ -119,6 +121,7 @@ public sealed class DiscordNotifier : INotifier
         }
         catch (Exception ex)
         {
+            pingAgain = false;
             _logger.LogWarning(ex, "Discord upload failed; posting the text alone for {ReportId}", notification.ReportId);
         }
 
@@ -139,15 +142,15 @@ public sealed class DiscordNotifier : INotifier
             Files = [],
             FilesNote = (notification.FilesNote is { } prior ? prior + "; " : "") + "not shown here (the upload to Discord failed)",
         };
-        await TryPostJsonAsync(url, textOnly, fallback.Token).ConfigureAwait(false);
+        await TryPostJsonAsync(url, textOnly, fallback.Token, pingAgain).ConfigureAwait(false);
     }
 
     /// <summary>Posts JSON; logs and returns on any failure (a notifier never throws).</summary>
-    private async Task TryPostJsonAsync(string url, FeedbackNotification notification, CancellationToken cancellationToken)
+    private async Task TryPostJsonAsync(string url, FeedbackNotification notification, CancellationToken cancellationToken, bool ping = true)
     {
         try
         {
-            await PostJsonAsync(url, notification, cancellationToken).ConfigureAwait(false);
+            await PostJsonAsync(url, notification, cancellationToken, ping).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -155,9 +158,9 @@ public sealed class DiscordNotifier : INotifier
         }
     }
 
-    private async Task PostJsonAsync(string url, FeedbackNotification notification, CancellationToken cancellationToken)
+    private async Task PostJsonAsync(string url, FeedbackNotification notification, CancellationToken cancellationToken, bool ping = true)
     {
-        using var content = new StringContent(DiscordPayload.Build(notification, _options), Encoding.UTF8, "application/json");
+        using var content = new StringContent(DiscordPayload.Build(notification, _options, ping && _options.MentionEveryone), Encoding.UTF8, "application/json");
         using var response = await _http.PostAsync(new Uri(url), content, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
