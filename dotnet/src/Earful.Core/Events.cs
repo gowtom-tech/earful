@@ -227,8 +227,8 @@ public static class ReportEvents
         };
         if (d.TryGetProperty("contactEmail", out _))
             data.Add(new("contactEmail", null));
-        return Write(
-        [
+        var envelope = new List<KeyValuePair<string, object?>>
+        {
             new("specversion", root.GetProperty("specversion").GetString()),
             new("id", root.GetProperty("id").GetString()),
             new("source", root.GetProperty("source").GetString()),
@@ -237,8 +237,17 @@ public static class ReportEvents
             new("time", root.GetProperty("time").GetString()),
             new("datacontenttype", root.GetProperty("datacontenttype").GetString()),
             new("dataschema", root.GetProperty("dataschema").GetString()),
-            new("data", data),
-        ]);
+        };
+        // The trace context stays, where Created put it (docs/events.md: only the reporter id, reply
+        // email and file keys are stripped), as in TypeScript.
+        foreach (var name in new[] { "traceparent", "tracestate" })
+        {
+            if (root.TryGetProperty(name, out var value))
+                envelope.Add(new(name, value.GetString()));
+        }
+
+        envelope.Add(new("data", data));
+        return Write(envelope);
     }
 
     private static List<KeyValuePair<string, object?>> File(string key, string contentType, long size, string? url, string? urlExpiresAt)

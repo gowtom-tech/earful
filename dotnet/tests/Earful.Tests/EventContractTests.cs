@@ -163,4 +163,16 @@ public class EventContractTests
         var status = ReportEvents.StatusChanged(Change(), Source);
         Assert.Equal(status, ReportEvents.Anonymize(status));
     }
+
+    [Fact]
+    public void Anonymizing_keeps_the_trace_context_as_typescript_and_docs_events_do()
+    {
+        // docs/events.md: only the reporter id, reply email and file keys are stripped. The result
+        // is exactly the event of the same report without them, trace context in its place.
+        var anonymized = ReportEvents.Anonymize(ReportEvents.Created(Report(), Source, includeContactEmail: false, Trace()));
+        var expected = ReportEvents.Created(Report() with { ReporterId = null, Files = [] }, Source, includeContactEmail: false, Trace());
+        Assert.Equal(expected, anonymized);
+        Assert.Contains("\"traceparent\":", anonymized, StringComparison.Ordinal);
+        Assert.Contains("\"tracestate\":", anonymized, StringComparison.Ordinal);
+    }
 }
