@@ -1,0 +1,14 @@
+// Spring Boot auto-configuration: with this module and a FeedbackStore bean, a servlet web app gets
+// the feedback endpoint (and, with tokens, the triage API) mounted from application properties.
+// Built against Spring Boot 3.5; uses only APIs that Spring Boot 4 keeps.
+description = "Earful for Spring Boot: the feedback endpoint mounted by auto-configuration"
+
+dependencies {
+    "api"(project(":earful-servlet"))
+    "implementation"(platform(libs.spring.boot.bom))
+    "api"("org.springframework.boot:spring-boot-autoconfigure")
+    "compileOnly"(libs.jakarta.servlet.api)
+    "testImplementation"(platform(libs.spring.boot.bom))
+    "testImplementation"("org.springframework.boot:spring-boot-starter-web")
+    "testImplementation"("org.springframework.boot:spring-boot-starter-test")
+}
