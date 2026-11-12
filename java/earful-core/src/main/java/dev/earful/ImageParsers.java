@@ -109,6 +109,7 @@ final class ImageParsers {
         boolean seenData = false;
         int frames = 0;
         int colorType = 0;
+        int bitDepth = 0;
 
         for (; ; ) {
             if (pos + 8 > b.length) {
@@ -140,6 +141,7 @@ final class ImageParsers {
                     throw Binary.malformed();
                 }
                 colorType = b[p + 17] & 0xFF;
+                bitDepth = b[p + 16] & 0xFF;
                 seenHeader = true;
             } else if ("IHDR".equals(type)) {
                 throw Binary.malformed();
@@ -150,7 +152,11 @@ final class ImageParsers {
                 break;
             }
 
-            if (PNG_CRITICAL.contains(type)) {
+            if ("PLTE".equals(type)) {
+                if (PictureParts.keepPalette(colorType, bitDepth, length)) {
+                    out.slice(b, p, (int) end);
+                }
+            } else if (PNG_CRITICAL.contains(type)) {
                 if ("IDAT".equals(type)) {
                     seenData = true;
                 }
@@ -465,7 +471,7 @@ final class ImageParsers {
     // ---- GIF ---------------------------------------------------------------
 
     /** The end of the data sub-blocks starting at `at` (just past the zero terminator). */
-    private static int subBlocksEnd(byte[] b, int at) {
+    static int subBlocksEnd(byte[] b, int at) {
         int p = at;
         for (; ; ) {
             if (p >= b.length) {
@@ -502,6 +508,8 @@ final class ImageParsers {
         Binary.Out out = new Binary.Out(16);
         out.slice(b, 0, pos);
         int frames = 0;
+        // A graphic control extension waiting for the image it controls; a trailing one is dropped.
+        byte[] pendingControl = null;
 
         for (; ; ) {
             if (pos >= b.length) {
@@ -515,6 +523,10 @@ final class ImageParsers {
             }
 
             if (block == 0x2C) {
+                if (pendingControl != null) {
+                    out.bytes(pendingControl);
+                    pendingControl = null;
+                }
                 if (pos + 10 > b.length) {
                     throw Binary.malformed();
                 }
@@ -540,22 +552,13 @@ final class ImageParsers {
                 if (pos + 2 > b.length) {
                     throw Binary.malformed();
                 }
-                int label = b[pos + 1] & 0xFF;
-                int end = subBlocksEnd(b, pos + 2);
-                boolean keep;
-                if (label == 0xF9) {
-                    keep = true;
-                } else if (label == 0xFF && b[pos + 2] == 11) {
-                    keep =
-                            Binary.is(b, pos + 3, "NETSCAPE2.0")
-                                    || Binary.is(b, pos + 3, "ANIMEXTS1.0");
-                } else {
-                    keep = false;
+                PictureParts.GifExtension extension = PictureParts.gifExtension(b, pos);
+                if (extension.control() != null) {
+                    pendingControl = extension.control();
+                } else if (extension.kept() != null) {
+                    out.bytes(extension.kept());
                 }
-                if (keep) {
-                    out.slice(b, pos, end);
-                }
-                pos = end;
+                pos = extension.end();
             } else {
                 throw Binary.malformed();
             }
@@ -739,6 +742,8 @@ final class ImageParsers {
                 out.slice(b, start - 8, start);
                 out.bytes((byte) flags);
                 out.slice(b, start + 1, start + (int) sz);
+            } else if (t == ANMF) {
+                out.bytes(PictureParts.webpFrame(b, start, sz));
             } else {
                 out.slice(b, start - 8, start + (int) sz);
             }
