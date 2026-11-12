@@ -1711,6 +1711,105 @@ export function corpus(): CorpusCase[] {
         cluster(block(vp8Keyframe(64, 48))),
       ),
     });
+    {
+      // Every element the allow-lists keep (Title and DateUTC aside, which are zeroed), so each
+      // implementation's lists are checked byte for byte.
+      const u = (id: number[], v: number) => el(id, [v]);
+      const video = el(
+        [0xe0],
+        ...[
+          [0x9a],
+          [0x9d],
+          [0x53, 0xb8],
+          [0x53, 0xc0],
+          [0x54, 0xaa],
+          [0x54, 0xbb],
+          [0x54, 0xcc],
+          [0x54, 0xdd],
+          [0x54, 0xb2],
+          [0x54, 0xb3],
+        ].map((id) => u(id, 0)),
+        el([0xb0], be16(64)),
+        el([0xba], be16(48)),
+        el([0x54, 0xb0], be16(64)),
+        el([0x54, 0xba], be16(48)),
+        el([0x2e, 0xb5, 0x24], enc("I420")),
+        el([0x2f, 0xb5, 0x23], be32(0x3f800000)),
+        el([0x23, 0x83, 0xe3], be32(0x41f00000)),
+        el([0x55, 0xb0], u([0x55, 0xb1], 1)),
+        el([0x76, 0x70], u([0x76, 0x71], 0)),
+      );
+      const entry = (number: number, type: number, codec: string, ...more: Uint8Array[]) =>
+        el(
+          [0xae],
+          u([0xd7], number),
+          el([0x73, 0xc5], filler(8, number)),
+          u([0x83], type),
+          ...[
+            [0xb9],
+            [0x88],
+            [0x55, 0xaa],
+            [0x55, 0xab],
+            [0x55, 0xac],
+            [0x55, 0xad],
+            [0x55, 0xae],
+            [0x55, 0xaf],
+            [0x9c],
+            [0x6d, 0xe7],
+            [0x6d, 0xf8],
+            [0x55, 0xee],
+          ].map((id) => u(id, 1)),
+          el([0x23, 0xe3, 0x83], be32(33333333)),
+          el([0x23, 0x4e, 0x7a], be32(16666666)),
+          el([0x22, 0xb5, 0x9c], enc("eng")),
+          el([0x22, 0xb5, 0x9d], enc("en-IE")),
+          el([0x86], enc(codec)),
+          el([0x56, 0xaa], be32(6500000)),
+          el([0x56, 0xbb], be32(80000000)),
+          ...more,
+        );
+      const audio = el(
+        [0xe1],
+        el([0xb5], be32(0x473b8000)),
+        el([0x78, 0xb5], be32(0x473b8000)),
+        u([0x9f], 2),
+        u([0x62, 0x64], 16),
+        u([0x52, 0xf1], 0),
+      );
+      const opusHead = cat(enc("OpusHead"), [1, 2, 0x38, 1, 0x80, 0xbb, 0, 0, 0, 0, 0]);
+      add({
+        name: "webm-allowed-children",
+        kind: "webm",
+        expect: "ok",
+        note: "Every Info, TrackEntry, Video, Audio and BlockGroup child a player needs, in a video and an audio track: unchanged.",
+        input: webmWith(
+          EBML,
+          el(
+            [0x15, 0x49, 0xa9, 0x66],
+            el([0x2a, 0xd7, 0xb1], be32(1000000).slice(1)),
+            el([0x44, 0x89], be32(0x447a0000)),
+            el([0x4d, 0x80], enc("libwebm-0.3.0.0")),
+            el([0x57, 0x41], enc("Chrome")),
+          ),
+          el(
+            [0x16, 0x54, 0xae, 0x6b],
+            entry(1, 1, "V_VP8", el([0x63, 0xa2], [0]), video),
+            entry(2, 2, "A_OPUS", el([0x63, 0xa2], opusHead), audio),
+          ),
+          cluster(
+            el(
+              [0xa0],
+              el([0xa1], [0x81, 0, 0, 0], vp8Keyframe(64, 48)),
+              u([0x9b], 33),
+              u([0xfa], 0),
+              el([0xfb], [0xff]),
+              u([0x75, 0xa2], 0),
+            ),
+            el([0xa3], [0x82, 0, 0, 0x80], [0xfc], filler(20, 6)),
+          ),
+        ),
+      });
+    }
     add({
       name: "webm-cues",
       kind: "webm",

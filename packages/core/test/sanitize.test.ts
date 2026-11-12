@@ -528,6 +528,10 @@ describe("WebM codecs, frame sizes and side elements", () => {
     for (const gone of ["PK", "Home", "53.3498"]) expect(out).not.toContain(gone);
   });
 
+  it("keeps every element a player needs, byte for byte", () => {
+    expect(Buffer.from(sanitized("webm-allowed-children").bytes).equals(Buffer.from(input("webm-allowed-children").input))).toBe(true);
+  });
+
   it("voids Chapters", () => {
     const out = text(sanitized("webm-chapters").bytes);
     expect(out).not.toContain("53.3498");

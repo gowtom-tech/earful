@@ -1032,6 +1032,14 @@
     "note": "A WritingApp holding a ZIP: muxer names are kept, so they may be at most 64 bytes."
   },
   {
+    "name": "webm-allowed-children",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Every Info, TrackEntry, Video, Audio and BlockGroup child a player needs, in a video and an audio track: unchanged."
+  },
+  {
     "name": "webm-cues",
     "kind": "webm",
     "expect": "ok",
