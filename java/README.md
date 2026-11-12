@@ -6,12 +6,13 @@ Gradle, no framework required; Spring Boot 4 support is one module.
 
 | Module | What it is |
 |---|---|
-| `earful-core` | The rules with no framework: validation, byte sniffing, the structural sanitizer, the submission service and its order, notifications, the notification queue, the rate limiter, and the adapter interfaces. In-memory adapters in `dev.earful.testing`. Depends only on JSpecify annotations. |
+| `earful-core` | The rules with no framework: validation, byte sniffing, the structural sanitizer, the submission service and its order, notifications, the notification queue, the rate limiter, report events (the outbox, `EventingStore`, `EventRelay`), and the adapter interfaces. In-memory adapters in `dev.earful.testing`. Depends only on JSpecify annotations. |
 | `earful-servlet` | `FeedbackServlet` (the endpoint) and `TriageServlet` (the triage API) for any Jakarta Servlet 6 container. Reads and bounds the body itself; its own multipart parser, no dependency. |
 | `earful-spring-boot` | Spring Boot 4 auto-configuration: add it and a `FeedbackStore` bean, get `POST /api/feedback` (`earful.*` properties). On an older Spring Boot, register `FeedbackServlet` with a `ServletRegistrationBean` yourself. |
-| `earful-postgres` | `PostgresFeedbackStore` over plain JDBC: the tables of `@earful/postgres` and `Earful.PostgreSql`, so the three can share one database. `schemaSql()` for your Flyway or Liquibase migrations. |
+| `earful-postgres` | `PostgresFeedbackStore` over plain JDBC: the tables of `@earful/postgres` and `Earful.PostgreSql`, the event outbox included, so the three can share one database. `schemaSql()` for your Flyway or Liquibase migrations. |
 | `earful-s3` | `S3FileStore` with your own AWS SDK v2 `S3Client` (S3, R2, MinIO, B2). |
 | `earful-slack` | `SlackNotifier`: each report as a message in a Slack channel, through an incoming webhook. The JDK's HTTP client, no other dependency. |
+| `earful-webhook` | `WebhookPublisher`: report events ([events](../docs/events.md)) POSTed to your endpoint, signed per Standard Webhooks; `StandardWebhooks.verify` for the receiving side. The JDK's HTTP client, no other dependency. |
 | `contract-host` | The contract suite's host, for tests only. |
 
 ## Use it from Spring Boot
