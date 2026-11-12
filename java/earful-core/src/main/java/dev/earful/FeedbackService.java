@@ -109,7 +109,7 @@ public final class FeedbackService {
     private SubmitResult screen(RawSubmission raw, SubmissionContext context, Span span) {
         // The honeypot: a field people never see. Filled, it is a bot: it gets the usual answer
         // (so it learns nothing), and nothing is stored, notified or published.
-        if (raw.website() != null && !raw.website().isBlank()) {
+        if (raw.website() != null && !VisitorText.isBlank(raw.website())) {
             record(span, Telemetry.categoryDimension(raw.category()), "spam");
             return new SubmitResult.Accepted(UUID.randomUUID());
         }
@@ -162,7 +162,8 @@ public final class FeedbackService {
         if (challenge == null) {
             return true;
         }
-        String token = raw.challengeToken() == null ? "" : raw.challengeToken().strip();
+        String token =
+                raw.challengeToken() == null ? "" : VisitorText.trimSpace(raw.challengeToken());
         if (token.isEmpty()) {
             return false;
         }

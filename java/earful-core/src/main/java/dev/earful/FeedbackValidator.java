@@ -10,10 +10,16 @@ import org.jspecify.annotations.Nullable;
 
 /** The validation rules of docs/contract.md ("The request", "Files"). */
 public final class FeedbackValidator {
+    /**
+     * One part of an address: no control character, space, invisible format character or separator.
+     * Together, exactly the regular expression of docs/contract.md.
+     */
+    private static final String ADDRESS_PART =
+            "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\u3000\\uFEFF@<>(),;:\"\\[\\]\\\\]+";
+
     /** The reply-address rule, the same regular expression in every implementation. */
     public static final Pattern EMAIL_PATTERN =
-            Pattern.compile(
-                    "^[^\\s@<>(),;:\"\\[\\]\\\\]+@[^\\s@<>(),;:\"\\[\\]\\\\]+\\.[^\\s@<>(),;:\"\\[\\]\\\\]+$");
+            Pattern.compile("^" + ADDRESS_PART + "@" + ADDRESS_PART + "\\." + ADDRESS_PART + "$");
 
     private FeedbackValidator() {}
 
@@ -157,22 +163,29 @@ public final class FeedbackValidator {
         if (value == null) {
             return null;
         }
-        String raw = value.strip();
+        String raw = VisitorText.trimSpace(value);
         if (raw.isEmpty()) {
             return null;
         }
         int cut = indexOfAny(raw, '?', '#');
         String path = cut >= 0 ? raw.substring(0, cut) : raw;
-        if (!path.startsWith("/") || path.startsWith("//")) {
+        if (VisitorText.hasRefusedPageCharacter(path)
+                || !path.startsWith("/")
+                || path.startsWith("//")) {
             return null;
         }
-        return path.length() > maxLength ? path.substring(0, maxLength) : path;
+        if (path.length() <= maxLength) {
+            return path;
+        }
+        // Never between the two halves of a surrogate pair.
+        int end = Character.isHighSurrogate(path.charAt(maxLength - 1)) ? maxLength - 1 : maxLength;
+        return path.substring(0, end);
     }
 
     /** Trimmed and lower-cased if configured; anything else becomes the last category. */
     public static String normaliseCategory(@Nullable String value, List<String> categories) {
         String fallback = categories.isEmpty() ? "other" : categories.get(categories.size() - 1);
-        String raw = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+        String raw = value == null ? "" : VisitorText.trimSpace(value).toLowerCase(Locale.ROOT);
         return !raw.isEmpty() && categories.contains(raw) ? raw : fallback;
     }
 
@@ -186,7 +199,10 @@ public final class FeedbackValidator {
         FilesOutcome files = validateFiles(raw.files(), limits, messages, attachments);
         Map<String, List<String>> errors = new LinkedHashMap<>(files.errors());
 
-        String message = raw.message() == null ? "" : raw.message().strip();
+        String message =
+                raw.message() == null
+                        ? ""
+                        : VisitorText.trimSpace(VisitorText.stripControls(raw.message()));
         if (message.isEmpty()) {
             errors.put(
                     "message",
@@ -198,9 +214,9 @@ public final class FeedbackValidator {
         }
 
         String email =
-                raw.contactEmail() == null || raw.contactEmail().isBlank()
+                raw.contactEmail() == null || VisitorText.isBlank(raw.contactEmail())
                         ? null
-                        : raw.contactEmail().strip();
+                        : VisitorText.trimSpace(raw.contactEmail());
         if (email != null
                 && (email.length() > limits.maxEmailLength()
                         || !EMAIL_PATTERN.matcher(email).matches())) {

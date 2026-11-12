@@ -237,4 +237,30 @@ class ValidationTest {
                         AttachmentOptions.DEFAULT);
         assertThat(outcome.errors().get("message")).containsExactly("Max 5, bitte.");
     }
+
+    @Test
+    void uses_the_contracts_address_rule_character_for_character() {
+        String contract =
+                new String(Contract.bytes("../docs/contract.md"), StandardCharsets.UTF_8)
+                        .lines()
+                        .filter(l -> l.startsWith("^[^\\u0000"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(FeedbackValidator.EMAIL_PATTERN.pattern()).isEqualTo(contract);
+    }
+
+    @Test
+    void cleans_visitor_text_by_the_contracts_characters_not_javas() {
+        // U+0085 and U+FEFF are whitespace to the contract, not to Java's strip().
+        assertThat(VisitorText.trimSpace("\u0085\ufeff\u00a0 hi \u2028\u3000")).isEqualTo("hi");
+        // U+180E is not in the set (Java's isWhitespace once said it was).
+        assertThat(VisitorText.trimSpace("\u180ehi")).isEqualTo("\u180ehi");
+        assertThat(VisitorText.stripControls("a\u0000b\u001bc\td\ne\u0085f"))
+                .isEqualTo("abc\td\nef");
+        assertThat(FeedbackValidator.normalisePage("/x\u202ey", 200)).isNull();
+        assertThat(FeedbackValidator.normalisePage("/x\u200dy", 200)).isEqualTo("/x\u200dy");
+        assertThat(FeedbackValidator.normalisePage("/a\ud83d\udc1b", 3)).isEqualTo("/a");
+        assertThat(FeedbackValidator.normaliseCategory("\ufeffBug\u0085", List.of("bug", "other")))
+                .isEqualTo("bug");
+    }
 }
