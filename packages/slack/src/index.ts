@@ -10,7 +10,13 @@ export interface SlackNotifierOptions {
 /** Slack treats `<...>` as links and mentions (`<!channel>`); escaping &, < and > makes visitor text inert. */
 export const escapeSlack = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-const cap = (value: string, max: number) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
+/** Cut to `max` code units with an ellipsis, never between the two halves of a surrogate pair. */
+function cap(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const code = value.charCodeAt(max - 2);
+  const end = code >= 0xd800 && code <= 0xdbff ? max - 2 : max - 1;
+  return `${value.slice(0, end)}…`;
+}
 
 /** Block Kit body for an incoming webhook. Files cannot ride along, so the note says so. */
 export function buildSlackPayload(n: FeedbackNotification) {
@@ -20,10 +26,12 @@ export function buildSlackPayload(n: FeedbackNotification) {
     text: escapeSlack(n.title),
     blocks: [
       { type: "header", text: { type: "plain_text", text: cap(n.title, 150) } },
-      { type: "section", text: { type: "mrkdwn", text: cap(escapeSlack(n.message), 3000) } },
+      { type: "section", text: { type: "mrkdwn", text: cap(escapeSlack(n.message), 3000), verbatim: true } },
       {
         type: "section",
-        fields: fields.slice(0, 10).map(([label, value]) => ({ type: "mrkdwn", text: cap(`*${label}*\n${escapeSlack(value)}`, 2000) })),
+        fields: fields
+          .slice(0, 10)
+          .map(([label, value]) => ({ type: "mrkdwn", text: cap(`*${label}*\n${escapeSlack(value)}`, 2000), verbatim: true })),
       },
     ],
   };
