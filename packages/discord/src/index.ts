@@ -24,8 +24,21 @@ const LIMITS = { title: 256, description: 4000, fieldName: 256, fieldValue: 1024
 const DEFAULT_COLORS: Record<string, number> = { bug: 0xef4444, idea: 0xf59e0b, other: 0x71717a };
 const DEFAULT_EMOJI: Record<string, string> = { bug: "🐛", idea: "💡", other: "💬" };
 
-const cap = (value: string, max: number) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
+/** Cut to `max` code units with an ellipsis, never between the two halves of a surrogate pair. */
+function cap(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const end = isHighSurrogate(value.charCodeAt(max - 2)) ? max - 2 : max - 1;
+  return `${value.slice(0, end)}…`;
+}
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const blank = (value: string | null | undefined) => (value?.trim() ? value : "-");
+/** Fields whose values come from the visitor (the page) or the host's idea of them (the reporter label). */
+const VISITOR_FIELDS = new Set(["Page", "Reporter"]);
+/**
+ * Discord renders markdown inside embeds: masked links, headings, quotes, mention pills. A backslash
+ * before each markdown character shows visitor text exactly as typed and makes all of it inert.
+ */
+const escapeDiscordMarkdown = (text: string) => text.replace(/[\\*_~`|>#\-[\]()<]/g, "\\$&");
 
 /**
  * The webhook body (also the `payload_json` part of an upload): the optional fixed "@everyone" as
@@ -42,11 +55,15 @@ export function buildDiscordPayload(
   const image = n.files.find((f) => f.isImage);
   const embed: Record<string, unknown> = {
     title: cap(`${emoji ? `${emoji} ` : ""}${n.title}`, LIMITS.title),
-    description: cap(n.message, LIMITS.description),
+    description: cap(escapeDiscordMarkdown(n.message), LIMITS.description),
     color: colors[n.category] ?? options.defaultColor ?? 0x71717a,
     fields: notificationFields(n)
       .slice(0, LIMITS.fields)
-      .map(([name, value]) => ({ name: cap(blank(name), LIMITS.fieldName), value: cap(blank(value), LIMITS.fieldValue), inline: true })),
+      .map(([name, value]) => ({
+        name: cap(blank(name), LIMITS.fieldName),
+        value: cap(VISITOR_FIELDS.has(name) ? escapeDiscordMarkdown(blank(value)) : blank(value), LIMITS.fieldValue),
+        inline: true,
+      })),
     timestamp: n.createdAt.toISOString(),
     footer: { text: cap(`#${n.shortRef}`, LIMITS.footer) },
     // The first picture shows inside the embed; every file is also listed under the post.
@@ -94,6 +111,8 @@ export class DiscordNotifier implements Notifier {
       }
 
       let retryAfterMs: number | null = null;
+      // Without an HTTP answer the upload may have landed: the fallback must not ping a second time.
+      let pingAgain = true;
       try {
         const res = await this.#fetch(url, { method: "POST", body: this.#form(n), signal });
         if (res.ok) {
@@ -104,6 +123,7 @@ export class DiscordNotifier implements Notifier {
         if (res.status === 429) retryAfterMs = Number(res.headers.get("retry-after") ?? 1) * 1000 || 1000;
       } catch (error) {
         if (signal?.aborted) throw error;
+        pingAgain = false;
         this.#logger.warn("discord upload failed; posting the text alone", { reportId: n.reportId, error: String(error) });
       }
 
@@ -115,7 +135,7 @@ export class DiscordNotifier implements Notifier {
         files: [],
         filesNote: `${n.filesNote ? `${n.filesNote}; ` : ""}not shown here (the upload to Discord failed)`,
       };
-      await this.#postJson(url, textOnly, signal);
+      await this.#postJson(url, textOnly, signal, pingAgain);
     } catch (error) {
       this.#logger.warn("discord notification could not be sent", { reportId: n.reportId, error: String(error) });
     }
@@ -130,11 +150,12 @@ export class DiscordNotifier implements Notifier {
     return form;
   }
 
-  async #postJson(url: string, n: FeedbackNotification, signal?: AbortSignal): Promise<void> {
+  async #postJson(url: string, n: FeedbackNotification, signal?: AbortSignal, ping = true): Promise<void> {
+    const options = ping ? this.#options : { ...this.#options, mentionEveryone: false };
     const res = await this.#fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(buildDiscordPayload(n, this.#options)),
+      body: JSON.stringify(buildDiscordPayload(n, options)),
       signal,
     });
     if (!res.ok) {
