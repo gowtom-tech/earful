@@ -8,3 +8,9 @@ dependencies {
     "compileOnly"(libs.jakarta.servlet.api)
     "testImplementation"(libs.jakarta.servlet.api)
 }
+
+// The servlet tests run it in a real embedded Tomcat, from the Spring Boot BOM's version.
+dependencies {
+    "testImplementation"(platform(libs.spring.boot.bom))
+    "testImplementation"("org.apache.tomcat.embed:tomcat-embed-core")
+}

@@ -8,7 +8,7 @@ import dev.earful.SubmissionContext;
 import dev.earful.SubmitResult;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,18 +27,8 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
     private static final long serialVersionUID = 1L;
 
     private static final String NOSNIFF = "nosniff";
-    private static final String PROBLEM_JSON = "application/problem+json";
     private static final String JSON = "application/json";
     private static final String MULTIPART = "multipart/form-data";
-
-    private static final Map<Integer, String> PROBLEM_TYPES =
-            new LinkedHashMap<>(
-                    Map.of(
-                            400, "https://tools.ietf.org/html/rfc9110#section-15.5.1",
-                            413, "https://tools.ietf.org/html/rfc9110#section-15.5.14",
-                            415, "https://tools.ietf.org/html/rfc9110#section-15.5.16",
-                            429, "https://tools.ietf.org/html/rfc6585#section-4",
-                            500, "https://tools.ietf.org/html/rfc9110#section-15.6.1"));
 
     private static final Map<Integer, String> PROBLEM_TITLES =
             new LinkedHashMap<>(
@@ -121,7 +111,7 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
             if (result instanceof SubmitResult.Accepted accepted) {
                 response.setStatus(202);
                 response.setContentType(JSON + "; charset=utf-8");
-                response.getWriter().write("{\"id\":\"" + accepted.id() + "\"}");
+                response.getWriter().write(Json.write(Map.of("id", accepted.id().toString())));
                 return;
             }
             if (result instanceof SubmitResult.Invalid invalid) {
@@ -180,18 +170,27 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         return out.toByteArray();
     }
 
-    /** Parse a JSON body; returns null when not a valid JSON object. */
-    private @Nullable RawSubmission parseJsonBody(byte[] body) {
-        Map<String, @Nullable String> map = JsonParser.parseStringObject(body);
-        if (map == null) return null;
+    /**
+     * Parses a JSON body; null when it is not a JSON object. A field that is not a string counts as
+     * missing, as in the TypeScript and .NET servers.
+     */
+    private static @Nullable RawSubmission parseJsonBody(byte[] body) {
+        if (!(Json.parse(new String(body, StandardCharsets.UTF_8)).orElse(null)
+                instanceof Map<?, ?> map)) {
+            return null;
+        }
         return new RawSubmission(
-                map.get("category"),
-                map.get("message"),
-                map.get("contactEmail"),
-                map.get("page"),
+                text(map, "category"),
+                text(map, "message"),
+                text(map, "contactEmail"),
+                text(map, "page"),
                 Collections.emptyList(),
-                map.get("website"),
-                map.get("challengeToken"));
+                text(map, "website"),
+                text(map, "challengeToken"));
+    }
+
+    private static @Nullable String text(Map<?, ?> map, String name) {
+        return map.get(name) instanceof String s ? s : null;
     }
 
     /** Parse a multipart body; returns null when malformed. */
@@ -255,58 +254,13 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
         return mt.trim().toLowerCase(Locale.ROOT);
     }
 
-    /** Write an application/problem+json response with given status and error map. */
-    private void writeProblem(
+    /** Writes a problem with this endpoint's title for the status. */
+    private static void writeProblem(
             jakarta.servlet.http.HttpServletResponse response,
             int status,
             Map<String, List<String>> errors)
             throws IOException {
-        response.setStatus(status);
-        response.setContentType(PROBLEM_JSON + "; charset=utf-8");
-        PrintWriter w = response.getWriter();
-        String type = PROBLEM_TYPES.getOrDefault(status, "about:blank");
-        String title = PROBLEM_TITLES.getOrDefault(status, "");
-        w.write(
-                "{\"type\":\""
-                        + escape(type)
-                        + "\",\"title\":\""
-                        + escape(title)
-                        + "\",\"status\":"
-                        + status
-                        + ",\"errors\":{");
-        boolean first = true;
-        for (Map.Entry<String, List<String>> entry : errors.entrySet()) {
-            if (!first) w.write(',');
-            first = false;
-            w.write("\"" + escape(entry.getKey()) + "\":[");
-            boolean efirst = true;
-            for (String msg : entry.getValue()) {
-                if (!efirst) w.write(',');
-                efirst = false;
-                w.write("\"" + escape(msg) + "\"");
-            }
-            w.write(']');
-        }
-        w.write("}}");
-    }
-
-    /** JSON-escape a string (only what JSON requires). */
-    private static String escape(String s) {
-        if (s == null || s.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(s.length() * 2);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"') sb.append("\\\"");
-            else if (c == '\\') sb.append("\\\\");
-            else if (c == '\b') sb.append("\\b");
-            else if (c == '\f') sb.append("\\f");
-            else if (c == '\n') sb.append("\\n");
-            else if (c == '\r') sb.append("\\r");
-            else if (c == '\t') sb.append("\\t");
-            else if (c < 0x20) sb.append("\\u").append(String.format("%04x", (int) c));
-            else sb.append(c);
-        }
-        return sb.toString();
+        ProblemWriter.write(response, status, PROBLEM_TITLES.getOrDefault(status, ""), errors);
     }
 
     /** Builds a {@link FeedbackServlet}. */
