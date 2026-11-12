@@ -5,15 +5,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.earful.ClaimedDelivery;
 import dev.earful.EventOptions;
+import dev.earful.EventPublisher;
+import dev.earful.EventRelay;
 import dev.earful.EventingStore;
 import dev.earful.FeedbackReport;
+import dev.earful.FeedbackService;
 import dev.earful.FeedbackStatus;
+import dev.earful.FeedbackStore;
+import dev.earful.NotificationDispatcher;
 import dev.earful.OutboxEntry;
+import dev.earful.OutboxEvent;
+import dev.earful.RawSubmission;
 import dev.earful.ReportEventTypes;
 import dev.earful.ReportEvents;
 import dev.earful.StatusChange;
+import dev.earful.SubmissionContext;
+import dev.earful.SubmitResult;
 import dev.earful.TriageStore;
+import dev.earful.testing.MutableClock;
 import dev.earful.testing.RecordingPublisher;
+import dev.earful.testing.Waiting;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +53,7 @@ import org.junit.jupiter.api.Test;
  */
 class PostgresEventTest {
     private static final Duration MINUTE = Duration.ofMinutes(1);
+    private static final Duration WAIT = Duration.ofSeconds(20);
     private static final String OLD_TABLE =
             " (id uuid PRIMARY KEY, category text NOT NULL, message text NOT NULL, contact_email text,"
                     + " page text, reporter_id text, user_agent text,"
@@ -378,5 +390,158 @@ class PostgresEventTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.setStatusWithEvents(r.id(), "closed", null, c -> List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Records what it is sent. */
+    private record RacePublisher(List<String> sent) implements EventPublisher {
+        @Override
+        public String name() {
+            return "race";
+        }
+
+        @Override
+        public void publish(OutboxEvent event) {
+            sent.add(event.id());
+        }
+    }
+
+    @Test
+    void lets_two_relays_race_on_one_table_without_sending_an_event_twice_within_its_lease()
+            throws Exception {
+        PostgresFeedbackStore store = db.freshStore("ev_reports_");
+        RacePublisher publisher =
+                new RacePublisher(java.util.Collections.synchronizedList(new ArrayList<>()));
+        EventOptions options =
+                EventOptions.builder("https://shop.example")
+                        .batchSize(5)
+                        .interval(Duration.ofMillis(5))
+                        .build();
+        FeedbackStore eventing = EventingStore.wrap(store, List.of(publisher), options);
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            FeedbackReport r = report(null);
+            eventing.save(r);
+            ids.add(ReportEvents.eventId(r.id(), ReportEventTypes.CREATED, 1));
+        }
+        MutableClock clock = new MutableClock(Instant.now());
+        try (EventRelay a =
+                        EventRelay.builder(store, List.of(publisher), options)
+                                .clock(clock)
+                                .sleeper(clock::sleep)
+                                .build();
+                EventRelay b =
+                        EventRelay.builder(store, List.of(publisher), options)
+                                .clock(clock)
+                                .sleeper(clock::sleep)
+                                .build()) {
+            a.start();
+            b.start();
+            Waiting.until(() -> store.outboxStats("race").pending() == 0, WAIT);
+        }
+        assertThat(publisher.sent()).containsExactlyInAnyOrderElementsOf(ids);
+    }
+
+    @Test
+    void
+            delivers_every_event_exactly_once_per_publisher_across_a_relay_restart_while_the_targets_were_down()
+                    throws Exception {
+        RecordingPublisher hook = new RecordingPublisher("hook");
+        RecordingPublisher desk = new RecordingPublisher("desk", true);
+        hook.down.set(true);
+        desk.down.set(true);
+        List<RecordingPublisher> publishers = List.of(hook, desk);
+        PostgresFeedbackStore raw = db.freshStore("ev_reports_");
+        String table = db.lastTable();
+        EventOptions options =
+                EventOptions.builder("https://shop.example")
+                        .interval(Duration.ofMillis(10))
+                        .backoffBase(Duration.ofMillis(10))
+                        .backoffMax(Duration.ofMillis(40))
+                        // Out of reach: how many attempts fit in the outage depends on the machine.
+                        .maxAttempts(1_000)
+                        .build();
+        MutableClock clock = new MutableClock(Instant.now());
+        TriageStore store =
+                (TriageStore) EventingStore.wrap(raw, publishers, options, clock, () -> null);
+        FeedbackService service =
+                FeedbackService.builder(store).dispatcher(NotificationDispatcher.INLINE).build();
+        // Time passes only when a loop waits.
+        EventRelay.Sleeper sleeper = clock::sleep;
+
+        // 1. The targets are down. 2. Reports arrive, and one is triaged.
+        List<UUID> ids = new ArrayList<>();
+        try (EventRelay first =
+                EventRelay.builder(store, publishers, options)
+                        .clock(clock)
+                        .sleeper(sleeper)
+                        .build()) {
+            first.start();
+            for (int i = 0; i < 5; i++) {
+                SubmitResult result =
+                        service.submit(
+                                new RawSubmission(
+                                        "bug",
+                                        "report " + i,
+                                        "me@example.com",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null),
+                                SubmissionContext.ANONYMOUS);
+                ids.add(((SubmitResult.Accepted) result).id());
+            }
+            store.setStatus(ids.get(0), FeedbackStatus.ADDRESSED, "fixed", null);
+            // Wait until the outage has been met: every delivery tried and failed at least once.
+            Waiting.until(() -> untried(table) == 0, WAIT);
+            assertThat(hook.events).isEmpty();
+            // 3. The relay stops ...
+        }
+
+        // ... and a new one starts. 4. The targets come back.
+        try (EventRelay second =
+                EventRelay.builder(store, publishers, options)
+                        .clock(clock)
+                        .sleeper(sleeper)
+                        .build()) {
+            second.start();
+            hook.down.set(false);
+            desk.down.set(false);
+            Waiting.until(
+                    () ->
+                            raw.outboxStats("hook").pending() == 0
+                                    && raw.outboxStats("desk").pending() == 0,
+                    WAIT);
+        }
+
+        // 5. Exactly once per publisher, by id.
+        List<String> expected = new ArrayList<>();
+        ids.forEach(id -> expected.add(ReportEvents.eventId(id, ReportEventTypes.CREATED, 1)));
+        expected.add(ReportEvents.eventId(ids.get(0), ReportEventTypes.STATUS_CHANGED, 1));
+        assertThat(hook.events)
+                .extracting(OutboxEvent::id)
+                .containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(desk.events)
+                .extracting(OutboxEvent::id)
+                .containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(created(desk).json()).contains("\"contactEmail\":\"me@example.com\"");
+        assertThat(created(hook).json()).doesNotContain("me@example.com");
+    }
+
+    private long untried(String table) {
+        try {
+            return db.scalar(
+                    "SELECT count(*) FROM "
+                            + table
+                            + "_outbox WHERE attempts = 0 OR last_error IS NULL");
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static OutboxEvent created(RecordingPublisher publisher) {
+        return publisher.events.stream()
+                .filter(e -> e.type().equals(ReportEventTypes.CREATED))
+                .findFirst()
+                .orElseThrow();
     }
 }
