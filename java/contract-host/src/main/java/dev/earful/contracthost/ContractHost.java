@@ -198,7 +198,11 @@ public class ContractHost {
     }
 
     private static Map<String, Object> file(StoredFile f) {
-        return Map.of("key", f.key(), "contentType", f.contentType(), "size", f.size());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("key", f.key());
+        m.put("contentType", f.contentType());
+        m.put("size", f.size());
+        return m;
     }
 
     private static Map<String, @Nullable Object> notification(FeedbackNotification n) {
@@ -210,15 +214,13 @@ public class ContractHost {
                 "files",
                 n.files().stream()
                         .map(
-                                f ->
-                                        Map.of(
-                                                "name",
-                                                f.name(),
-                                                "contentType",
-                                                f.contentType(),
-                                                "size",
-                                                f.bytes().length))
-                        .toList());
+                                f -> {
+                                    Map<String, Object> m = new LinkedHashMap<>();
+                                    m.put("name", f.name());
+                                    m.put("contentType", f.contentType());
+                                    m.put("size", f.bytes().length);
+                                    return m;
+                                }));
         out.put("filesNote", n.filesNote());
         return out;
     }
