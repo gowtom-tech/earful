@@ -156,6 +156,10 @@ interface PublishResult {
   error: Error;
 }
 
+/**
+ * One PRODUCER span per delivery, a child of the trace the event carries: the delivery sits in the
+ * visitor's trace however much later it is sent. A failure marks it and is rethrown to the catch.
+ */
 function tryPublish(r: Resolved, publisher: EventPublisher, delivery: ClaimedDelivery): Promise<PublishResult> {
   return inSpan(
     "earful.event.deliver",
