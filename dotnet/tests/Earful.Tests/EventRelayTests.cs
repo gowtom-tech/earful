@@ -119,6 +119,67 @@ public class EventRelayTests
         Assert.Single(hook.Events);
     }
 
+    /// <summary>
+    /// A store blip after a good send must not spend an attempt: the event was delivered, so it is
+    /// neither failed nor dead, and it is sent again (consumers deduplicate by id). The same case as
+    /// the TypeScript relay test; a refactor that folds "record" into the publish try breaks it.
+    /// </summary>
+    [Fact]
+    public async Task Counts_an_event_it_sent_but_could_not_record_as_neither_failed_nor_dead()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hook = new RecordingPublisher("hook");
+        var (_, store, _) = await Setup([hook], time);
+        using var relay = new EventRelay(new RecordFails(store), [hook], Options(), time);
+        Assert.Equal(new PublisherPass(1, 0, 0, 0), (await relay.RelayOnceAsync(Ct))["hook"]);
+        Assert.Single(hook.Events);
+    }
+
+    /// <summary>An outbox store whose MarkDeliveredAsync always throws; everything else is the inner store's.</summary>
+    private sealed class RecordFails(IOutboxStore inner) : IOutboxStore
+    {
+        public Task<bool> MarkDeliveredAsync(string eventId, string publisher, string lease, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("db down");
+
+        public Task SaveAsync(FeedbackReport report, CancellationToken cancellationToken = default) => inner.SaveAsync(report, cancellationToken);
+
+        public Task<IReadOnlyList<FeedbackReport>> ListAsync(string? status = null, int limit = 50, CancellationToken cancellationToken = default) =>
+            inner.ListAsync(status, limit, cancellationToken);
+
+        public Task<FeedbackReport?> FindAsync(string idOrPrefix, CancellationToken cancellationToken = default) => inner.FindAsync(idOrPrefix, cancellationToken);
+
+        public Task<bool> SetStatusAsync(Guid id, string status, string? resolution = null, CancellationToken cancellationToken = default) =>
+            inner.SetStatusAsync(id, status, resolution, cancellationToken);
+
+        public Task<AnonymizeResult> AnonymizeReporterAsync(string reporterId, CancellationToken cancellationToken = default) =>
+            inner.AnonymizeReporterAsync(reporterId, cancellationToken);
+
+        public Task SaveWithEventsAsync(FeedbackReport report, IReadOnlyList<OutboxEntry> entries, CancellationToken cancellationToken = default) =>
+            inner.SaveWithEventsAsync(report, entries, cancellationToken);
+
+        public Task<bool> SetStatusWithEventsAsync(
+            Guid id, string status, string? resolution, Func<StatusChange, IReadOnlyList<OutboxEntry>> entries, CancellationToken cancellationToken = default) =>
+            inner.SetStatusWithEventsAsync(id, status, resolution, entries, cancellationToken);
+
+        public Task<IReadOnlyList<ClaimedDelivery>> ClaimPendingAsync(string publisher, int limit, DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken = default) =>
+            inner.ClaimPendingAsync(publisher, limit, now, lease, cancellationToken);
+
+        public Task<bool> MarkFailedAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) =>
+            inner.MarkFailedAsync(eventId, publisher, lease, lastError, nextAttemptAt, cancellationToken);
+
+        public Task<bool> MarkDeadAsync(string eventId, string publisher, string lease, string lastError, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            inner.MarkDeadAsync(eventId, publisher, lease, lastError, at, cancellationToken);
+
+        public Task<bool> ReleaseAsync(string eventId, string publisher, string lease, CancellationToken cancellationToken = default) =>
+            inner.ReleaseAsync(eventId, publisher, lease, cancellationToken);
+
+        public Task<int> RedriveAsync(RedriveFilter filter, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+            inner.RedriveAsync(filter, now, cancellationToken);
+
+        public Task<OutboxStats> GetOutboxStatsAsync(string publisher, CancellationToken cancellationToken = default) =>
+            inner.GetOutboxStatsAsync(publisher, cancellationToken);
+    }
+
     [Fact]
     public async Task Retries_after_the_backoff_not_before()
     {
