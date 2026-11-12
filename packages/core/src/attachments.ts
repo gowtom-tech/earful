@@ -77,25 +77,11 @@ export function createAttachmentPipeline(options: AttachmentOptions = {}, limits
       const kept: AcceptedFile[] = [];
       const withheld: Withheld = { scan: 0, sanitize: 0 };
       for (const original of files) {
-        let file: AcceptedFile | null = original;
-        for (const sanitizer of options.dangerouslyKeepOriginalFiles ? [] : sanitizers) {
-          try {
-            const out: AcceptedFile = await sanitizer.sanitize(file, { limits });
-            if (sniffFile(out.bytes) !== original.kind)
-              throw new Error(`returned a ${sniffFile(out.bytes) ?? "unknown"} file for a ${original.kind}`);
-            file = { ...original, bytes: out.bytes };
-          } catch (e) {
-            error(`earful: sanitizer "${sanitizer.name}" failed; withholding the file`, {
-              reportId,
-              index: original.index,
-              error: String(e),
-            });
-            withheld.sanitize++;
-            file = null;
-            break;
-          }
+        const file = await sanitizeFile(original, sanitizers, !!options.dangerouslyKeepOriginalFiles, limits, error);
+        if (!file) {
+          withheld.sanitize++;
+          continue;
         }
-        if (!file) continue;
         const verdict = await scan(file);
         if (verdict.status === "infected") {
           error(`earful: scanner "${scanner?.name}" found ${verdict.signature ?? "malware"}; withholding the file`, {
@@ -105,18 +91,10 @@ export function createAttachmentPipeline(options: AttachmentOptions = {}, limits
           withheld.scan++;
           continue;
         }
-        if (verdict.status === "error") {
-          if (options.dangerouslyFailOpenOnScanError) {
-            error(`earful: scan failed; keeping the file unscanned (dangerouslyFailOpenOnScanError)`, {
-              reportId,
-              index: file.index,
-              reason: verdict.reason,
-            });
-          } else {
-            error(`earful: scan failed; withholding the file`, { reportId, index: file.index, reason: verdict.reason });
-            withheld.scan++;
-            continue;
-          }
+        const keep = handleScanResult(verdict, file, reportId, options.dangerouslyFailOpenOnScanError, error);
+        if (!keep) {
+          withheld.scan++;
+          continue;
         }
         kept.push(file);
       }
@@ -126,6 +104,54 @@ export function createAttachmentPipeline(options: AttachmentOptions = {}, limits
 }
 
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
+
+async function sanitizeFile(
+  original: AcceptedFile,
+  sanitizers: AttachmentOptions["sanitizers"],
+  dangerouslyKeepOriginalFiles: boolean,
+  limits: Readonly<Limits>,
+  error: (message: string, data?: Record<string, unknown>) => void,
+): Promise<AcceptedFile | null> {
+  if (dangerouslyKeepOriginalFiles || !sanitizers) return original;
+
+  let file: AcceptedFile | null = original;
+  for (const sanitizer of sanitizers) {
+    try {
+      const out: AcceptedFile = await sanitizer.sanitize(file, { limits });
+      if (sniffFile(out.bytes) !== original.kind)
+        throw new Error(`returned a ${sniffFile(out.bytes) ?? "unknown"} file for a ${original.kind}`);
+      file = { ...original, bytes: out.bytes };
+    } catch (e) {
+      error(`earful: sanitizer "${sanitizer.name}" failed; withholding the file`, {
+        index: original.index,
+        error: String(e),
+      });
+      return null;
+    }
+  }
+  return file;
+}
+
+function handleScanResult(
+  verdict: ScanVerdict,
+  file: AcceptedFile,
+  reportId: string,
+  failOpen: boolean | undefined,
+  error: (message: string, data?: Record<string, unknown>) => void,
+): boolean {
+  if (verdict.status === "error") {
+    if (!failOpen) {
+      error(`earful: scan failed; withholding the file`, { reportId, index: file.index, reason: verdict.reason });
+      return false;
+    }
+    error(`earful: scan failed; keeping the file unscanned (dangerouslyFailOpenOnScanError)`, {
+      reportId,
+      index: file.index,
+      reason: verdict.reason,
+    });
+  }
+  return true;
+}
 
 /** "1 file withheld (failed scan)", or null when nothing was withheld. */
 export function withheldNote(withheld: Withheld): string | null {

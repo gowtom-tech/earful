@@ -79,6 +79,26 @@ describe("relayOnce", () => {
     expect(hook.events).toHaveLength(1);
   });
 
+  it("counts an event it sent but could not record as neither failed nor dead, and says it will be sent again", async () => {
+    // A refactor once folded "record the delivery" into the publish try: a store blip after a good
+    // send then spent an attempt, and enough of them dead-lettered an event the consumer already had.
+    const hook = new RecordingPublisher("hook");
+    const { c, store } = await setup([hook]);
+    vi.spyOn(store as unknown as { markDelivered: () => Promise<boolean> }, "markDelivered").mockRejectedValue(new Error("db down"));
+    const { lines, logger } = logs();
+    expect((await relayOnce({ store, publishers: [hook], now: c.now, logger })).hook).toEqual({
+      claimed: 1,
+      delivered: 0,
+      failed: 0,
+      dead: 0,
+      released: 0,
+    });
+    expect(hook.events).toHaveLength(1);
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "warn", message: expect.stringContaining("could not record it; it will be sent again") }),
+    ]);
+  });
+
   it("retries a failure after the backoff, not before", async () => {
     const hook = new RecordingPublisher("hook");
     hook.down = true;

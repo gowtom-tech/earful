@@ -150,48 +150,84 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions): Feedback
     options.rateLimiter === false ? null : (options.rateLimiter ?? new TokenBucketRateLimiter({ capacity: 10, refillPerSecond: 10 / 60 }));
 
   const handler = async (request: Request): Promise<Response> => {
-    if (request.method !== "POST") {
-      return problem(405, "Use POST to send feedback.", undefined, { allow: "POST" });
-    }
+    const methodResp = checkMethod(request);
+    if (methodResp) return methodResp;
 
-    if (limiter) {
-      const key = options.clientKey ? await options.clientKey(request) : "all";
-      const decision = await limiter.take(key);
-      if (!decision.allowed) {
-        return problem(
-          429,
-          "Too many requests.",
-          { request: [say("request.rateLimited")] },
-          {
-            "retry-after": String(decision.retryAfterSeconds),
-          },
-        );
-      }
-    }
-
-    const mediaType = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-    if (mediaType !== "application/json" && mediaType !== "multipart/form-data") {
-      return problem(415, "Unsupported media type.", { request: [say("request.unsupportedMediaType")] });
-    }
+    const rateResp = await checkRateLimit(request);
+    if (rateResp) return rateResp;
 
     let body: Uint8Array;
+    let mediaType: string;
     try {
-      body = await readLimited(request, limits.maxRequestBytes);
+      const result = await readBodyAndMediaType(request, limits, say);
+      body = result.body;
+      mediaType = result.mediaType;
     } catch (error) {
-      if (error instanceof TooLarge) return problem(413, "Content too large.", { request: [say("request.tooLarge")] });
+      if (error instanceof ContentTooLarge) return problem(413, "Content too large.", { request: [error.say] });
+      if (error instanceof UnsupportedMediaType) return problem(415, "Unsupported media type.", { request: [error.say] });
       throw error;
     }
 
     const raw = await parse(request, body, mediaType);
     if (!raw) return problem(400, "One or more validation errors occurred.", { request: [say("request.malformed")] });
 
+    const context = await buildContext(request);
+    return await submitAndRespond(raw, context);
+  };
+
+  return Object.assign(handler, { service });
+
+  // ---- inner helpers (closures over factory locals) ----
+
+  function checkMethod(request: Request): Response | undefined {
+    if (request.method !== "POST") {
+      return problem(405, "Use POST to send feedback.", undefined, { allow: "POST" });
+    }
+  }
+
+  async function checkRateLimit(request: Request): Promise<Response | undefined> {
+    if (!limiter) return;
+    const key = options.clientKey ? await options.clientKey(request) : "all";
+    const decision = await limiter.take(key);
+    if (!decision.allowed) {
+      return problem(
+        429,
+        "Too many requests.",
+        { request: [say("request.rateLimited")] },
+        { "retry-after": String(decision.retryAfterSeconds) },
+      );
+    }
+  }
+
+  async function readBodyAndMediaType(
+    request: Request,
+    limits: Limits,
+    say: (key: MessageKey) => string,
+  ): Promise<{ body: Uint8Array; mediaType: string }> {
+    const mediaType = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (mediaType !== "application/json" && mediaType !== "multipart/form-data") {
+      throw new UnsupportedMediaType(say("request.unsupportedMediaType"));
+    }
+    try {
+      return { body: await readLimited(request, limits.maxRequestBytes), mediaType };
+    } catch (error) {
+      if (error instanceof TooLarge) {
+        throw new ContentTooLarge(say("request.tooLarge"));
+      }
+      throw error;
+    }
+  }
+
+  async function buildContext(request: Request): Promise<SubmissionContext> {
     const identity = options.identify ? await options.identify(request) : null;
-    const context: SubmissionContext = {
+    return {
       ...identity,
       userAgent: options.storeUserAgent ? request.headers.get("user-agent") : null,
       remoteIp: options.remoteIp ? (options.remoteIp(request) ?? null) : null,
     };
+  }
 
+  async function submitAndRespond(raw: RawSubmission, context: SubmissionContext): Promise<Response> {
     try {
       const result = await service.submit(raw, context);
       if (!result.ok) return problem(400, "One or more validation errors occurred.", result.errors);
@@ -203,7 +239,21 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions): Feedback
       logger.warn("feedback report could not be stored", { error: String(error) });
       return problem(500, "The report could not be stored. Please try again.");
     }
-  };
+  }
+}
 
-  return Object.assign(handler, { service });
+class UnsupportedMediaType extends Error {
+  readonly say: string;
+  constructor(say: string) {
+    super("unsupported_media_type");
+    this.say = say;
+  }
+}
+
+class ContentTooLarge extends Error {
+  readonly say: string;
+  constructor(say: string) {
+    super("content_too_large");
+    this.say = say;
+  }
 }

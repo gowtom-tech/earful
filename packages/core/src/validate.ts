@@ -59,62 +59,88 @@ export function validateFiles(
   say: (key: MessageKey) => string = (key) => formatMessage(DEFAULT_MESSAGES[key], limits),
   policy: FilePolicy = {},
 ): { accepted: AcceptedFile[]; errors: ValidationErrors } {
-  const errors: ValidationErrors = {};
   if (files.length > limits.maxFiles) {
-    errors.files = [say("files.tooMany")];
-    return { accepted: [], errors };
+    return { accepted: [], errors: { files: [say("files.tooMany")] } };
   }
 
+  const result = processFiles(files, limits, say, policy);
+  if (Object.keys(result.errors).length === 0 && result.total > limits.maxTotalFileBytes) {
+    result.errors.files = [say("files.totalTooLarge")];
+  }
+  return Object.keys(result.errors).length === 0
+    ? { accepted: result.accepted, errors: result.errors }
+    : { accepted: [], errors: result.errors };
+}
+
+interface FileProcessResult {
+  accepted: AcceptedFile[];
+  errors: ValidationErrors;
+  total: number;
+}
+
+function processFiles(
+  files: readonly Uint8Array[],
+  limits: Limits,
+  say: (key: MessageKey) => string,
+  policy: FilePolicy,
+): FileProcessResult {
+  const errors: ValidationErrors = {};
   const accepted: AcceptedFile[] = [];
   let videos = 0;
   let total = 0;
   files.forEach((bytes, index) => {
     const key = `files[${index}]`;
-    if (bytes.length === 0) {
-      errors[key] = [say("file.empty")];
-      return;
+    const fileResult = processSingleFile(bytes, key, index, videos, limits, say, policy);
+    if (fileResult.added) {
+      accepted.push(fileResult.added);
+      if (fileResult.kindIsVideo) videos++;
+      total += bytes.length;
+    } else if (fileResult.newErrors) {
+      Object.assign(errors, fileResult.newErrors);
     }
-    const kind = sniffFile(bytes);
-    if (!kind) {
-      errors[key] = [say("file.unsupported")];
-      return;
-    }
-    if (isVideo(kind)) {
-      if (policy.allowVideo === false) {
-        errors[key] = [say("file.videoNotAllowed")];
-        return;
-      }
-      if (bytes.length > limits.maxVideoBytes) {
-        errors[key] = [say("file.videoTooLarge")];
-        return;
-      }
-      videos += 1;
-      if (videos > 1) {
-        errors[key] = [say("file.tooManyVideos")];
-        return;
-      }
-    } else if (bytes.length > limits.maxImageBytes) {
-      errors[key] = [say("file.imageTooLarge")];
-      return;
-    }
-    // Cut what follows the file's end, strip metadata, check the declared size: before anything decodes it.
-    const structure = sanitizeStructure(kind, bytes, limits, {
-      skipDimensionLimits: policy.dangerouslySkipDimensionLimits,
-      allowMetadataTracks: policy.dangerouslyAllowMetadataTracks,
-    });
-    if (!structure.ok) {
-      errors[key] = [say(structure.error)];
-      return;
-    }
-    total += bytes.length;
-    const kept = policy.dangerouslyKeepOriginalFiles ? bytes : structure.bytes;
-    accepted.push({ index, kind, contentType: contentTypeOf(kind), extension: extensionOf(kind), bytes: kept });
   });
+  return { accepted, errors, total };
+}
 
-  if (Object.keys(errors).length === 0 && total > limits.maxTotalFileBytes) {
-    errors.files = [say("files.totalTooLarge")];
+interface SingleFileResult {
+  added?: AcceptedFile;
+  newErrors?: ValidationErrors;
+  kindIsVideo: boolean;
+}
+
+function processSingleFile(
+  bytes: Uint8Array,
+  key: string,
+  index: number,
+  videos: number,
+  limits: Limits,
+  say: (key: MessageKey) => string,
+  policy: FilePolicy,
+): SingleFileResult {
+  if (bytes.length === 0) return { newErrors: { [key]: [say("file.empty")] }, kindIsVideo: false };
+
+  const kind = sniffFile(bytes);
+  if (!kind) return { newErrors: { [key]: [say("file.unsupported")] }, kindIsVideo: false };
+
+  if (isVideo(kind)) {
+    if (policy.allowVideo === false) return { newErrors: { [key]: [say("file.videoNotAllowed")] }, kindIsVideo: true };
+    if (bytes.length > limits.maxVideoBytes) return { newErrors: { [key]: [say("file.videoTooLarge")] }, kindIsVideo: true };
+    if (videos + 1 > 1) return { newErrors: { [key]: [say("file.tooManyVideos")] }, kindIsVideo: true };
+  } else if (bytes.length > limits.maxImageBytes) {
+    return { newErrors: { [key]: [say("file.imageTooLarge")] }, kindIsVideo: false };
   }
-  return Object.keys(errors).length === 0 ? { accepted, errors } : { accepted: [], errors };
+
+  const structure = sanitizeStructure(kind, bytes, limits, {
+    skipDimensionLimits: policy.dangerouslySkipDimensionLimits,
+    allowMetadataTracks: policy.dangerouslyAllowMetadataTracks,
+  });
+  if (!structure.ok) return { newErrors: { [key]: [say(structure.error)] }, kindIsVideo: isVideo(kind) };
+
+  const kept = policy.dangerouslyKeepOriginalFiles ? bytes : structure.bytes;
+  return {
+    added: { index, kind, contentType: contentTypeOf(kind), extension: extensionOf(kind), bytes: kept },
+    kindIsVideo: isVideo(kind),
+  };
 }
 
 /** A same-site path without query or fragment, cut to the limit, or null. */

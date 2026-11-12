@@ -39,42 +39,64 @@ export function turnstileVerifier({
       // Empty token is never verified — no network call.
       if (token.length === 0) return false;
 
-      const params = new URLSearchParams();
-      params.set("secret", secret);
-      params.set("response", token);
-      if (context.remoteIp !== undefined) {
-        params.set("remoteip", context.remoteIp);
-      }
+      const params = buildParams(secret, token, context.remoteIp);
 
-      let response: Response;
-      try {
-        response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: params,
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch {
-        return false;
-      }
+      const response = await fetchWithTimeout("https://challenges.cloudflare.com/turnstile/v0/siteverify", params, timeoutMs, fetch);
+      if (!response) return false;
 
-      let json: unknown;
-      try {
-        json = await response.json();
-      } catch {
-        return false;
-      }
+      const json = await parseJson(response);
+      if (!isValidJson(json)) return false;
+      if (!(json as { success?: unknown }).success) return false;
 
-      if (typeof json !== "object" || json === null) return false;
-      if ((json as { success?: unknown }).success !== true) return false;
-
-      // A token solved on another site (someone embedding your public site key) is refused.
-      if (hostnames !== undefined && hostnames.length > 0) {
-        const hostname = (json as { hostname?: unknown }).hostname;
-        if (typeof hostname !== "string" || !hostnames.includes(hostname)) return false;
-      }
-
-      return true;
+      return verifyHostname(json as Record<string, unknown>, hostnames);
     },
   };
+}
+
+function buildParams(secret: string, token: string, remoteIp?: string): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set("secret", secret);
+  params.set("response", token);
+  if (remoteIp !== undefined) {
+    params.set("remoteip", remoteIp);
+  }
+  return params;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  params: URLSearchParams,
+  timeoutMs: number,
+  fetch: typeof globalThis.fetch,
+): Promise<Response | null> {
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: params,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function parseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function isValidJson(json: unknown): json is Record<string, unknown> {
+  return typeof json === "object" && json !== null;
+}
+
+function verifyHostname(json: Record<string, unknown>, hostnames: string[] | undefined): boolean {
+  if (hostnames !== undefined && hostnames.length > 0) {
+    const hostname = json.hostname;
+    if (typeof hostname !== "string" || !hostnames.includes(hostname)) return false;
+  }
+  return true;
 }
