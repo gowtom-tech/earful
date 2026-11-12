@@ -1,6 +1,7 @@
 package dev.earful.spring;
 
 import dev.earful.ChallengeVerifier;
+import dev.earful.EarfulTelemetry;
 import dev.earful.EventOptions;
 import dev.earful.EventPublisher;
 import dev.earful.EventRelay;
@@ -19,7 +20,9 @@ import dev.earful.servlet.FeedbackServlet;
 import dev.earful.servlet.TriageServlet;
 import dev.earful.slack.SlackNotifier;
 import dev.earful.webhook.WebhookPublisher;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
+import java.time.Clock;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -47,6 +50,10 @@ import org.springframework.context.annotation.Configuration;
  * earful.events.source} is then required, and the store must have an outbox: startup fails rather
  * than lose events. With earful-webhook on the classpath, {@code earful.events.webhook.url} and
  * {@code .secret} add a {@link WebhookPublisher}.
+ *
+ * <p>Telemetry (docs/telemetry.md): the service, the triage API and the relay send their spans and
+ * metrics to the application's {@link OpenTelemetry} bean when there is one, else to {@code
+ * GlobalOpenTelemetry}; each event carries the trace of the span current when it is written.
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -65,6 +72,7 @@ public class EarfulAutoConfiguration {
             ObjectProvider<FileScanner> scanner,
             ObjectProvider<ChallengeVerifier> challenge,
             ObjectProvider<EventPublisher> publishers,
+            ObjectProvider<OpenTelemetry> openTelemetry,
             EarfulProperties properties) {
         FeedbackService.Builder builder =
                 FeedbackService.builder(withEvents(store, publishers, properties))
@@ -75,6 +83,7 @@ public class EarfulAutoConfiguration {
         dispatcher.ifAvailable(builder::dispatcher);
         scanner.ifAvailable(builder::scanner);
         challenge.ifAvailable(builder::challenge);
+        openTelemetry.ifAvailable(builder::openTelemetry);
         return builder.build();
     }
 
@@ -116,11 +125,13 @@ public class EarfulAutoConfiguration {
             TriageStore store,
             ObjectProvider<FileStore> files,
             ObjectProvider<EventPublisher> publishers,
+            ObjectProvider<OpenTelemetry> openTelemetry,
             EarfulProperties properties) {
         // With publishers it is an OutboxStore, so a triage store still.
         TriageStore triage = (TriageStore) withEvents(store, publishers, properties);
         TriageServlet.Builder builder = TriageServlet.builder(triage).files(files.getIfAvailable());
         properties.getTriage().getTokens().forEach(builder::token);
+        openTelemetry.ifAvailable(builder::openTelemetry);
         String path = properties.getTriage().getPath();
         ServletRegistrationBean<TriageServlet> bean =
                 new ServletRegistrationBean<>(
@@ -138,7 +149,15 @@ public class EarfulAutoConfiguration {
             ObjectProvider<EventPublisher> publishers,
             EarfulProperties properties) {
         List<EventPublisher> all = publishers.orderedStream().toList();
-        return all.isEmpty() ? store : EventingStore.wrap(store, all, eventOptions(properties));
+        // Each event carries the trace it was written in (EarfulTelemetry::currentTraceContext).
+        return all.isEmpty()
+                ? store
+                : EventingStore.wrap(
+                        store,
+                        all,
+                        eventOptions(properties),
+                        Clock.systemUTC(),
+                        EarfulTelemetry::currentTraceContext);
     }
 
     private static EventOptions eventOptions(EarfulProperties properties) {
@@ -162,10 +181,13 @@ public class EarfulAutoConfiguration {
     public EventRelay earfulEventRelay(
             FeedbackStore store,
             ObjectProvider<EventPublisher> publishers,
+            ObjectProvider<OpenTelemetry> openTelemetry,
             EarfulProperties properties) {
-        return EventRelay.builder(
-                        store, publishers.orderedStream().toList(), eventOptions(properties))
-                .build();
+        EventRelay.Builder builder =
+                EventRelay.builder(
+                        store, publishers.orderedStream().toList(), eventOptions(properties));
+        openTelemetry.ifAvailable(builder::openTelemetry);
+        return builder.build();
     }
 
     /** Slack, only when earful-slack is on the classpath (it is an optional dependency). */
