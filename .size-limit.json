@@ -7,7 +7,7 @@
   {
     "name": "@earful/widget/auto",
     "path": "packages/widget/dist/auto.js",
-    "limit": "7.2 kB"
+    "limit": "7.3 kB"
   },
   {
     "name": "@earful/widget, every export",
@@ -21,6 +21,6 @@
       "react",
       "react-dom"
     ],
-    "limit": "7.6 kB"
+    "limit": "7.7 kB"
   }
 ]

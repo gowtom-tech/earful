@@ -76,6 +76,19 @@ type Capture = "none" | "screenshot" | "recording";
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
 
+type HtmlPolicy = { createHTML(html: string): string };
+let htmlPolicy: HtmlPolicy | undefined;
+/**
+ * The template, through a Trusted Types policy named "earful" where the page enforces them
+ * (require-trusted-types-for 'script'). Created once: a second policy of one name is refused. The
+ * template is fixed text, never visitor or server text.
+ */
+function trustedTemplate(): string {
+  const tt = (globalThis as { trustedTypes?: { createPolicy(name: string, rules: HtmlPolicy): HtmlPolicy } }).trustedTypes;
+  htmlPolicy ??= tt?.createPolicy("earful", { createHTML: (html) => html });
+  return htmlPolicy ? htmlPolicy.createHTML(TEMPLATE) : TEMPLATE;
+}
+
 const TEMPLATE = `
 <button type="button" part="tab" class="tab" data-tab></button>
 <div part="backdrop" class="backdrop" data-backdrop hidden></div>
@@ -215,11 +228,17 @@ export class EarfulElement extends ElementBase {
 
   #build() {
     this.#built = true;
-    const style = document.createElement("style");
-    style.textContent = STYLES;
+    // A constructed stylesheet is not inline style, so a strict CSP (style-src 'self') keeps it; the
+    // panel's hiding during capture and the honeypot's hiding depend on it. <style> is the fallback.
+    const root = this.#root as Partial<ShadowRoot> & ShadowRoot;
+    if (root.adoptedStyleSheets) {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(STYLES);
+      root.adoptedStyleSheets = [sheet];
+    } else root.append(Object.assign(document.createElement("style"), { textContent: STYLES }));
     const template = document.createElement("template");
-    template.innerHTML = TEMPLATE;
-    this.#root.append(style, template.content.cloneNode(true));
+    template.innerHTML = trustedTemplate();
+    this.#root.append(template.content.cloneNode(true));
 
     this.#q("[data-tab]").addEventListener("click", () => this.open());
     this.#q("[data-close]").addEventListener("click", () => this.close());
