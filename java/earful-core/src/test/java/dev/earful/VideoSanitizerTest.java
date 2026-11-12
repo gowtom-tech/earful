@@ -1,6 +1,7 @@
 package dev.earful;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.management.ManagementFactory;
@@ -216,6 +217,54 @@ class VideoSanitizerTest {
         byte[] out = new byte[head.length + samples];
         System.arraycopy(head, 0, out, 0, head.length);
         return out;
+    }
+
+    /**
+     * The review's CPU file: 60 000 empty top-level mdat boxes and a track listing 900 000 chunk
+     * offsets. Deciding which mdat boxes hold samples rebuilt the sorted offsets for every one of
+     * them (69 s); sorted once, it takes well under a second.
+     */
+    @Test
+    void many_mdat_boxes_and_offsets_take_linear_time() {
+        int mdats = 60_000;
+        int offsets = 900_000;
+        byte[] ftyp = box("ftyp", ascii("isom"), u32(0), ascii("isom"));
+        int dataStart = ftyp.length + 8;
+        byte[] avc1 =
+                box(
+                        "avc1",
+                        new byte[6],
+                        new byte[] {0, 1},
+                        new byte[16],
+                        new byte[] {0, 64, 0, 64},
+                        new byte[50]);
+        ByteBuffer stco = ByteBuffer.allocate(4 + 4 * offsets).putInt(offsets);
+        for (int i = 0; i < offsets; i++) {
+            stco.putInt(dataStart);
+        }
+        byte[] bulk =
+                box(
+                        "trak",
+                        full("tkhd", new byte[80]),
+                        box(
+                                "mdia",
+                                full("hdlr", new byte[4], ascii("soun"), new byte[12]),
+                                box("minf", box("stbl", full("stco", stco.array())))));
+        byte[] input =
+                concat(
+                        ftyp,
+                        box("mdat", new byte[16]),
+                        concat(
+                                java.util.Collections.nCopies(mdats, box("mdat"))
+                                        .toArray(new byte[0][])),
+                        box("moov", track("vide", avc1, 16, dataStart), bulk));
+        SanitizeOutcome outcome =
+                assertTimeoutPreemptively(
+                        java.time.Duration.ofSeconds(10),
+                        () ->
+                                StructuralSanitizer.sanitize(
+                                        FileKind.MP4, input, FeedbackLimits.DEFAULT, false, false));
+        assertThat(outcome.error()).isNull();
     }
 
     @ParameterizedTest

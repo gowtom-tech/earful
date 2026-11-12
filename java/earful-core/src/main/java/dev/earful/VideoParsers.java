@@ -381,8 +381,9 @@ final class VideoParsers {
         long[] regionStarts = new long[regionCount];
         for (int i = 0; i < regionCount; i++) regionStarts[i] = regionsTrimmed[i][0];
 
-        long[][] media = new long[boxes.size() * 2][];
-        int mediaCount = 0;
+        // Every run of every video and sound track, however many: a cap here would let a
+        // metadata run overlap media unnoticed.
+        List<long[]> media = new ArrayList<>();
         for (Mp4Track t : tracks) {
             if (!"vide".equals(t.handler) && !"soun".equals(t.handler)) continue;
             Optional<List<Mp4Run>> runs = trackRuns(output, t, mdatBytes);
@@ -390,16 +391,14 @@ final class VideoParsers {
             for (Mp4Run r : runs.get()) {
                 if (r.end <= r.start) continue;
                 if (!inside(regionsTrimmed, regionStarts, r.start, r.end)) return false;
-                if (mediaCount < media.length) {
-                    media[mediaCount] = new long[] {r.start, r.end};
-                    mediaCount++;
-                }
+                media.add(new long[] {r.start, r.end});
             }
         }
-        long[][] mediaTrimmed = Arrays.copyOf(media, mediaCount);
+        long[][] mediaTrimmed = media.toArray(new long[0][]);
+        int mediaCount = mediaTrimmed.length;
 
         // Sort media by start
-        Arrays.sort(mediaTrimmed, 0, mediaCount, (a, b) -> Long.compare(a[0], b[0]));
+        Arrays.sort(mediaTrimmed, (a, b) -> Long.compare(a[0], b[0]));
         long[][] merged = new long[mediaCount][];
         int mergedCount = 0;
         for (int mi = 0; mi < mediaCount; mi++) {
@@ -415,8 +414,8 @@ final class VideoParsers {
         long[] mergedStarts = new long[mergedCount];
         for (int i = 0; i < mergedCount; i++) mergedStarts[i] = mergedTrimmed[i][0];
 
-        long[][] toZero = new long[metadata.size() * 2][];
-        int toZeroCount = 0;
+        // Every run of every metadata track: a GoPro writes one GPMF chunk a second.
+        List<long[]> toZero = new ArrayList<>();
         for (Mp4Track t : metadata) {
             Optional<List<Mp4Run>> runs = trackRuns(output, t, mdatBytes);
             if (runs.isEmpty()) return false;
@@ -425,15 +424,11 @@ final class VideoParsers {
                 if (!inside(regionsTrimmed, regionStarts, r.start, r.end)) return false;
                 int before = lastStartingAtOrBefore(mergedStarts, r.end - 1);
                 if (before >= 0 && mergedTrimmed[before][1] > r.start) return false;
-                if (toZeroCount < toZero.length) {
-                    toZero[toZeroCount] = new long[] {r.start, r.end};
-                    toZeroCount++;
-                }
+                toZero.add(new long[] {r.start, r.end});
             }
         }
-        long[][] toZeroTrimmed = Arrays.copyOf(toZero, toZeroCount);
 
-        for (long[] s : toZeroTrimmed) {
+        for (long[] s : toZero) {
             Arrays.fill(output, (int) s[0], (int) s[1], (byte) 0);
         }
         return true;
@@ -488,7 +483,8 @@ final class VideoParsers {
         }
 
         // Determine which mdat boxes are kept
-        state.offsets.sort(null);
+        // Sorted once: rebuilding this per mdat made a file of many mdat boxes quadratic.
+        long[] offsets = state.offsets.stream().mapToLong(Long::longValue).sorted().toArray();
         boolean[] kept = new boolean[boxes.size()];
         for (int i = 0; i < boxes.size(); i++) {
             Mp4Box box = boxes.get(i);
@@ -498,7 +494,6 @@ final class VideoParsers {
                 continue;
             }
             long dataStart = (long) box.start + box.header;
-            long[] offsets = state.offsets.stream().mapToLong(Long::longValue).toArray();
             int lo = 0;
             int hi = offsets.length;
             while (lo < hi) {

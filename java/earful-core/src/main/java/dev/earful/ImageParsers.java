@@ -629,10 +629,11 @@ final class ImageParsers {
                 throw Binary.malformed();
             }
             if ((count + 1) * 3 > chunkTypes.length) {
+                // Copied, not replaced: an animation has a chunk per frame.
                 int newCap = chunkTypes.length * 2;
-                chunkTypes = new long[newCap];
-                chunkStarts = new long[newCap];
-                chunkSizes = new long[newCap];
+                chunkTypes = java.util.Arrays.copyOf(chunkTypes, newCap);
+                chunkStarts = java.util.Arrays.copyOf(chunkStarts, newCap);
+                chunkSizes = java.util.Arrays.copyOf(chunkSizes, newCap);
             }
             chunkTypes[count * 3] = Binary.u32be(b, (int) pos);
             chunkStarts[count * 3 + 1] = pos + 8;

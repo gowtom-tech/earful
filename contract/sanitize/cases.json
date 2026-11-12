@@ -232,6 +232,14 @@
     "note": "An animation keeps ANIM and its frames, loses its EXIF."
   },
   {
+    "name": "webp-animated-many-frames",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An animation of 20 frames keeps them all."
+  },
+  {
     "name": "webp-appended",
     "kind": "webp",
     "expect": "ok",
@@ -542,6 +550,14 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "A GoPro GPMF (gpmd) track: its samples are zeroed, the video kept."
+  },
+  {
+    "name": "mp4-gpmd-many-chunks",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A GPMF track in 10 chunks, one a second as a GoPro writes it: every chunk is zeroed."
   },
   {
     "name": "mp4-gpmd-allowed",

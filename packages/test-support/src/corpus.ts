@@ -640,6 +640,13 @@ export function corpus(): CorpusCase[] {
     note: "An animation keeps ANIM and its frames, loses its EXIF.",
     input: riff(vp8x(0x0a, 16, 8), riffChunk("ANIM", [0, 0, 0, 0, 0, 0]), anmf(16, 8), anmf(8, 8), riffChunk("EXIF", exif(1).subarray(10))),
   });
+  add({
+    name: "webp-animated-many-frames",
+    kind: "webp",
+    expect: "ok",
+    note: "An animation of 20 frames keeps them all.",
+    input: riff(vp8x(0x0a, 16, 8), riffChunk("ANIM", [0, 0, 0, 0, 0, 0]), ...Array.from({ length: 20 }, () => anmf(16, 8))),
+  });
   add({ name: "webp-appended", kind: "webp", expect: "ok", note: "Bytes after the RIFF size are cut.", input: cat(riff(vp8(16, 8)), ZIP) });
   {
     const whole = riff(vp8(16, 8));
@@ -1014,6 +1021,27 @@ export function corpus(): CorpusCase[] {
     note: "A GoPro GPMF (gpmd) track: its samples are zeroed, the video kept.",
     input: withGps(gpsTrack("meta", "gpmd")),
   });
+  {
+    // A GoPro writes one GPMF chunk per second: every one is zeroed, however many there are.
+    const chunks = 10;
+    const mdat = box(
+      "mdat",
+      filler(32, 8),
+      ...Array.from({ length: chunks }, (_, i) => enc(`+53.349-6.26/G${String(i).padStart(2, "0")}`) /* 16 bytes, one sample */),
+    );
+    const track = gpsTrack("meta", "gpmd", {
+      sizes: Array(chunks).fill(16),
+      chunks: Array.from({ length: chunks }, (_, i) => ref(0, 32 + 16 * i)),
+      perChunk: 1,
+    });
+    add({
+      name: "mp4-gpmd-many-chunks",
+      kind: "mp4",
+      expect: "ok",
+      note: "A GPMF track in 10 chunks, one a second as a GoPro writes it: every chunk is zeroed.",
+      input: mp4(ftyp("isom"), box("moov", mvhd(), videoWithSamples, track), mdat),
+    });
+  }
   add({
     name: "mp4-gpmd-allowed",
     kind: "mp4",
