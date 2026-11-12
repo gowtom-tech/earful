@@ -5,36 +5,36 @@ services:
   postgres:
     image: postgres:18-alpine
     environment: { POSTGRES_PASSWORD: feedback, POSTGRES_DB: feedback }
-    ports: ["54329:5432"]
+    ports: ["127.0.0.1:54329:5432"]
   mongo:
     image: mongo:9
-    ports: ["27217:27017"]
+    ports: ["127.0.0.1:27217:27017"]
   # The wire version (8) Azure Cosmos DB for MongoDB speaks; the event outbox must work on it.
   mongo42:
     image: mongo:4.2.24
-    ports: ["27242:27017"]
+    ports: ["127.0.0.1:27242:27017"]
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:3.37.0
     command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
-    ports: ["10200:10000"]
+    ports: ["127.0.0.1:10200:10000"]
   s3:
     image: adobe/s3mock:5.2.3
-    ports: ["9200:9090"]
+    ports: ["127.0.0.1:9200:9090"]
   clamav:
     # Multi-arch (amd64, arm64). Ships signatures; clamd needs ~30-60 s to load them before it answers.
     image: clamav/clamav-debian:1.5.3
     environment: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
-    ports: ["33310:3310"]
+    ports: ["127.0.0.1:33310:3310"]
   # Event publishers over AMQP 1.0 (pnpm test:adapters, dotnet IntegrationTests).
   rabbitmq:
     image: rabbitmq:4.4.0-management-alpine
     environment: { RABBITMQ_DEFAULT_USER: earful, RABBITMQ_DEFAULT_PASS: earful }
-    ports: ["56782:5672", "15782:15672"]
+    ports: ["127.0.0.1:56782:5672", "127.0.0.1:15782:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, retries: 30 }
   artemis:
     image: apache/activemq-artemis:2.44.0
     environment: { ARTEMIS_USER: earful, ARTEMIS_PASSWORD: earful }
-    ports: ["56792:5672"]
+    ports: ["127.0.0.1:56792:5672"]
   # The Azure Service Bus emulator and the SQL it keeps its state in (both run on amd64 and arm64).
   sqledge:
     image: mcr.microsoft.com/azure-sql-edge:2.0.0
@@ -43,10 +43,10 @@ services:
     image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
     environment: { ACCEPT_EULA: "Y", SQL_SERVER: sqledge, MSSQL_SA_PASSWORD: "Earful-Test-Passw0rd!" }
     volumes: ["./docker/servicebus/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro"]
-    ports: ["56802:5672"]
+    ports: ["127.0.0.1:56802:5672"]
     depends_on: [sqledge]
   # SQS and SNS for the AWS event publishers. 4.9 runs without a LocalStack account.
   localstack:
     image: localstack/localstack:4.14.0
     environment: { SERVICES: "sqs,sns" }
-    ports: ["4866:4566"]
+    ports: ["127.0.0.1:4866:4566"]
