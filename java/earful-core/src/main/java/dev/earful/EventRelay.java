@@ -1,5 +1,16 @@
 package dev.earful;
 
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.ObservableDoubleGauge;
+import io.opentelemetry.api.metrics.ObservableLongGauge;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapGetter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -10,6 +21,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -59,6 +71,8 @@ public final class EventRelay implements AutoCloseable {
     /** A publish that failed: what to record, and what to log. */
     private record Failure(String message, @Nullable Throwable cause) {}
 
+    private static final AttributeKey<String> PUBLISHER = AttributeKey.stringKey("publisher");
+
     private final OutboxStore store;
     private final List<EventPublisher> publishers;
     private final EventOptions options;
@@ -71,6 +85,13 @@ public final class EventRelay implements AutoCloseable {
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final CountDownLatch stopSignal = new CountDownLatch(1);
     private final List<Thread> loops = new CopyOnWriteArrayList<>();
+    private final Telemetry telemetry;
+
+    /** The stats last read, per publisher, which the gauges report. */
+    private final Map<String, OutboxStats> lastStats = new ConcurrentHashMap<>();
+
+    /** Unregisters each gauge. */
+    private final List<Runnable> gauges;
 
     private EventRelay(Builder b) {
         this.store = EventingStore.requireOutbox(b.store, b.publishers);
@@ -82,6 +103,53 @@ public final class EventRelay implements AutoCloseable {
         this.sleeper = given != null ? given : this::waitForStop;
         this.onStats = b.onStats;
         this.logger = b.logger;
+        this.telemetry = b.telemetry;
+        this.gauges = registerGauges(telemetry.meter());
+    }
+
+    /**
+     * The gauges {@code earful.events.pending}, {@code .dead} and {@code .oldest_pending_age}, by
+     * publisher, from the stats last read; registered once, on the OpenTelemetry the relay was
+     * built with (the global one as it is then, by default).
+     */
+    private List<Runnable> registerGauges(Meter meter) {
+        ObservableLongGauge pending =
+                meter.gaugeBuilder("earful.events.pending")
+                        .ofLongs()
+                        .setDescription("Deliveries not made yet.")
+                        .buildWithCallback(
+                                m -> lastStats.forEach((p, s) -> m.record(s.pending(), tag(p))));
+        ObservableLongGauge dead =
+                meter.gaugeBuilder("earful.events.dead")
+                        .ofLongs()
+                        .setDescription("Dead deliveries waiting for a re-drive.")
+                        .buildWithCallback(
+                                m -> lastStats.forEach((p, s) -> m.record(s.dead(), tag(p))));
+        ObservableDoubleGauge age =
+                meter.gaugeBuilder("earful.events.oldest_pending_age")
+                        .setUnit("s")
+                        .setDescription("Age of the oldest delivery not made yet.")
+                        .buildWithCallback(
+                                m -> lastStats.forEach((p, s) -> m.record(ageOf(s), tag(p))));
+        return List.of(pending::close, dead::close, age::close);
+    }
+
+    private double ageOf(OutboxStats stats) {
+        Instant oldest = stats.oldestPendingAt();
+        return oldest == null ? 0.0 : Duration.between(oldest, clock.instant()).toMillis() / 1000.0;
+    }
+
+    private static Attributes tag(String publisher) {
+        return Attributes.of(PUBLISHER, publisher);
+    }
+
+    private void count(String counter, String description, EventPublisher publisher) {
+        telemetry
+                .meter()
+                .counterBuilder(counter)
+                .setDescription(description)
+                .build()
+                .add(1, tag(publisher.name()));
     }
 
     /**
@@ -147,7 +215,9 @@ public final class EventRelay implements AutoCloseable {
     public Map<String, OutboxStats> stats() {
         Map<String, OutboxStats> stats = new LinkedHashMap<>();
         for (EventPublisher p : publishers) {
-            stats.put(p.name(), store.outboxStats(p.name()));
+            OutboxStats current = store.outboxStats(p.name());
+            stats.put(p.name(), current);
+            lastStats.put(p.name(), current);
         }
         return Collections.unmodifiableMap(stats);
     }
@@ -169,12 +239,14 @@ public final class EventRelay implements AutoCloseable {
 
     /**
      * Stops: passes in progress hand back what they leased but had not sent, without spending an
-     * attempt, and the loops end. Waits for them, at most a publish timeout each.
+     * attempt, and the loops end. Waits for them, at most a publish timeout each. Its gauges stop
+     * reporting.
      */
     @Override
     public void close() {
         stopping.set(true);
         stopSignal.countDown();
+        gauges.forEach(Runnable::run);
         for (Thread loop : loops) {
             try {
                 loop.join();
@@ -274,22 +346,73 @@ public final class EventRelay implements AutoCloseable {
     }
 
     private Outcome publishOne(EventPublisher publisher, ClaimedDelivery delivery) {
-        OutboxEntry e = delivery.entry();
-        Failure failure =
-                send(publisher, new OutboxEvent(e.eventId(), e.type(), e.reportId(), e.payload()));
+        Failure failure = sendInSpan(publisher, delivery.entry());
         return failure == null
                 ? recordSuccess(publisher, delivery)
                 : recordFailure(publisher, delivery, failure);
     }
 
+    /**
+     * One producer span per delivery, a child of the trace the event carries (its traceparent): the
+     * delivery sits in the visitor's trace, however much later the relay sends it.
+     */
+    private @Nullable Failure sendInSpan(EventPublisher publisher, OutboxEntry e) {
+        Span span =
+                telemetry.start("earful.event.deliver", SpanKind.PRODUCER, traceOf(e.payload()));
+        span.setAttribute("messaging.system", "earful");
+        span.setAttribute("messaging.operation.type", "send");
+        span.setAttribute("messaging.destination.name", publisher.name());
+        span.setAttribute("messaging.message.id", e.eventId());
+        span.setAttribute("earful.event.type", e.type());
+        span.setAttribute("earful.report.id", e.reportId().toString());
+        try {
+            Failure failure =
+                    send(
+                            publisher,
+                            new OutboxEvent(e.eventId(), e.type(), e.reportId(), e.payload()),
+                            Context.current().with(span));
+            if (failure != null) {
+                Telemetry.fail(span, failure.message());
+            }
+            return failure;
+        } finally {
+            span.end();
+        }
+    }
+
+    /**
+     * The trace an event carries (its CloudEvents traceparent and tracestate) as a parent; the root
+     * context when it has none, so the delivery never joins whatever trace happens to be current.
+     */
+    private static Context traceOf(String payload) {
+        Object event;
+        try {
+            event = EventJsonReader.parse(payload);
+        } catch (IllegalArgumentException e) {
+            // Not JSON: an event type of someone else's, delivered in a trace of its own.
+            return Context.root();
+        }
+        if (!(event instanceof Map<?, ?> fields)) {
+            return Context.root();
+        }
+        return W3CTraceContextPropagator.getInstance()
+                .extract(Context.root(), fields, TRACE_FIELDS);
+    }
+
+    /** Reads the string fields traceparent and tracestate of a parsed event. */
+    private static final TextMapGetter<Map<?, ?>> TRACE_FIELDS =
+            (carrier, key) ->
+                    carrier != null && carrier.get(key) instanceof String value ? value : null;
+
     /** Publishes on a thread of its own, interrupted at the publish timeout; null when accepted. */
-    private @Nullable Failure send(EventPublisher publisher, OutboxEvent event) {
+    private @Nullable Failure send(EventPublisher publisher, OutboxEvent event, Context context) {
         FutureTask<@Nullable Void> task =
                 new FutureTask<>(
-                        () -> {
-                            publisher.publish(event);
-                            return null;
-                        });
+                        context.wrap(
+                                () -> {
+                                    publisher.publish(event);
+                                    return null;
+                                }));
         Thread.ofVirtual().name("earful-publish-" + publisher.name()).start(task);
         Duration timeout = options.publishTimeout();
         try {
@@ -322,6 +445,7 @@ public final class EventRelay implements AutoCloseable {
         String eventId = delivery.entry().eventId();
         try {
             if (store.markDelivered(eventId, publisher.name(), delivery.lease(), clock.instant())) {
+                count("earful.events.delivered", "Events accepted by a publisher.", publisher);
                 return Outcome.DELIVERED;
             }
             leaseLost(publisher, eventId);
@@ -352,6 +476,7 @@ public final class EventRelay implements AutoCloseable {
             leaseLost(publisher, eventId);
             return Outcome.RELEASED;
         }
+        count("earful.events.dead_lettered", "Deliveries given up on.", publisher);
         logger.log(
                 System.Logger.Level.ERROR,
                 "Earful gave up on event "
@@ -382,6 +507,7 @@ public final class EventRelay implements AutoCloseable {
             leaseLost(publisher, eventId);
             return Outcome.RELEASED;
         }
+        count("earful.events.failed", "Failed deliveries that will be retried.", publisher);
         logger.log(
                 System.Logger.Level.WARNING,
                 "Earful event "
@@ -428,6 +554,7 @@ public final class EventRelay implements AutoCloseable {
         @Nullable Sleeper sleeper;
         Consumer<Map<String, OutboxStats>> onStats = stats -> {};
         System.Logger logger = System.getLogger("dev.earful");
+        Telemetry telemetry = new Telemetry(null);
 
         Builder(
                 FeedbackStore store,
@@ -465,6 +592,15 @@ public final class EventRelay implements AutoCloseable {
          */
         public Builder onStats(Consumer<Map<String, OutboxStats>> onStats) {
             this.onStats = onStats;
+            return this;
+        }
+
+        /**
+         * The OpenTelemetry for the delivery spans and the earful.events.* instruments; by default
+         * {@code GlobalOpenTelemetry} as it is when built. The gauges are registered on it once.
+         */
+        public Builder openTelemetry(OpenTelemetry openTelemetry) {
+            this.telemetry = new Telemetry(openTelemetry);
             return this;
         }
 

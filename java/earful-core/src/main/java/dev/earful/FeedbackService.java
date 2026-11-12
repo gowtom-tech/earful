@@ -596,6 +596,16 @@ public final class FeedbackService {
             return this;
         }
 
+        /**
+         * Where its spans and metrics go (docs/telemetry.md); without one, {@code
+         * GlobalOpenTelemetry} as it is at each report, a no-op until the application registers an
+         * SDK.
+         */
+        public Builder openTelemetry(OpenTelemetry openTelemetry) {
+            this.openTelemetry = openTelemetry;
+            return this;
+        }
+
         /** When notifications go out; a background {@link NotificationQueue} by default. */
         public Builder dispatcher(NotificationDispatcher dispatcher) {
             this.dispatcher = dispatcher;
@@ -661,16 +671,6 @@ public final class FeedbackService {
          */
         public Builder logger(System.Logger logger) {
             this.logger = logger;
-            return this;
-        }
-
-        /**
-         * Where its spans and metrics go (docs/telemetry.md); without one, {@code
-         * GlobalOpenTelemetry} as it is at each report, a no-op until the application registers an
-         * SDK.
-         */
-        public Builder openTelemetry(OpenTelemetry openTelemetry) {
-            this.openTelemetry = openTelemetry;
             return this;
         }
 
