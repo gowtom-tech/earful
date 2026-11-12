@@ -560,6 +560,25 @@ class AttachmentPipelineTest {
     }
 
     @Test
+    void logs_an_error_at_startup_for_each_dangerous_setting() {
+        FeedbackService.builder(new MemoryFeedbackStore())
+                .attachments(new AttachmentOptions(true, true, false, true, true))
+                .scanner(new FixedScanner(FileScanner.Verdict.CLEAN))
+                .logger(log)
+                .build();
+        assertThat(log.hasError("dangerouslyKeepOriginalFiles is on")).isTrue();
+        assertThat(log.hasError("dangerouslyFailOpenOnScanError is on")).isTrue();
+        assertThat(log.hasError("dangerouslyAllowMetadataTracks is on")).isTrue();
+        assertThat(log.hasError("dangerouslySkipDimensionLimits")).isFalse();
+    }
+
+    @Test
+    void logs_nothing_dangerous_by_default() {
+        FeedbackService.builder(new MemoryFeedbackStore()).logger(log).build();
+        assertThat(log.lines).noneMatch(l -> l.getValue().contains("DANGER"));
+    }
+
+    @Test
     void scans_time_out_after_30_seconds_by_default_and_never_after_zero() {
         assertThat(AttachmentOptions.DEFAULT.scanTimeout())
                 .isEqualTo(java.time.Duration.ofSeconds(30));

@@ -8,7 +8,6 @@ import dev.earful.testing.MemoryFileStore;
 import dev.earful.testing.RecordingNotifier;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -458,8 +457,8 @@ class ServiceTest {
 
     @Test
     void allows_a_burst_then_refills() {
-        var clock = new FixedClock(Instant.parse("2026-01-01T00:00:00Z"));
-        var limiter = new TokenBucketRateLimiter(2, 0.5, 10_000, clock);
+        var nanos = new java.util.concurrent.atomic.AtomicLong(123_456_789);
+        var limiter = new TokenBucketRateLimiter(2, 0.5, 10_000, nanos::get);
 
         assertThat(limiter.take("a").allowed()).isTrue();
         assertThat(limiter.take("a").allowed()).isTrue();
@@ -470,15 +469,24 @@ class ServiceTest {
         assertThat(limiter.take("b").allowed()).isTrue();
 
         // Advance 2 seconds → 1 token refilled for "a".
-        clock.advance(java.time.Duration.ofSeconds(2));
+        nanos.addAndGet(2_000_000_000L);
         assertThat(limiter.take("a").allowed()).isTrue();
     }
 
     @Test
+    void a_time_source_going_back_neither_drains_nor_refills() {
+        var nanos = new java.util.concurrent.atomic.AtomicLong(10_000_000_000L);
+        var limiter = new TokenBucketRateLimiter(1, 1, 10_000, nanos::get);
+        assertThat(limiter.take("a").allowed()).isTrue();
+        nanos.addAndGet(-5_000_000_000L);
+        var refused = limiter.take("a");
+        assertThat(refused.allowed()).isFalse();
+        assertThat(refused.retryAfterSeconds()).isEqualTo(1);
+    }
+
+    @Test
     void forgets_least_recently_used_keys() {
-        var limiter =
-                new TokenBucketRateLimiter(
-                        1, 0, 2, new FixedClock(Instant.parse("2026-01-01T00:00:00Z")));
+        var limiter = new TokenBucketRateLimiter(1, 0, 2, () -> 0L);
 
         limiter.take("a");
         limiter.take("b");
@@ -580,34 +588,6 @@ class ServiceTest {
         @Override
         public void send(FeedbackNotification notification) {
             throw new RuntimeException("boom");
-        }
-    }
-
-    /** A clock that can be advanced programmatically. */
-    private static class FixedClock extends Clock {
-        private Instant time;
-
-        FixedClock(Instant instant) {
-            this.time = instant;
-        }
-
-        void advance(java.time.Duration delta) {
-            time = time.plus(delta);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Instant instant() {
-            return time;
         }
     }
 }

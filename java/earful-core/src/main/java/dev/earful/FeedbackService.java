@@ -56,6 +56,7 @@ public final class FeedbackService {
         this.notifyTimeout = builder.notifyTimeout;
         this.clock = builder.clock;
         this.logger = builder.logger;
+        AttachmentWarnings.log(attachments, logger);
     }
 
     /** The limits in force. */
@@ -73,6 +74,9 @@ public final class FeedbackService {
      * endpoint answers 500).
      */
     public SubmitResult submit(RawSubmission raw, SubmissionContext context) {
+        // Before anything is stored: a null found later would leave files without a report.
+        java.util.Objects.requireNonNull(raw, "raw");
+        java.util.Objects.requireNonNull(context, "context (SubmissionContext.ANONYMOUS for none)");
         // The honeypot: a field people never see. Filled, it is a bot: it gets the usual answer
         // (so it learns nothing), and nothing is stored, notified or published.
         if (raw.website() != null && !raw.website().isBlank()) {
@@ -239,17 +243,22 @@ public final class FeedbackService {
         if (files == null) {
             return new Stored(List.of(), true);
         }
+        List<StoredFile> saved = null;
         try {
-            return new Stored(files.save(id, kept), false);
-        } catch (RuntimeException e) {
+            saved = files.save(id, kept);
+            return new Stored(saved, false);
+        } catch (Exception e) { // checked ones too: a Kotlin or Lombok store can throw them
             logger.log(
                     System.Logger.Level.WARNING,
                     "Feedback files could not be stored; keeping report " + id + " without them",
                     e);
-            // A store that failed partway may have kept some: none may outlive the report's record
-            // of them.
-            removeFiles(id, kept);
             return new Stored(List.of(), true);
+        } finally {
+            // A store that failed partway (with anything, an Error included) may have kept some:
+            // none may outlive the report's record of them.
+            if (saved == null) {
+                removeFiles(id, kept);
+            }
         }
     }
 
@@ -279,13 +288,15 @@ public final class FeedbackService {
      * go.
      */
     private void saveReport(FeedbackReport report, List<AcceptedFile> kept) {
+        boolean saved = false;
         try {
             store.save(report);
-        } catch (RuntimeException e) {
-            if (!report.files().isEmpty()) {
+            saved = true;
+        } finally {
+            // Whatever stopped it (a checked exception or an Error included), its files go.
+            if (!saved && !report.files().isEmpty()) {
                 removeFiles(report.id(), kept);
             }
-            throw e;
         }
     }
 
@@ -309,7 +320,7 @@ public final class FeedbackService {
             logger.log(
                     System.Logger.Level.DEBUG,
                     "This file store cannot delete; nothing to clean up with (" + id + ")");
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             logger.log(
                     System.Logger.Level.WARNING,
                     "Feedback files could not be cleaned up (" + id + ")",

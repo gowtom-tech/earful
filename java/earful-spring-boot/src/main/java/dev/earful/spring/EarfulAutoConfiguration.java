@@ -14,7 +14,6 @@ import dev.earful.TriageStore;
 import dev.earful.servlet.FeedbackServlet;
 import dev.earful.servlet.TriageServlet;
 import dev.earful.slack.SlackNotifier;
-import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -78,8 +77,7 @@ public class EarfulAutoConfiguration {
                                         new TokenBucketRateLimiter(
                                                 limit.getCapacity(),
                                                 limit.getPerMinute() / 60,
-                                                10_000,
-                                                Clock.systemUTC()))
+                                                10_000))
                         : null;
         FeedbackServlet servlet =
                 FeedbackServlet.builder(service)

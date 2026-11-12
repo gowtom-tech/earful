@@ -43,6 +43,73 @@ class SubmitCleanupTest {
                 null);
     }
 
+    /** Throws a checked exception from a method that declares none, as Kotlin or Lombok can. */
+    @SuppressWarnings("unchecked") // because: the cast is what lets a checked exception through
+    private static <T extends Throwable> RuntimeException sneaky(Throwable t) throws T {
+        throw (T) t;
+    }
+
+    /** A file store that writes the first file, then fails with a checked IOException. */
+    private static final class SneakyFileStore implements FileStore {
+        final MemoryFileStore inner = new MemoryFileStore();
+
+        @Override
+        public List<StoredFile> save(java.util.UUID reportId, List<AcceptedFile> accepted) {
+            inner.save(reportId, accepted.subList(0, 1));
+            throw sneaky(new java.io.IOException("disk gone"));
+        }
+
+        @Override
+        public java.util.Optional<byte[]> read(String key) {
+            return inner.read(key);
+        }
+
+        @Override
+        public void delete(List<String> keys) {
+            inner.delete(keys);
+        }
+    }
+
+    @Test
+    void a_file_store_failing_with_a_checked_exception_leaves_no_files_and_keeps_the_report() {
+        var store = new MemoryFeedbackStore();
+        var files = new SneakyFileStore();
+        var result =
+                service(store, files, new RecordingNotifier())
+                        .submit(threePictures(), SubmissionContext.ANONYMOUS);
+        assertThat(result).isInstanceOf(SubmitResult.Accepted.class);
+        assertThat(files.inner.files).isEmpty();
+        assertThat(store.reports.get(((SubmitResult.Accepted) result).id()).files()).isEmpty();
+    }
+
+    @Test
+    void a_report_store_failing_with_an_error_leaves_no_files() {
+        var files = new MemoryFileStore();
+        FeedbackStore failing =
+                report -> {
+                    throw new StackOverflowError("store blew up");
+                };
+        assertThatThrownBy(
+                        () ->
+                                service(failing, files, new RecordingNotifier())
+                                        .submit(threePictures(), SubmissionContext.ANONYMOUS))
+                .isInstanceOf(StackOverflowError.class);
+        assertThat(files.files).isEmpty();
+    }
+
+    @Test
+    void a_missing_context_is_refused_before_anything_is_stored() {
+        var store = new MemoryFeedbackStore();
+        var files = new MemoryFileStore();
+        assertThatThrownBy(
+                        () ->
+                                service(store, files, new RecordingNotifier())
+                                        .submit(threePictures(), null))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(files.files).isEmpty();
+        assertThat(store.reports).isEmpty();
+    }
+
     @Test
     void a_file_store_failing_partway_leaves_no_files_and_the_report_is_kept() {
         var store = new MemoryFeedbackStore();

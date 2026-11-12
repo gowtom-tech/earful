@@ -18,7 +18,6 @@ import dev.earful.servlet.TriageServlet;
 import dev.earful.testing.MemoryFeedbackStore;
 import dev.earful.testing.MemoryFileStore;
 import dev.earful.testing.RecordingNotifier;
-import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +56,7 @@ public class ContractHost {
     }
 
     private static RateLimiter twoRequests() {
-        return new TokenBucketRateLimiter(2, 0, 10_000, Clock.systemUTC());
+        return new TokenBucketRateLimiter(2, 0, 10_000);
     }
 
     private FeedbackService.Builder service() {
@@ -71,7 +70,7 @@ public class ContractHost {
             String path,
             UnaryOperator<FeedbackService.Builder> configure,
             @Nullable RateLimiter limiter) {
-        RateLimiter generous = new TokenBucketRateLimiter(10_000, 1000, 10_000, Clock.systemUTC());
+        RateLimiter generous = new TokenBucketRateLimiter(10_000, 1000, 10_000);
         FeedbackServlet servlet =
                 FeedbackServlet.builder(configure.apply(service()).build())
                         .rateLimiter(limiter == null ? generous : limiter)
