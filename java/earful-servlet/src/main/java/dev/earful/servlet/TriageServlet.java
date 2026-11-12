@@ -5,6 +5,7 @@ import dev.earful.FeedbackStatus;
 import dev.earful.FileStore;
 import dev.earful.StoredFile;
 import dev.earful.TriageStore;
+import io.opentelemetry.api.OpenTelemetry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
@@ -52,11 +53,13 @@ public final class TriageServlet extends jakarta.servlet.http.HttpServlet {
     private final transient TriageStore store;
     private final transient @Nullable FileStore files;
     private final transient List<byte[]> tokenDigests;
+    private final transient @Nullable OpenTelemetry openTelemetry;
 
     private TriageServlet(Builder builder) {
         this.store = builder.store;
         this.files = builder.files;
         this.tokenDigests = List.copyOf(builder.tokenDigests);
+        this.openTelemetry = builder.openTelemetry;
     }
 
     /** A builder for the API over {@code store}. */
@@ -238,6 +241,7 @@ public final class TriageServlet extends jakarta.servlet.http.HttpServlet {
                         decision.status(),
                         decision.resolution(),
                         decision.details())) {
+            DecisionTelemetry.count(openTelemetry, decision.status(), decision.details().actor());
             response.setStatus(204);
         } else {
             ProblemWriter.write(response, 404, REPORT_NOT_FOUND, null);
@@ -299,6 +303,7 @@ public final class TriageServlet extends jakarta.servlet.http.HttpServlet {
     public static final class Builder {
         private final TriageStore store;
         private @Nullable FileStore files;
+        private @Nullable OpenTelemetry openTelemetry;
         private final List<byte[]> tokenDigests = new ArrayList<>();
 
         private Builder(TriageStore store) {
@@ -320,6 +325,15 @@ public final class TriageServlet extends jakarta.servlet.http.HttpServlet {
                 throw new IllegalArgumentException("A triage token may not be blank.");
             }
             tokenDigests.add(sha256(token));
+            return this;
+        }
+
+        /**
+         * Where it counts decisions ({@code earful.decisions}, docs/telemetry.md); without one,
+         * {@code GlobalOpenTelemetry} as it is at each decision.
+         */
+        public Builder openTelemetry(OpenTelemetry openTelemetry) {
+            this.openTelemetry = openTelemetry;
             return this;
         }
 

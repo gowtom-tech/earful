@@ -9,6 +9,7 @@ import dev.earful.StatusChangeDetails;
 import dev.earful.StoredFile;
 import dev.earful.TriageStore;
 import dev.earful.testing.MemoryFeedbackStore;
+import dev.earful.testing.TelemetryCapture;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -16,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.catalina.Context;
@@ -37,6 +39,7 @@ class TriageServletTest {
     @TempDir Path baseDir;
 
     private final RecordingStore store = new RecordingStore();
+    private final TelemetryCapture telemetry = new TelemetryCapture();
     private final HttpClient http = HttpClient.newHttpClient();
     private Tomcat tomcat = new Tomcat();
     private String base = "";
@@ -96,7 +99,13 @@ class TriageServletTest {
         tomcat.setBaseDir(baseDir.toString());
         tomcat.setPort(0);
         Context context = tomcat.addContext("", null);
-        Tomcat.addServlet(context, "triage", TriageServlet.builder(store).token(TOKEN).build())
+        Tomcat.addServlet(
+                        context,
+                        "triage",
+                        TriageServlet.builder(store)
+                                .token(TOKEN)
+                                .openTelemetry(telemetry.sdk)
+                                .build())
                 .addMapping("/api/feedback/triage/*");
         tomcat.getConnector();
         tomcat.start();
@@ -108,6 +117,7 @@ class TriageServletTest {
         tomcat.stop();
         tomcat.destroy();
         http.close();
+        telemetry.close();
     }
 
     private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
@@ -177,6 +187,50 @@ class TriageServletTest {
                                 List.of(
                                         new StatusChangeDetails.Link(
                                                 "pull-request", "https://example.com/pr/1"))));
+    }
+
+    private long decisions(String status, String actorKind) {
+        return telemetry.count(
+                "earful.decisions",
+                Map.of("earful.report.status", status, "earful.actor.kind", actorKind));
+    }
+
+    @Test
+    void counts_each_decision_by_status_and_kind_of_actor_from_a_fixed_set() throws Exception {
+        assertThat(decide("{\"status\":\"addressed\",\"actor\":\"agent:devbox\"}").statusCode())
+                .isEqualTo(204);
+        assertThat(decide("{\"status\":\"in_progress\",\"actor\":\"person:alex\"}").statusCode())
+                .isEqualTo(204);
+        assertThat(decide("{\"status\":\"declined\",\"actor\":\"Alex\"}").statusCode())
+                .isEqualTo(204);
+        assertThat(decide("{\"status\":\"declined\",\"actor\":\"Agent:devbox\"}").statusCode())
+                .isEqualTo(204);
+        assertThat(
+                        decide("{\"status\":\"declined\",\"actor\":\"" + "a".repeat(21) + ":x\"}")
+                                .statusCode())
+                .isEqualTo(204);
+        assertThat(decide("{\"status\":\"new\"}").statusCode()).isEqualTo(204);
+
+        assertThat(decisions("addressed", "agent")).isEqualTo(1);
+        assertThat(decisions("in_progress", "person")).isEqualTo(1);
+        assertThat(decisions("declined", "other")).isEqualTo(3);
+        assertThat(decisions("new", "unknown")).isEqualTo(1);
+    }
+
+    @Test
+    void does_not_count_a_refused_decision_or_one_for_a_missing_report() throws Exception {
+        assertThat(decide("{\"status\":\"bogus\",\"actor\":\"agent:x\"}").statusCode())
+                .isEqualTo(400);
+        HttpResponse<String> missing =
+                send(
+                        request("/reports/00000000/status")
+                                .header("Content-Type", "application/json")
+                                .POST(
+                                        HttpRequest.BodyPublishers.ofString(
+                                                "{\"status\":\"addressed\"}")));
+        assertThat(missing.statusCode()).isEqualTo(404);
+
+        assertThat(telemetry.points("earful.decisions")).isEmpty();
     }
 
     @Test

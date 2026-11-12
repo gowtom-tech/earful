@@ -7,6 +7,7 @@ dependencies {
     "api"(project(":earful-core"))
     "compileOnly"(libs.jakarta.servlet.api)
     "testImplementation"(libs.jakarta.servlet.api)
+    "testImplementation"(testFixtures(project(":earful-core")))
 }
 
 // The servlet tests run it in a real embedded Tomcat, from the Spring Boot BOM's version.
