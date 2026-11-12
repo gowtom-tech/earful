@@ -37,7 +37,8 @@ public class ManyPartsTests
             case FileKind.Jpeg:
                 return [0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0, .. Repeat([0xFF, 0xD0], bytes / 2), 0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0, 0x12, 0x34, 0xFF, 0xD9];
             case FileKind.Gif:
-                return [.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, .. Repeat([0x21, 0xF9, 0], bytes / 3), 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3B];
+                // Valid GCE (8 bytes: intro + label + size + 4 data bytes + terminator).
+                return [.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, .. Repeat([0x21, 0xF9, 0x04, 0, 0, 0, 0, 0], bytes / 8), 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3B];
             case FileKind.Png:
                 {
                     // IDAT (kept) and tEXt (dropped) alternate, each empty: the kept parts are never adjacent.

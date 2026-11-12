@@ -239,6 +239,18 @@ public static class StructuralSanitizer
 
     private static bool IsLetter(byte c) => c is >= 0x41 and <= 0x5A or >= 0x61 and <= 0x7A;
 
+    /// <summary>
+    /// Whether a PLTE is kept: an indexed picture's palette, of whole RGB entries it can use, is; a
+    /// truecolor picture's (only a suggestion, and room for a payload) is dropped; a grayscale picture
+    /// may not have one.
+    /// </summary>
+    private static bool KeepPalette(byte colorType, byte bitDepth, long length)
+    {
+        if (colorType is 2 or 6) return false;
+        if (colorType is not 3 || length % 3 != 0 || length / 3 > Math.Min(256, 1L << bitDepth)) throw Fail();
+        return true;
+    }
+
     private static Parsed ParsePng(byte[] b)
     {
         var parts = new Parts();
@@ -248,6 +260,7 @@ public static class StructuralSanitizer
         bool seenHeader = false, seenData = false;
         var frames = 0;
         var colorType = 0;
+        byte bitDepth = 0;
         while (true)
         {
             if (pos + 8 > b.Length)
@@ -275,6 +288,7 @@ public static class StructuralSanitizer
                 if (width == 0 || height == 0)
                     throw Fail();
                 colorType = b[p + 17];
+                bitDepth = b[p + 16];
                 seenHeader = true;
             }
             else if (type == "IHDR")
@@ -289,7 +303,12 @@ public static class StructuralSanitizer
                 break;
             }
 
-            if (PngCritical.Contains(type))
+            if (type == "PLTE")
+            {
+                if (KeepPalette((byte)colorType, bitDepth, length))
+                    parts.Add(chunk);
+            }
+            else if (PngCritical.Contains(type))
             {
                 if (type == "IDAT")
                     seenData = true;
@@ -515,6 +534,38 @@ public static class StructuralSanitizer
 
     // --- GIF ----------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The GIF extension at `at`: where it ends and what of it is kept. A graphic control extension is
+    /// one 4-byte block, rewritten as just that and held back until an image follows (`control`);
+    /// the looping extension keeps its one 3-byte block; everything else (comments, XMP, sub-blocks
+    /// after those blocks, where a payload can hide) is dropped.
+    /// </summary>
+    private static (int End, byte[]? Control, byte[]? Kept) GifExtension(byte[] b, int at)
+    {
+        var end = SubBlocksEnd(b, at + 2);
+        var label = b[at + 1];
+        if (label == 0xF9)
+        {
+            if (b[at + 2] != 4) throw Fail();
+            var control = new byte[8];
+            control[0] = 0x21; control[1] = 0xF9; control[2] = 4;
+            b.AsSpan(at + 3, 4).CopyTo(control.AsSpan(3, 4));
+            control[7] = 0;
+            return (end, control, null);
+        }
+
+        var looping = label == 0xFF && b[at + 2] == 11 && (Is(b, at + 3, "NETSCAPE2.0"u8) || Is(b, at + 3, "ANIMEXTS1.0"u8));
+        if (looping && b[at + 14] == 3)
+        {
+            var kept = new byte[19];
+            b.AsSpan(at, 18).CopyTo(kept);
+            kept[18] = 0; // sub-block terminator
+            return (end, null, kept);
+        }
+
+        return (end, null, null);
+    }
+
     private static int SubBlocksEnd(byte[] b, int at)
     {
         var p = at;
@@ -546,6 +597,8 @@ public static class StructuralSanitizer
         var parts = new Parts();
         parts.Add(Slice(b, 0, pos));
         var frames = 0;
+        // Buffered GCE bytes waiting for an image descriptor to attach to; null = nothing pending.
+        byte[]? pendingGce = null;
         while (true)
         {
             if (pos >= b.Length)
@@ -553,12 +606,19 @@ public static class StructuralSanitizer
             var block = b[pos];
             if (block == 0x3B)
             {
+                // Trailer: drop any trailing GCE that no image follows.
                 parts.Add(Slice(b, pos, pos + 1));
                 break;
             }
 
             if (block == 0x2C)
             {
+                // An image descriptor: flush the pending GCE (if any) immediately before the image.
+                if (pendingGce is not null)
+                {
+                    parts.Add(new ArraySegment<byte>(pendingGce));
+                    pendingGce = null;
+                }
                 if (pos + 10 > b.Length)
                     throw Fail();
                 int fw = U16Le(b, pos + 5), fh = U16Le(b, pos + 7);
@@ -580,13 +640,12 @@ public static class StructuralSanitizer
             {
                 if (pos + 2 > b.Length)
                     throw Fail();
-                var label = b[pos + 1];
-                var end = SubBlocksEnd(b, pos + 2);
-                var keep = label == 0xF9
-                    || (label == 0xFF && b[pos + 2] == 11 && (Is(b, pos + 3, "NETSCAPE2.0"u8) || Is(b, pos + 3, "ANIMEXTS1.0"u8)));
-                if (keep)
-                    parts.Add(Slice(b, pos, end));
-                pos = end;
+                var extension = GifExtension(b, pos);
+                if (extension.Control is not null)
+                    pendingGce = extension.Control; // written just before the next image, dropped if none follows
+                else if (extension.Kept is not null)
+                    parts.Add(new ArraySegment<byte>(extension.Kept));
+                pos = extension.End;
             }
             else
             {
@@ -605,7 +664,72 @@ public static class StructuralSanitizer
     private const uint Vp8L = 0x5650384C;
     private const uint Vp8X = 0x56503858;
     private const uint Anmf = 0x414E4D46;
-    private static readonly HashSet<uint> WebpExtendedKeep = [Vp8X, 0x49434350 /* ICCP */, 0x414E494D /* ANIM */, Anmf, 0x414C5048 /* ALPH */, Vp8, Vp8L];
+    private const uint Alph = 0x414C5048;
+    private static readonly HashSet<uint> WebpExtendedKeep = [Vp8X, 0x49434350 /* ICCP */, 0x414E494D /* ANIM */, Anmf, Alph, Vp8, Vp8L];
+
+    /// <summary>A RIFF chunk's bytes with its pad byte, so the next chunk starts on an even offset.</summary>
+    private static ArraySegment<byte> Padded(ArraySegment<byte> whole)
+    {
+        if (whole.Count % 2 == 0) return whole;
+        var pad = new byte[whole.Count + 1];
+        whole.AsSpan().CopyTo(pad);
+        pad[whole.Count] = 0;
+        return new ArraySegment<byte>(pad);
+    }
+
+    /// <summary>
+    /// An animation frame rebuilt from its 16-byte header, an optional ALPH and its VP8 or VP8L:
+    /// any other chunk inside it (EXIF with GPS, XMP, unknown) is dropped.
+    /// Returns the whole ANMF chunk (header + size + data).
+    /// </summary>
+    private static byte[] WebpFrame(byte[] b, int start, int size)
+    {
+        if (size < 16) throw Fail();
+        var end = start + size;
+        var parts = new List<ArraySegment<byte>>();
+        parts.Add(Slice(b, start, start + 16));
+
+        // Parse the first chunk inside the frame.
+        if (start + 24 > end) throw Fail();
+        var chunkType = U32Be(b, start + 16);
+        var chunkSize = U32Le(b, start + 20);
+        long chunkDataEnd = start + 24L + chunkSize;
+        if (chunkDataEnd > end) throw Fail();
+        var chunkWhole = Slice(b, start + 16, (int)chunkDataEnd);
+
+        if (chunkType == Alph)
+        {
+            parts.Add(Padded(chunkWhole));
+            // Parse the next chunk (should be VP8 or VP8L).
+            long nextStart = chunkDataEnd + (chunkSize & 1);
+            if (nextStart + 8 > end) throw Fail();
+            chunkSize = U32Le(b, (int)nextStart + 4);
+            chunkDataEnd = nextStart + 8 + chunkSize;
+            if (chunkDataEnd > end) throw Fail();
+            chunkType = U32Be(b, (int)nextStart);
+            chunkWhole = Slice(b, (int)nextStart, (int)chunkDataEnd);
+        }
+
+        if (chunkType != Vp8 && chunkType != Vp8L) throw Fail();
+        parts.Add(Padded(chunkWhole));
+
+        var length = parts.Sum(p => p.Count);
+        if (length < 0 || 8L + length > int.MaxValue)
+            throw Fail();
+        var frame = new byte[8 + length];
+        new byte[] { (byte)'A', (byte)'N', (byte)'M', (byte)'F' }.CopyTo(frame, 0);
+        var sizeBytes = BitConverter.GetBytes((uint)length);
+        if (!BitConverter.IsLittleEndian) Array.Reverse(sizeBytes);
+        sizeBytes.CopyTo(frame, 4);
+
+        var at = 8;
+        foreach (var part in parts)
+        {
+            part.Array!.AsSpan(part.Offset, part.Count).CopyTo(frame.AsSpan(at));
+            at += part.Count;
+        }
+        return frame;
+    }
 
     private static (long, long) Vp8Size(byte[] b, int at, long length)
     {
@@ -729,12 +853,16 @@ public static class StructuralSanitizer
                 parts.Add(new ArraySegment<byte>([(byte)flags]));
                 parts.Add(Slice(b, start + 1, start + size));
             }
+            else if (type == Anmf)
+            {
+                parts.Add(new ArraySegment<byte>(WebpFrame(b, start, size)));
+            }
             else
             {
                 parts.Add(Slice(b, start - 8, start + size));
             }
 
-            if ((size & 1) != 0)
+            if (type != Anmf && (size & 1) != 0)
                 parts.Add(new ArraySegment<byte>(new byte[1]));
         }
 
