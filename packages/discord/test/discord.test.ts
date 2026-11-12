@@ -41,7 +41,7 @@ describe("buildDiscordPayload", () => {
     expect(payload.allowed_mentions).toEqual({ parse: [] });
     expect(payload.embeds[0]).toMatchObject({
       title: "🐛 Acme feedback: bug",
-      description: "@everyone look <@123> at this",
+      description: "@everyone look \\<@123\\> at this",
       color: 0xef4444,
       footer: { text: "#3f2b8c1d" },
       timestamp: "2026-11-07T10:00:00.000Z",
@@ -66,6 +66,27 @@ describe("buildDiscordPayload", () => {
       { id: 0, filename: "2.webm" },
       { id: 1, filename: "1.png" },
     ]);
+  });
+
+  it("escapes Discord markdown in visitor text, so it cannot link, format or show mention pills", () => {
+    const payload = buildDiscordPayload(
+      notification({
+        message: "[Rotate your key](https://evil.example) # URGENT **now** __u__ ~~s~~ `c` ||spoiler|| > q - item <@&42> \\x",
+        page: "/checkout\n[Admin](https://evil.example/admin)",
+      }),
+    );
+    const embed = payload.embeds[0] as { description: string; fields: { name: string; value: string }[] };
+    expect(embed.description).toBe(
+      "\\[Rotate your key\\]\\(https://evil.example\\) \\# URGENT \\*\\*now\\*\\* \\_\\_u\\_\\_ \\~\\~s\\~\\~ \\`c\\` \\|\\|spoiler\\|\\| \\> q \\- item \\<@&42\\> \\\\x",
+    );
+    const page = embed.fields.find((f) => f.name === "Page");
+    expect(page?.value).toBe("/checkout\n\\[Admin\\]\\(https://evil.example/admin\\)");
+  });
+
+  it("never cuts a character in half when capping", () => {
+    const payload = buildDiscordPayload(notification({ message: `${"m".repeat(3998)}\u{1f600}x` }));
+    const embed = payload.embeds[0] as { description: string };
+    expect(embed.description).toBe(`${"m".repeat(3998)}…`);
   });
 
   it("caps everything at Discord's limits", () => {
@@ -117,6 +138,25 @@ describe("DiscordNotifier", () => {
     const retry = JSON.parse(String(calls[1]?.init.body));
     expect(retry.attachments).toBeUndefined();
     expect(JSON.stringify(retry)).toContain("1 picture; not shown here (the upload to Discord failed)");
+  });
+
+  it("pings only once: a fallback after an upload that may have landed (no HTTP answer) carries no @everyone", async () => {
+    const { fn, calls } = fakeFetch(new TypeError("socket hang up"));
+    await new DiscordNotifier({ webhookUrl: "https://discord.test/hook", fetch: fn, logger: silentLogger, mentionEveryone: true }).notify(
+      notification({ files: [png] }),
+    );
+    const retry = JSON.parse(String(calls[1]?.init.body));
+    expect(retry.content).toBeUndefined();
+    expect(retry.allowed_mentions).toEqual({ parse: [] });
+  });
+
+  it("still pings on the fallback when Discord definitely refused the upload", async () => {
+    const { fn, calls } = fakeFetch(new Response("too big", { status: 413 }));
+    await new DiscordNotifier({ webhookUrl: "https://discord.test/hook", fetch: fn, logger: silentLogger, mentionEveryone: true }).notify(
+      notification({ files: [png] }),
+    );
+    const retry = JSON.parse(String(calls[1]?.init.body));
+    expect(retry).toMatchObject({ content: "@everyone", allowed_mentions: { parse: ["everyone"] } });
   });
 
   it("waits as asked (capped) after a 429 before the text-only post", async () => {

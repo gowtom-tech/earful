@@ -23,6 +23,18 @@ describe("SlackNotifier", () => {
     expect(json).toContain("&lt;!channel&gt; &amp; &lt;https://evil.example|click&gt;");
   });
 
+  it("marks every mrkdwn text verbatim, so Slack does not parse @channel or auto-link", () => {
+    const payload = buildSlackPayload({ ...n, message: "@channel @here @everyone https://evil.example" });
+    const mrkdwn = JSON.stringify(payload).match(/"type":"mrkdwn"[^}]*}/g) ?? [];
+    expect(mrkdwn.length).toBeGreaterThan(1);
+    for (const object of mrkdwn) expect(object).toContain('"verbatim":true');
+  });
+
+  it("never cuts a character in half when capping", () => {
+    const payload = buildSlackPayload({ ...n, message: `${"m".repeat(2998)}\u{1f600}x` });
+    expect(JSON.stringify(payload)).toContain(`"text":"${"m".repeat(2998)}…"`);
+  });
+
   it("says files are not shown", () => {
     expect(JSON.stringify(buildSlackPayload(n))).toContain("1 not shown here (Slack webhooks cannot carry files)");
   });
