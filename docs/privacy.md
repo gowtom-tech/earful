@@ -16,7 +16,7 @@ All of it in **your** infrastructure, through the stores you configure.
 | Reporter id | report store | Only if the host's `identify` supplies one, from its own session. Used to honour account deletion. |
 | Reporter label | notifications only | Only if the host supplies one (e.g. a username). Not stored. |
 | User agent | report store | **Off** unless the host sets `storeUserAgent`. |
-| IP address | nowhere | The library never stores it. A host's `clientKey` may use it for rate limiting, in memory. |
+| IP address | nowhere | The library never stores it. A host's `clientKey` may use it for rate limiting, in memory. It reaches a human-check verifier (Turnstile's `remoteip`) only when the host sets `remoteIp` (TypeScript) or `RemoteIp` (.NET). |
 | Triage state | report store | `status`, `resolvedAt`, `resolution`: written by your team, not the visitor. |
 
 ## What leaves your infrastructure

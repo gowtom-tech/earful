@@ -1,1 +1,3 @@
 #nullable enable
+Earful.AspNetCore.FeedbackEndpointOptions.RemoteIp.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, string?>?
+Earful.AspNetCore.FeedbackEndpointOptions.RemoteIp.set -> void

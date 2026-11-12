@@ -37,6 +37,13 @@ public sealed class FeedbackEndpointOptions
 
     /// <summary>Store the User-Agent header with the report. Off by default (privacy).</summary>
     public bool StoreUserAgent { get; set; }
+
+    /// <summary>
+    /// The visitor's IP, passed to the challenge verifier (Turnstile's <c>remoteip</c>) when set.
+    /// Unset by default, so no IP leaves the server: Turnstile works without it. For example
+    /// <c>context =&gt; context.Connection.RemoteIpAddress?.ToString()</c> behind trusted forwarded headers.
+    /// </summary>
+    public Func<HttpContext, string?>? RemoteIp { get; set; }
 }
 
 /// <summary>The 202 body: the reference the visitor can quote.</summary>
@@ -146,7 +153,8 @@ public static class FeedbackEndpointRouteBuilderExtensions
             return Malformed(service);
 
         var identity = options.Identify is null ? null : await options.Identify(context).ConfigureAwait(false);
-        var remoteIp = context.Connection.RemoteIpAddress?.ToString();
+        // Only when the host asks: an IP sent to the verifier is personal data leaving the server.
+        var remoteIp = options.RemoteIp?.Invoke(context);
         var submission = (identity ?? new SubmissionContext()) with
         {
             UserAgent = options.StoreUserAgent ? context.Request.Headers.UserAgent.ToString() : null,

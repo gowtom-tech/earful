@@ -18,7 +18,8 @@ public sealed class EndpointTests : IAsyncDisposable
     private readonly RecordingNotifier _notifier = new();
     private WebApplication? _app;
 
-    private async Task<HttpClient> StartAsync(Action<EarfulOptions>? configure = null, Action<FeedbackEndpointOptions>? endpoint = null)
+    private async Task<HttpClient> StartAsync(
+        Action<EarfulOptions>? configure = null, Action<FeedbackEndpointOptions>? endpoint = null, System.Net.IPAddress? visitorIp = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -28,6 +29,15 @@ public sealed class EndpointTests : IAsyncDisposable
             .AddNotifier(_ => _notifier)
             .UseDispatcher(InlineDispatcher.Instance);
         _app = builder.Build();
+        if (visitorIp is not null)
+        {
+            // The test server has no socket, so no remote address: give every request one.
+            _app.Use((context, next) =>
+            {
+                context.Connection.RemoteIpAddress = visitorIp;
+                return next(context);
+            });
+        }
         _app.MapEarful("/api/feedback", endpoint);
         await _app.StartAsync(TestContext.Current.CancellationToken);
         return _app.GetTestClient();
@@ -53,6 +63,51 @@ public sealed class EndpointTests : IAsyncDisposable
         var id = JsonDocument.Parse(await multipart.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
         Assert.Equal([new StoredFile($"{id}/1.png", "image/png", 500)], _store.Reports[id].Files);
         Assert.Equal(2, _notifier.Notifications.Count);
+    }
+
+    private sealed class IpRecordingVerifier : IFeedbackChallengeVerifier
+    {
+        public List<string?> RemoteIps { get; } = [];
+
+        public Task<bool> VerifyAsync(string token, string? remoteIp, CancellationToken cancellationToken = default)
+        {
+            RemoteIps.Add(remoteIp);
+            return Task.FromResult(true);
+        }
+    }
+
+    [Fact]
+    public async Task The_visitors_ip_reaches_the_challenge_verifier_only_when_the_host_asks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var verifier = new IpRecordingVerifier();
+        var service = new FeedbackService(_store, [_notifier], InlineDispatcher.Instance, new FeedbackServiceOptions { Challenge = verifier });
+        string? hostIp = null;
+        var client = await StartAsync(endpoint: o =>
+        {
+            o.Service = service;
+            o.RemoteIp = _ => hostIp;
+        }, visitorIp: System.Net.IPAddress.Parse("198.51.100.1"));
+        var send = () => client.PostAsync(new Uri("/api/feedback", UriKind.Relative), Json(new { message = "hi", challengeToken = "t" }), ct);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await send()).StatusCode);
+        hostIp = "203.0.113.7";
+        Assert.Equal(HttpStatusCode.Accepted, (await send()).StatusCode);
+        Assert.Equal([null, "203.0.113.7"], verifier.RemoteIps);
+    }
+
+    [Fact]
+    public async Task Without_a_remote_ip_option_no_ip_reaches_the_challenge_verifier()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var verifier = new IpRecordingVerifier();
+        var service = new FeedbackService(_store, [_notifier], InlineDispatcher.Instance, new FeedbackServiceOptions { Challenge = verifier });
+        var client = await StartAsync(endpoint: o => o.Service = service, visitorIp: System.Net.IPAddress.Parse("198.51.100.1"));
+
+        var response = await client.PostAsync(new Uri("/api/feedback", UriKind.Relative), Json(new { message = "hi", challengeToken = "t" }), ct);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal([null], verifier.RemoteIps);
     }
 
     [Theory]
