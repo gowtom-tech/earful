@@ -96,8 +96,8 @@ class TriageServletTest {
         tomcat.setBaseDir(baseDir.toString());
         tomcat.setPort(0);
         Context context = tomcat.addContext("", null);
-        Tomcat.addServlet(context, "triage", TriageServlet.builder(store).token(TOKEN).build());
-        context.addServletMappingDecoded("/api/feedback/triage/*", "triage");
+        Tomcat.addServlet(context, "triage", TriageServlet.builder(store).token(TOKEN).build())
+                .addMapping("/api/feedback/triage/*");
         tomcat.getConnector();
         tomcat.start();
         base = "http://127.0.0.1:" + tomcat.getConnector().getLocalPort() + "/api/feedback/triage";
