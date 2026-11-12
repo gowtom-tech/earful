@@ -1,4 +1,4 @@
-import type { EarfulElement } from "@earful/widget";
+import { attachmentProblem, DEFAULT_LIMITS, type EarfulElement } from "@earful/widget";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +33,18 @@ describe("<Earful>", () => {
     const el = await render(<Earful endpoint="/api/feedback" fetcher={fetcher as unknown as typeof fetch} />);
     await el.fetcher("/api/feedback", { method: "POST" });
     expect(fetcher).toHaveBeenCalledWith("/api/feedback", { method: "POST" });
+  });
+
+  it("passes upload limits to the element over the defaults, e.g. under a proxy's 4.5 MB body cap", async () => {
+    const el = await render(<Earful endpoint="/api/feedback" limits={{ maxTotalFileBytes: 4_000_000, maxVideoBytes: 3_500_000 }} />);
+    expect(el.limits.maxTotalFileBytes).toBe(4_000_000);
+    expect(el.limits.maxVideoBytes).toBe(3_500_000);
+    expect(el.limits.maxFiles).toBe(DEFAULT_LIMITS.maxFiles);
+    const big = new File([new Uint8Array(3_000_000)], "a.png", { type: "image/png" });
+    expect(attachmentProblem([big, big], el.limits)).not.toBeNull();
+    expect(attachmentProblem([big, big], DEFAULT_LIMITS)).toBeNull();
+    document.body.replaceChildren();
+    expect((await render(<Earful endpoint="/api/feedback" />)).limits).toEqual(DEFAULT_LIMITS);
   });
 
   it("is modal only when asked", async () => {

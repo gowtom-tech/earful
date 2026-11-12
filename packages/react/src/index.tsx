@@ -5,9 +5,11 @@ import {
   type Category,
   CLOSE_EVENT,
   DEFAULT_CATEGORIES,
+  DEFAULT_LIMITS,
   DEFAULT_STRINGS,
   defineEarful,
   type EarfulElement,
+  type Limits,
   openFeedback,
   SENT_EVENT,
   type WidgetStrings,
@@ -27,6 +29,12 @@ export interface EarfulProps {
   /** Reword or translate any visible text. */
   strings?: Partial<WidgetStrings>;
   categories?: readonly Category[];
+  /**
+   * Limits the widget checks before sending, over the contract's defaults. Keep them no higher
+   * than the server's; lower them when a proxy caps request bodies (Vercel at 4.5 MB, for
+   * example), so visitors are told before sending rather than refused after.
+   */
+  limits?: Partial<Limits>;
   /** Extra fetch options, e.g. `{ headers: { "x-csrf-token": token } }`. */
   requestInit?: RequestInit;
   /**
@@ -66,6 +74,7 @@ export function Earful({
   modal,
   strings,
   categories,
+  limits,
   requestInit,
   fetcher,
   challenge,
@@ -91,8 +100,9 @@ export function Earful({
     if (!el) return;
     el.strings = { ...DEFAULT_STRINGS, ...strings };
     el.categories = categories ?? DEFAULT_CATEGORIES;
+    el.limits = { ...DEFAULT_LIMITS, ...limits };
     el.requestInit = requestInit ?? {};
-  }, [strings, categories, requestInit]);
+  }, [strings, categories, limits, requestInit]);
 
   useEffect(() => {
     const el = ref.current;
