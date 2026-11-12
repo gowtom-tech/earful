@@ -18,7 +18,9 @@ Two body types are accepted:
 | `multipart/form-data` | always allowed; required when there are files | text parts `category`, `message`, `contactEmail`, `page`; zero or more file parts named `files` |
 | `application/json`    | reports without files                         | `{ "category": "...", "message": "...", "contactEmail": "...", "page": "..." }`                 |
 
-Anything else is refused with `415`.
+Anything else is refused with `415`. A JSON body must be exactly one object, or it is refused as
+malformed (`400`, `request.malformed`); a field whose value is not a string (a number, a list) counts as
+missing, never as its JSON text.
 
 | Field          | Required | Rule                                                                                                                                                                                                               |
 | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

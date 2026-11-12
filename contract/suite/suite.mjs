@@ -302,6 +302,21 @@ test("400: unreadable JSON", async (c) => {
   equal(await validationErrors(res), { request: [messages["request.malformed"]] }, "errors");
 });
 
+test("400: a JSON body that is not an object, or a field that is not a string", async (c) => {
+  for (const body of ["[]", '"hello"', "null", '{"message": "x"} {}']) {
+    const res = await fetch(c.url("/feedback"), { method: "POST", headers: { "content-type": "application/json" }, body });
+    equal(await validationErrors(res), { request: [messages["request.malformed"]] }, `errors for ${body}`);
+  }
+  // A number or a list where text belongs counts as missing, never as its JSON text.
+  for (const message of [12345, true, ["x"], { text: "x" }]) {
+    equal(
+      await validationErrors(await c.postJson({ message })),
+      { message: [messages["message.required"]] },
+      `errors for ${JSON.stringify(message)}`,
+    );
+  }
+});
+
 test("413: request body over 10 MiB", async (c) => {
   const body = await problem(await c.postForm({ message: "x" }, [{ bytes: sample("mp4", 11 * MiB) }]), 413);
   equal(body.errors, { request: [messages["request.tooLarge"]] }, "errors");
