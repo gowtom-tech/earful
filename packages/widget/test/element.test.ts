@@ -389,6 +389,20 @@ describe("<earful-feedback>", () => {
       return m;
     }
 
+    it("offers a tab or window, never the whole screen, where the browser can leave it out", async () => {
+      await startRecording();
+      expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          video: expect.objectContaining({ displaySurface: "browser" }),
+          audio: false,
+          preferCurrentTab: true,
+          selfBrowserSurface: "include",
+          surfaceSwitching: "exclude",
+          monitorTypeSurfaces: "exclude",
+        }),
+      );
+    });
+
     it("says that leaving or reloading the page ends the recording", async () => {
       const { q } = await startRecording();
 

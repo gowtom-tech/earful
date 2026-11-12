@@ -66,13 +66,21 @@ export function canCaptureScreen(media: Partial<DisplayMedia> | undefined = glob
 export const isCancel = (error: unknown) =>
   typeof DOMException !== "undefined" && error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError");
 
-/** Asks the browser to share a screen, tab or window; the visitor chooses in its own prompt. */
+/**
+ * Asks the browser to share a tab or window; the visitor chooses in its own prompt. The whole
+ * screen is not offered where the browser can leave it out: a 30-second recording of it would carry
+ * other apps and notifications (codes, chats) the visitor never meant to send.
+ */
 function shareScreen(media: DisplayMedia): Promise<MediaStream> {
   return media.getDisplayMedia({
-    video: { frameRate: 15 },
+    video: { frameRate: 15, displaySurface: "browser" },
     audio: false,
     // Chrome: offer "this tab" first, which is what a bug report on a website usually needs.
     preferCurrentTab: true,
+    selfBrowserSurface: "include",
+    // Chrome: no "share this tab instead" button that would move the capture mid-recording.
+    surfaceSwitching: "exclude",
+    monitorTypeSurfaces: "exclude",
   } as DisplayMediaStreamOptions);
 }
 
