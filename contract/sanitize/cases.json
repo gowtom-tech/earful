@@ -790,5 +790,85 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "An animated WebP with 6 frames on a 10000 x 4000 canvas: 240 MP."
+  },
+  {
+    "name": "png-plte-truecolor-zip",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A truecolor picture's PLTE is only a suggestion: it is dropped, and the ZIP it held with it."
+  },
+  {
+    "name": "png-plte-indexed",
+    "kind": "png",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An indexed picture keeps its palette of 2 entries."
+  },
+  {
+    "name": "png-plte-too-many-entries",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A 1-bit indexed picture can use 2 colours; a PLTE of 4 is refused."
+  },
+  {
+    "name": "png-plte-not-whole-entries",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A PLTE that is not a whole number of RGB entries is refused."
+  },
+  {
+    "name": "png-plte-grayscale",
+    "kind": "png",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A grayscale picture may not have a PLTE."
+  },
+  {
+    "name": "gif-gce-extra-blocks",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A graphic control extension is exactly one 4-byte block: sub-blocks after it (a ZIP) are dropped."
+  },
+  {
+    "name": "gif-trailing-gce",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A graphic control extension that no image follows controls nothing: it is dropped (with the XMP it held)."
+  },
+  {
+    "name": "gif-gce-wrong-size",
+    "kind": "gif",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A graphic control extension whose block is not 4 bytes is refused."
+  },
+  {
+    "name": "gif-netscape-extra-blocks",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The looping extension keeps its one 3-byte block; sub-blocks after it (a ZIP) are dropped."
+  },
+  {
+    "name": "webp-anmf-nested-exif",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A frame holds an optional ALPH and its VP8 or VP8L: an EXIF (with GPS) nested in it is dropped."
   }
 ]

@@ -472,3 +472,32 @@ describe("payloads inside structures that used to be kept byte for byte", () => 
     expect(riffSize).toBe(result.bytes.length - 8);
   });
 });
+
+describe("WebP animation frames with odd-sized chunks", () => {
+  const le32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, n >>> 24];
+  const le24 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
+  const chunk = (type: string, data: number[]) => [
+    ...Buffer.from(type, "latin1"),
+    ...le32(data.length),
+    ...data,
+    ...(data.length % 2 ? [0] : []),
+  ];
+  const vp8 = chunk("VP8 ", [0x50, 0x02, 0x00, 0x9d, 0x01, 0x2a, 16, 0, 8, 0, 1, 2, 3, 4, 5]); // 15 bytes: odd
+  const frame = (...inner: number[][]) => chunk("ANMF", [0, 0, 0, 0, 0, 0, ...le24(15), ...le24(7), 100, 0, 0, 0, ...inner.flat()]);
+  const webp = (...chunks: number[][]) => {
+    const body = [...Buffer.from("WEBP", "latin1"), ...chunks.flat()];
+    return Uint8Array.from([...Buffer.from("RIFF", "latin1"), ...le32(body.length), ...body]);
+  };
+  const file = webp(
+    chunk("VP8X", [0x12, 0, 0, 0, ...le24(15), ...le24(7)]),
+    chunk("ANIM", [0, 0, 0, 0, 0, 0]),
+    frame(chunk("ALPH", [0, 1, 2]), vp8), // a 3-byte ALPH: its pad byte comes before the VP8
+    frame(vp8),
+  );
+
+  it("keeps the ALPH and VP8 of every frame, pad bytes included, byte for byte", () => {
+    const result = sanitizeStructure("webp", file, DEFAULT_LIMITS);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(Buffer.from(result.bytes).equals(Buffer.from(file))).toBe(true);
+  });
+});

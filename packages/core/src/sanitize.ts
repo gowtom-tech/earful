@@ -200,6 +200,17 @@ function isLetter(c: number): boolean {
   return (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
 }
 
+/**
+ * Whether a PLTE is kept: an indexed picture's palette, of whole RGB entries it can use, is; a
+ * truecolor picture's (only a suggestion, and room for a payload) is dropped; a grayscale picture
+ * may not have one.
+ */
+function keepPalette(colorType: number, bitDepth: number, length: number): boolean {
+  if (colorType === 2 || colorType === 6) return false;
+  if (colorType !== 3 || length % 3 !== 0 || length / 3 > Math.min(256, 2 ** bitDepth)) fail();
+  return true;
+}
+
 function parsePng(b: Uint8Array): Parsed {
   const out = new Writer();
   out.copy(0, 8);
@@ -207,6 +218,7 @@ function parsePng(b: Uint8Array): Parsed {
   let width = 0;
   let height = 0;
   let seenHeader = false;
+  let bitDepth = 0;
   let seenData = false;
   let frames = 0;
   let colorType = 0;
@@ -224,6 +236,7 @@ function parsePng(b: Uint8Array): Parsed {
       height = u32be(b, pos + 12);
       if (width === 0 || height === 0) fail();
       colorType = b[pos + 17] as number;
+      bitDepth = b[pos + 16] as number;
       seenHeader = true;
     } else if (type === "IHDR") {
       fail();
@@ -232,7 +245,9 @@ function parsePng(b: Uint8Array): Parsed {
       out.bytes(PNG_IEND); // always empty: nothing may follow the picture, not even inside IEND
       break;
     }
-    if (PNG_CRITICAL.has(type)) {
+    if (type === "PLTE") {
+      if (keepPalette(colorType, bitDepth, length)) out.copy(pos, end);
+    } else if (PNG_CRITICAL.has(type)) {
       if (type === "IDAT") seenData = true;
       out.copy(pos, end);
     } else if ((b[pos + 4] as number) < 0x61) {
@@ -470,6 +485,25 @@ function subBlocksEnd(b: Uint8Array, at: number): number {
   }
 }
 
+/**
+ * The GIF extension at `at`: where it ends and what of it is kept. A graphic control extension is
+ * one 4-byte block, rewritten as just that and held back until an image follows (`control`); the
+ * looping extension keeps its one 3-byte block; everything else (comments, XMP, sub-blocks after
+ * those blocks, where a payload can hide) is dropped.
+ */
+function gifExtension(b: Uint8Array, at: number): { end: number; control?: Uint8Array; kept?: Uint8Array } {
+  const end = subBlocksEnd(b, at + 2);
+  const label = b[at + 1];
+  if (label === 0xf9) {
+    if (b[at + 2] !== 4) fail();
+    return { end, control: Uint8Array.from([0x21, 0xf9, 4, ...b.subarray(at + 3, at + 7), 0]) };
+  }
+  const looping =
+    label === 0xff && b[at + 2] === 11 && (startsWithAscii(b, at + 3, "NETSCAPE2.0") || startsWithAscii(b, at + 3, "ANIMEXTS1.0"));
+  if (looping && b[at + 14] === 3) return { end, kept: Uint8Array.from([...b.subarray(at, at + 18), 0]) };
+  return { end };
+}
+
 function parseGif(b: Uint8Array): Parsed {
   if (b.length < 13) fail();
   const canvasWidth = u16le(b, 6);
@@ -482,14 +516,22 @@ function parseGif(b: Uint8Array): Parsed {
   const out = new Writer();
   out.copy(0, pos);
   let frames = 0;
+  /** Buffered GCE bytes waiting for an image descriptor to attach to; null = nothing pending. */
+  let pendingGce: Uint8Array | null = null;
   for (;;) {
     if (pos >= b.length) fail();
     const block = b[pos];
     if (block === 0x3b) {
+      // Trailer: drop any trailing GCE that no image follows.
       out.copy(pos, pos + 1);
       break;
     }
     if (block === 0x2c) {
+      // An image descriptor: flush the pending GCE (if any) immediately before the image.
+      if (pendingGce) {
+        out.bytes(pendingGce);
+        pendingGce = null;
+      }
       if (pos + 10 > b.length) fail();
       const fw = u16le(b, pos + 5);
       const fh = u16le(b, pos + 7);
@@ -505,13 +547,10 @@ function parseGif(b: Uint8Array): Parsed {
       pos = end;
     } else if (block === 0x21) {
       if (pos + 2 > b.length) fail();
-      const label = b[pos + 1];
-      const end = subBlocksEnd(b, pos + 2);
-      const keep =
-        label === 0xf9 ||
-        (label === 0xff && b[pos + 2] === 11 && (startsWithAscii(b, pos + 3, "NETSCAPE2.0") || startsWithAscii(b, pos + 3, "ANIMEXTS1.0")));
-      if (keep) out.copy(pos, end);
-      pos = end;
+      const extension = gifExtension(b, pos);
+      if (extension.control) pendingGce = extension.control;
+      else if (extension.kept) out.bytes(extension.kept);
+      pos = extension.end;
     } else {
       fail();
     }
@@ -530,7 +569,46 @@ const VP8 = fourccOf("VP8 ");
 const VP8L = fourccOf("VP8L");
 const VP8X = fourccOf("VP8X");
 const ANMF = fourccOf("ANMF");
+const ALPH = fourccOf("ALPH");
 const WEBP_EXTENDED_KEEP = new Set(["VP8X", "ICCP", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8L"].map(fourccOf));
+
+/** The RIFF chunk at `at` within `end`: its type, its bytes (without the pad byte), where the next starts. */
+function riffChunkAt(b: Uint8Array, at: number, end: number): { type: number; whole: Uint8Array; next: number } {
+  if (at + 8 > end) fail();
+  const size = u32le(b, at + 4);
+  const dataEnd = at + 8 + size;
+  if (dataEnd > end) fail();
+  return { type: u32be(b, at), whole: b.subarray(at, dataEnd), next: Math.min(dataEnd + (size & 1), end) };
+}
+
+/** A chunk's bytes with its pad byte, so the next chunk starts on an even offset. */
+const padded = (whole: Uint8Array) => (whole.length % 2 === 0 ? whole : Uint8Array.from([...whole, 0]));
+
+/**
+ * An animation frame rebuilt from its 16-byte header, an optional ALPH and its VP8 or VP8L: any
+ * other chunk inside it (EXIF with GPS, XMP, unknown) is dropped. Returns the whole ANMF chunk.
+ */
+function webpFrame(b: Uint8Array, start: number, size: number): Uint8Array {
+  if (size < 16) fail();
+  const end = start + size;
+  const parts: Uint8Array[] = [b.subarray(start, start + 16)];
+  let chunk = riffChunkAt(b, start + 16, end);
+  if (chunk.type === ALPH) {
+    parts.push(padded(chunk.whole));
+    chunk = riffChunkAt(b, chunk.next, end);
+  }
+  if (chunk.type !== VP8 && chunk.type !== VP8L) fail();
+  parts.push(padded(chunk.whole));
+  const length = parts.reduce((n, part) => n + part.length, 0);
+  const frame = new Uint8Array(8 + length);
+  frame.set([0x41, 0x4e, 0x4d, 0x46, length & 0xff, (length >>> 8) & 0xff, (length >>> 16) & 0xff, length >>> 24]); // "ANMF", size
+  let at = 8;
+  for (const part of parts) {
+    frame.set(part, at);
+    at += part.length;
+  }
+  return frame;
+}
 
 function vp8Size(b: Uint8Array, at: number, length: number): [number, number] {
   if (length < 10 || b[at + 3] !== 0x9d || b[at + 4] !== 0x01 || b[at + 5] !== 0x2a) fail();
@@ -637,6 +715,8 @@ function parseWebp(b: Uint8Array): Parsed {
       out.copy(start - 8, start);
       out.bytes([flags]);
       out.copy(start + 1, start + size);
+    } else if (typeOf(i) === ANMF) {
+      out.bytes(webpFrame(b, start, size));
     } else {
       out.copy(start - 8, start + size);
     }

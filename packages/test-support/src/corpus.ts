@@ -1494,7 +1494,7 @@ export function manyParts(kind: "jpeg" | "gif" | "webp" | "png", bytes: number):
   if (kind === "gif") {
     const head = [...enc("GIF89a"), 1, 0, 1, 0, 0, 0, 0];
     const tail = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b];
-    return cat(head, repeat([0x21, 0xf9, 0], Math.floor(bytes / 3)), tail);
+    return cat(head, repeat([0x21, 0xf9, 4, 0, 0, 0, 0, 0], Math.floor(bytes / 8)), tail);
   }
   if (kind === "png") {
     // IDAT (kept) and tEXt (dropped) alternate, each empty: the kept parts are never adjacent.
