@@ -3,11 +3,16 @@ package dev.earful.s3;
 import dev.earful.AcceptedFile;
 import dev.earful.FileStore;
 import dev.earful.StoredFile;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 
 /**
@@ -46,20 +51,46 @@ public final class S3FileStore implements FileStore {
 
     @Override
     public List<StoredFile> save(UUID reportId, List<AcceptedFile> files) {
-        throw new UnsupportedOperationException(
-                "not implemented yet (" + s3.serviceName() + bucket + prefix + encryption + ")");
+        List<StoredFile> stored = new ArrayList<>(files.size());
+        for (int i = 0; i < files.size(); i++) {
+            AcceptedFile file = files.get(i);
+            String key = prefix + reportId + "/" + (i + 1) + "." + file.extension();
+            PutObjectRequest.Builder put =
+                    PutObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(key)
+                            .contentType(file.contentType())
+                            // Served as a download of its own type, never rendered by a browser.
+                            .contentDisposition("attachment");
+            if (encryption != null) {
+                put.serverSideEncryption(encryption);
+            }
+            s3.putObject(put.build(), RequestBody.fromBytes(file.bytes()));
+            stored.add(new StoredFile(key, file.contentType(), file.bytes().length));
+        }
+        return List.copyOf(stored);
     }
 
     /** The file's bytes, or empty when there is no such object. */
     @Override
     public Optional<byte[]> read(String key) {
-        throw new UnsupportedOperationException("not implemented yet");
+        try {
+            return Optional.of(s3.getObjectAsBytes(b -> b.bucket(bucket).key(key)).asByteArray());
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        }
     }
 
     /** Deletes the keys, in batches of 1000; keys that do not exist are ignored. */
     @Override
     public void delete(List<String> keys) {
-        throw new UnsupportedOperationException("not implemented yet");
+        for (int start = 0; start < keys.size(); start += DELETE_BATCH) {
+            List<ObjectIdentifier> batch =
+                    keys.subList(start, Math.min(keys.size(), start + DELETE_BATCH)).stream()
+                            .map(k -> ObjectIdentifier.builder().key(k).build())
+                            .toList();
+            s3.deleteObjects(b -> b.bucket(bucket).delete(d -> d.objects(batch).quiet(true)));
+        }
     }
 
     /** Builds an {@link S3FileStore}. */
