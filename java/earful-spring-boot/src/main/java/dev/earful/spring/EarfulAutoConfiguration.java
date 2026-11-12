@@ -13,15 +13,18 @@ import dev.earful.TokenBucketRateLimiter;
 import dev.earful.TriageStore;
 import dev.earful.servlet.FeedbackServlet;
 import dev.earful.servlet.TriageServlet;
+import dev.earful.slack.SlackNotifier;
 import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 /**
  * Mounts the feedback endpoint in a servlet web application that defines a {@link FeedbackStore}
@@ -29,7 +32,8 @@ import org.springframework.context.annotation.Bean;
  * NotificationDispatcher}, {@link FileSanitizer}s, a {@link FileScanner}, a {@link
  * ChallengeVerifier} and a {@link RateLimiter}. Define your own {@link FeedbackService} bean to
  * take full control of it. The triage API is mounted when {@code earful.triage.tokens} is set and
- * the store is a {@link TriageStore}.
+ * the store is a {@link TriageStore}. With earful-slack on the classpath, {@code
+ * earful.slack.webhook-url} adds a {@link SlackNotifier}.
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -105,5 +109,19 @@ public class EarfulAutoConfiguration {
                         builder.build(), path.endsWith("/*") ? path : path + "/*");
         bean.setName("earfulTriage");
         return bean;
+    }
+
+    /** Slack, only when earful-slack is on the classpath (it is an optional dependency). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(SlackNotifier.class)
+    static class SlackConfiguration {
+        /** Posts each report to the channel at {@code earful.slack.webhook-url}. */
+        @Bean
+        @ConditionalOnMissingBean
+        @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+                "earful.slack.webhook-url")
+        SlackNotifier earfulSlackNotifier(EarfulProperties properties) {
+            return SlackNotifier.builder(properties.getSlack().getWebhookUrl()).build();
+        }
     }
 }

@@ -21,6 +21,8 @@ public class EarfulProperties {
 
     private final Triage triage = new Triage();
 
+    private final Slack slack = new Slack();
+
     /** The built-in flood guard: one bucket for the whole endpoint. */
     public static class RateLimit {
         /** Turn the built-in limiter off (when a proxy or your own limiter does the job). */
@@ -54,6 +56,23 @@ public class EarfulProperties {
 
         public void setPerMinute(double perMinute) {
             this.perMinute = perMinute;
+        }
+    }
+
+    /** The Slack notifier, added when earful-slack is on the classpath and a URL is set. */
+    public static class Slack {
+        /**
+         * The channel's incoming webhook URL. A secret: anyone holding it can post to the channel,
+         * so set it from your secret store, never in code.
+         */
+        private @Nullable String webhookUrl;
+
+        public @Nullable String getWebhookUrl() {
+            return webhookUrl;
+        }
+
+        public void setWebhookUrl(@Nullable String webhookUrl) {
+            this.webhookUrl = webhookUrl;
         }
     }
 
@@ -111,6 +130,10 @@ public class EarfulProperties {
 
     public RateLimit getRateLimit() {
         return rateLimit;
+    }
+
+    public Slack getSlack() {
+        return slack;
     }
 
     public Triage getTriage() {

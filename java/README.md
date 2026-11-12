@@ -11,6 +11,7 @@ Gradle, no framework required; Spring Boot 4 support is one module.
 | `earful-spring-boot` | Spring Boot 4 auto-configuration: add it and a `FeedbackStore` bean, get `POST /api/feedback` (`earful.*` properties). On an older Spring Boot, register `FeedbackServlet` with a `ServletRegistrationBean` yourself. |
 | `earful-postgres` | `PostgresFeedbackStore` over plain JDBC: the tables of `@earful/postgres` and `Earful.PostgreSql`, so the three can share one database. `schemaSql()` for your Flyway or Liquibase migrations. |
 | `earful-s3` | `S3FileStore` with your own AWS SDK v2 `S3Client` (S3, R2, MinIO, B2). |
+| `earful-slack` | `SlackNotifier`: each report as a message in a Slack channel, through an incoming webhook. The JDK's HTTP client, no other dependency. |
 | `contract-host` | The contract suite's host, for tests only. |
 
 ## Use it from Spring Boot
@@ -31,9 +32,14 @@ S3FileStore feedbackFiles(S3Client s3) {
 earful.path=/api/feedback
 earful.app-name=Acme
 earful.triage.tokens[0]=${FEEDBACK_TRIAGE_TOKEN}
+# with earful-slack on the classpath:
+earful.slack.webhook-url=${FEEDBACK_SLACK_WEBHOOK_URL}
 ```
 
-Notifiers, a scanner, sanitizers and a human-check verifier are picked up when you define them as
+The triage tokens and the Slack webhook URL are secrets: set them from your secret store, never in
+code or a committed file.
+
+Other notifiers, a scanner, sanitizers and a human-check verifier are picked up when you define them as
 beans. Define your own `FeedbackService` bean to take full control.
 
 ## Build and test

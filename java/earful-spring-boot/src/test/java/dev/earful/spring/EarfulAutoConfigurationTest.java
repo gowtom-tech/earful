@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.earful.FeedbackService;
 import dev.earful.FeedbackStore;
+import dev.earful.slack.SlackNotifier;
 import dev.earful.testing.MemoryFeedbackStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 
@@ -53,6 +55,28 @@ class EarfulAutoConfigurationTest {
                             assertThat(bean.getUrlMappings())
                                     .containsExactly("/api/feedback/triage/*");
                         });
+    }
+
+    @Test
+    void adds_slack_only_with_a_webhook_url() {
+        runner.withBean(FeedbackStore.class, MemoryFeedbackStore::new)
+                .run(context -> assertThat(context).doesNotHaveBean(SlackNotifier.class));
+        runner.withBean(FeedbackStore.class, MemoryFeedbackStore::new)
+                .withPropertyValues("earful.slack.webhook-url=https://hooks.slack.test/x")
+                .run(context -> assertThat(context).hasSingleBean(SlackNotifier.class));
+    }
+
+    @Test
+    void leaves_slack_out_when_earful_slack_is_not_on_the_classpath() {
+        runner.withBean(FeedbackStore.class, MemoryFeedbackStore::new)
+                .withClassLoader(new FilteredClassLoader(SlackNotifier.class))
+                .withPropertyValues("earful.slack.webhook-url=https://hooks.slack.test/x")
+                .run(
+                        context ->
+                                assertThat(context)
+                                        .hasNotFailed()
+                                        .hasSingleBean(FeedbackService.class)
+                                        .doesNotHaveBean("earfulSlackNotifier"));
     }
 
     @Test
