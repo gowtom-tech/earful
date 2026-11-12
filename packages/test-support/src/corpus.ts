@@ -347,10 +347,45 @@ const tracks = (w: number, h: number) =>
   );
 /** Tracks holding one video track with the given Video element children. */
 const tracksWith = (...video: Uint8Array[]) =>
-  el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], [1]), el([0x83], [1]), el([0xe0], ...video)));
+  el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], [1]), el([0x83], [1]), el([0x86], enc("V_VP8")), el([0xe0], ...video)));
 const SEGMENT_ID = [0x18, 0x53, 0x80, 0x67];
 const CLUSTER_ID = [0x1f, 0x43, 0xb6, 0x75];
-const simpleBlock = (n: number) => el([0xa3], [0x81, 0, n, 0x80], filler(30, n));
+/** A SimpleBlock on track 1 holding a VP8 inter frame (frame tag bit 0 set), which declares no size. */
+const simpleBlock = (n: number) => el([0xa3], [0x81, 0, n, 0x80], [0x01], filler(29, n));
+/** A VP8 keyframe header declaring w x h (RFC 6386 9.1), then filler. */
+const vp8Keyframe = (w: number, h: number) => cat([0x50, 0x02, 0x00, 0x9d, 0x01, 0x2a], le16(w), le16(h), filler(20, 3));
+/** Writes bits most significant first. */
+const bitsOf = (...fields: [value: number, width: number][]) => {
+  const out: number[] = [];
+  let acc = 0;
+  let n = 0;
+  for (const [value, width] of fields) {
+    for (let i = width - 1; i >= 0; i--) {
+      acc = (acc << 1) | ((value >>> i) & 1);
+      if (++n === 8) {
+        out.push(acc);
+        acc = 0;
+        n = 0;
+      }
+    }
+  }
+  if (n > 0) out.push(acc << (8 - n));
+  return Uint8Array.from(out);
+};
+/** A VP9 profile 0 keyframe header declaring w x h (VP9 bitstream 6.2), then filler. */
+const vp9Keyframe = (w: number, h: number) =>
+  cat(
+    bitsOf([2, 2], [0, 1], [0, 1], [0, 1], [0, 1], [1, 1], [0, 1], [0x498342, 24], [0, 3], [0, 1], [w - 1, 16], [h - 1, 16]),
+    filler(20, 4),
+  );
+/** Tracks holding one video track: codec, size, and any more TrackEntry children. */
+const videoTracks = (codec: string, w: number, h: number, ...more: Uint8Array[]) =>
+  el(
+    [0x16, 0x54, 0xae, 0x6b],
+    el([0xae], el([0xd7], [1]), el([0x83], [1]), el([0x86], enc(codec)), el([0xe0], el([0xb0], be16(w)), el([0xba], be16(h))), ...more),
+  );
+const block = (frame: Uint8Array, track = 1, flags = 0x80) => el([0xa3], [0x80 | track, 0, 0, flags], frame);
+const webmWith = (header: Uint8Array, ...segment: Uint8Array[]) => cat(header, elUnknown(SEGMENT_ID, INFO, ...segment));
 const clusterChildren = (t: number) => cat(el([0xe7], [t]), simpleBlock(1), simpleBlock(2));
 const TAGS = el(
   [0x12, 0x54, 0xc3, 0x67],
@@ -1001,7 +1036,10 @@ export function corpus(): CorpusCase[] {
       EBML,
       elUnknown(
         SEGMENT_ID,
-        el([0x16, 0x54, 0xae, 0x6b], el([0xae], el([0xd7], [1]), el([0x83], [2]), el([0xe1], el([0xb5], be32(0x473b8000))))),
+        el(
+          [0x16, 0x54, 0xae, 0x6b],
+          el([0xae], el([0xd7], [1]), el([0x83], [2]), el([0x86], enc("A_OPUS")), el([0xe1], el([0xb5], be32(0x473b8000)))),
+        ),
       ),
     ),
   });
@@ -1489,6 +1527,150 @@ export function corpus(): CorpusCase[] {
         riffChunk("ANMF", cat([0, 0, 0, 0, 0, 0, ...le24(15), ...le24(7), 100, 0, 0, 0], vp8(16, 8, 10), exifChunk)),
         anmf(16, 8),
       ),
+    });
+  }
+
+  // WebM: only DocType webm, VP8 or VP9 video, Opus or Vorbis audio; every frame's own size is
+  // checked against the limits, not just the track's; nothing hides in Chapters, SeekHead or the
+  // EBML header (security review, M6 and L9-L10).
+  {
+    const cluster = (...blocks: Uint8Array[]) => elUnknown(CLUSTER_ID, el([0xe7], [0]), ...blocks);
+    const header = (docType: string, ...more: Uint8Array[]) =>
+      el(
+        [0x1a, 0x45, 0xdf, 0xa3],
+        el([0x42, 0x86], [1]),
+        el([0x42, 0xf7], [1]),
+        el([0x42, 0x82], enc(docType)),
+        el([0x42, 0x87], [4]),
+        el([0x42, 0x85], [2]),
+        ...more,
+      );
+    add({
+      name: "webm-matroska-doctype",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A Matroska file (DocType matroska) with 'webm' hidden in a Void to pass the sniffer.",
+      input: webmWith(header("matroska", el([0xec], enc("webm"))), videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)))),
+    });
+    for (const [name, codec] of [
+      ["webm-codec-avc", "V_MPEG4/ISO/AVC"],
+      ["webm-codec-av1", "V_AV1"],
+      ["webm-codec-missing", ""],
+    ] as const) {
+      add({
+        name,
+        kind: "webm",
+        expect: "file.malformed",
+        note: `A video track whose codec is not VP8 or VP9 (${codec || "none"}).`,
+        input: webmWith(EBML, videoTracks(codec, 64, 48), cluster(block(vp8Keyframe(64, 48)))),
+      });
+    }
+    add({
+      name: "webm-content-encodings",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "Compressed or encrypted frames (ContentEncodings) could hide the frame headers.",
+      input: webmWith(
+        EBML,
+        videoTracks("V_VP8", 64, 48, el([0x6d, 0x80], el([0x62, 0x40], el([0x50, 0x34], el([0x42, 0x54], [3]))))),
+        cluster(block(vp8Keyframe(64, 48))),
+      ),
+    });
+    add({
+      name: "webm-vp8-keyframe",
+      kind: "webm",
+      expect: "ok",
+      note: "A VP8 keyframe declaring the track's own size.",
+      input: webmWith(EBML, videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)), simpleBlock(2))),
+    });
+    add({
+      name: "webm-vp8-stream-bomb",
+      kind: "webm",
+      expect: "file.dimensionsTooLarge",
+      note: "The track says 64 x 48; its VP8 keyframe says 16383 x 16383, which is what a decoder allocates.",
+      input: webmWith(EBML, videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(16383, 16383)))),
+    });
+    add({
+      name: "webm-vp9-stream-bomb",
+      kind: "webm",
+      expect: "file.dimensionsTooLarge",
+      note: "The track says 64 x 48; its VP9 keyframe says 16384 x 16384.",
+      input: webmWith(EBML, videoTracks("V_VP9", 64, 48), cluster(block(vp9Keyframe(16384, 16384)))),
+    });
+    add({
+      name: "webm-blockgroup-stream-bomb",
+      kind: "webm",
+      expect: "file.dimensionsTooLarge",
+      note: "The same in a BlockGroup's Block instead of a SimpleBlock.",
+      input: webmWith(EBML, videoTracks("V_VP8", 64, 48), cluster(el([0xa0], el([0xa1], [0x81, 0, 0, 0], vp8Keyframe(16383, 16383))))),
+    });
+    add({
+      name: "webm-block-undeclared-track",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A block for track 2, which Tracks does not declare.",
+      input: webmWith(EBML, videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)), block(vp8Keyframe(16383, 16383), 2))),
+    });
+    add({
+      name: "webm-laced-video",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "Video frames are never laced; a laced video block could hide a frame from the check.",
+      input: webmWith(
+        EBML,
+        videoTracks("V_VP8", 64, 48),
+        cluster(block(cat([1, 10], vp8Keyframe(64, 48), vp8Keyframe(16383, 16383)), 1, 0x82)),
+      ),
+    });
+    add({
+      name: "webm-chapters",
+      kind: "webm",
+      expect: "ok",
+      note: "Chapters (titles a visitor never sees, or a ZIP) become a Void of the same length.",
+      input: webmWith(
+        EBML,
+        videoTracks("V_VP8", 64, 48),
+        el(
+          [0x10, 0x43, 0xa7, 0x70],
+          el([0x45, 0xb9], el([0xb6], el([0x73, 0xc4], [1]), el([0x80], el([0x85], enc("Home, 53.3498 -6.2603"))))),
+        ),
+        cluster(block(vp8Keyframe(64, 48))),
+      ),
+    });
+    add({
+      name: "webm-seekhead-payload",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A SeekHead holds Seek entries (an id and a position) and nothing else: here a ZIP.",
+      input: webmWith(
+        EBML,
+        el(
+          [0x11, 0x4d, 0x9b, 0x74],
+          el([0x4d, 0xbb], el([0x53, 0xab], [0x16, 0x54, 0xae, 0x6b]), el([0x53, 0xac], [0x40])),
+          el([0x4f, 0x01], ZIP),
+        ),
+        videoTracks("V_VP8", 64, 48),
+        cluster(block(vp8Keyframe(64, 48))),
+      ),
+    });
+    add({
+      name: "webm-seekhead-ok",
+      kind: "webm",
+      expect: "ok",
+      note: "A SeekHead of Seek entries is kept.",
+      input: webmWith(
+        EBML,
+        el([0x11, 0x4d, 0x9b, 0x74], el([0x4d, 0xbb], el([0x53, 0xab], [0x16, 0x54, 0xae, 0x6b]), el([0x53, 0xac], [0x40]))),
+        videoTracks("V_VP8", 64, 48),
+        cluster(block(vp8Keyframe(64, 48))),
+      ),
+    });
+    add({
+      name: "webm-ebml-header-payload",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "The EBML header holds its known fields and nothing else: here a ZIP in an unknown element.",
+      input: webmWith(header("webm", el([0x4f, 0x01], ZIP)), videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)))),
     });
   }
 

@@ -518,3 +518,39 @@ describe("picture rules: what must still be kept", () => {
     expect(view.getUint32(4, true)).toBe(result.bytes.length - 8);
   });
 });
+
+describe("WebM codecs, frame sizes and side elements", () => {
+  it("voids Chapters", () => {
+    const out = text(sanitized("webm-chapters").bytes);
+    expect(out).not.toContain("53.3498");
+    expect(out).not.toContain("Home");
+  });
+
+  it("keeps a VP8 keyframe that declares the track's size, and a SeekHead of Seek entries", () => {
+    expect(sanitized("webm-vp8-keyframe").ok).toBe(true);
+    expect(text(sanitized("webm-seekhead-ok").bytes)).toContain("\x11\x4d\x9b\x74");
+  });
+
+  it.each([
+    "webm-matroska-doctype",
+    "webm-codec-avc",
+    "webm-codec-av1",
+    "webm-codec-missing",
+    "webm-content-encodings",
+    "webm-block-undeclared-track",
+    "webm-laced-video",
+    "webm-seekhead-payload",
+    "webm-ebml-header-payload",
+  ])("refuses %s", (name) => {
+    const c = input(name);
+    expect(sanitizeStructure(c.kind, c.input, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.malformed" });
+  });
+
+  it.each(["webm-vp8-stream-bomb", "webm-vp9-stream-bomb", "webm-blockgroup-stream-bomb"])(
+    "checks %s's frame size, not just the track's",
+    (name) => {
+      const c = input(name);
+      expect(sanitizeStructure(c.kind, c.input, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.dimensionsTooLarge" });
+    },
+  );
+});
