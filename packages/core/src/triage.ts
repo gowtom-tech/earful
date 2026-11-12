@@ -37,7 +37,7 @@ function triageProblem(status: number, title: string, errors?: Record<string, st
     405: "https://tools.ietf.org/html/rfc9110#section-15.5.6",
     413: "https://tools.ietf.org/html/rfc9110#section-15.5.14",
     415: "https://tools.ietf.org/html/rfc9110#section-15.5.16",
-    429: "https://tools.ietf.org/html/rfc6585#section-4",
+    429: "https://tools.ietf.org/html/rfc9110#section-15.5.18",
     500: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
   };
   const body = { type: typeMap[status], title, status, ...(errors ? { errors } : {}) };
@@ -155,34 +155,44 @@ export function createTriageHandler(options: TriageHandlerOptions): (request: Re
       "cache-control": "no-store",
     };
 
-    // GET /reports
-    if (pathname === "/reports" && request.method === "GET") {
-      return handleListReports(url, store, secureHeaders);
-    }
-
-    // GET /reports/{ref}/files/{n}
-    const fileMatch = /^\/reports\/([^/]+)\/files\/([^/]+)$/.exec(pathname);
-    if (fileMatch && request.method === "GET") {
-      return handleGetFile(store, files, fileMatch[1]!, fileMatch[2]!);
-    }
-
-    // POST /reports/{ref}/status
-    const statusMatch = /^\/reports\/([^/]+)\/status$/.exec(pathname);
-    if (statusMatch && request.method === "POST") {
-      return handleSetStatus(store, statusMatch[1]!, request);
-    }
-
-    // GET /reports/{ref}
-    const reportMatch = /^\/reports\/([^/]+)$/.exec(pathname);
-    if (reportMatch && request.method === "GET") {
-      return handleGetReport(store, reportMatch[1]!, secureHeaders);
-    }
-
-    // Any other path: 404
-    return triageProblem(404, "Not found.");
+    return dispatchRoute(pathname, request.method, { store, files, secureHeaders }, request);
   };
 
   return handler;
+}
+
+interface RouteContext {
+  store: TriageStore;
+  files: FileStore | undefined;
+  secureHeaders: Record<string, string>;
+}
+
+async function dispatchRoute(pathname: string, method: string, ctx: RouteContext, request: Request): Promise<Response> {
+  // GET /reports
+  if (pathname === "/reports" && method === "GET") {
+    return handleListReports(new URL(request.url), ctx.store, ctx.secureHeaders);
+  }
+
+  // GET /reports/{ref}/files/{n}
+  const fileMatch = /^\/reports\/([^/]+)\/files\/([^/]+)$/.exec(pathname);
+  if (fileMatch && method === "GET") {
+    return handleGetFile(ctx.store, ctx.files, fileMatch[1]!, fileMatch[2]!);
+  }
+
+  // POST /reports/{ref}/status
+  const statusMatch = /^\/reports\/([^/]+)\/status$/.exec(pathname);
+  if (statusMatch && method === "POST") {
+    return handleSetStatus(ctx.store, statusMatch[1]!, request);
+  }
+
+  // GET /reports/{ref}
+  const reportMatch = /^\/reports\/([^/]+)$/.exec(pathname);
+  if (reportMatch && method === "GET") {
+    return handleGetReport(ctx.store, reportMatch[1]!, ctx.secureHeaders);
+  }
+
+  // Any other path: 404
+  return triageProblem(404, "Not found.");
 }
 
 async function handleListReports(url: URL, store: TriageStore, secureHeaders: Record<string, string>): Promise<Response> {
@@ -273,85 +283,24 @@ async function handleGetFile(store: TriageStore, fileStore: FileStore | undefine
 
 async function handleSetStatus(store: TriageStore, ref: string, request: Request): Promise<Response> {
   // Parse and validate the JSON body first.
-  let body: unknown;
-  try {
-    const text = await request.text();
-    body = JSON.parse(text);
-  } catch {
-    return triageProblem(400, "One or more validation errors occurred.");
-  }
-
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return triageProblem(400, "One or more validation errors occurred.");
-  }
-  const obj = body as Record<string, unknown>;
+  const parsed = await parseBody(request);
+  if (!parsed.ok) return triageProblem(400, "One or more validation errors occurred.");
+  const obj = parsed.body as Record<string, unknown>;
 
   const errors: Record<string, string[]> = {};
+  const { statusVal, resolutionVal, actorVal, reasonVal, linksVal } = extractFields(obj);
 
-  // status is required, must be a known status.
-  const statusVal = obj.status;
-  if (statusVal === undefined || statusVal === null || typeof statusVal !== "string") {
-    errors.status = ["status is required."];
-  } else if (!FEEDBACK_STATUSES.includes(statusVal as FeedbackStatus)) {
-    errors.status = [`Unknown status: ${statusVal}.`];
-  }
-
-  // resolution optional string, max 500 chars.
-  const resolutionVal = obj.resolution;
-  if (resolutionVal !== undefined && resolutionVal !== null) {
-    if (typeof resolutionVal !== "string") {
-      errors.resolution = ["resolution must be a string."];
-    } else if (resolutionVal.length > 500) {
-      errors.resolution = ["resolution must be at most 500 characters."];
-    }
-  }
-
-  // actor optional string, 1..200 chars.
-  const actorVal = obj.actor;
-  if (actorVal !== undefined && actorVal !== null) {
-    if (typeof actorVal !== "string") {
-      errors.actor = ["actor must be a string."];
-    } else if (actorVal.length < 1 || actorVal.length > 200) {
-      errors.actor = ["actor must be between 1 and 200 characters."];
-    }
-  }
-
-  // reason optional string, max 2000 chars.
-  const reasonVal = obj.reason;
-  if (reasonVal !== undefined && reasonVal !== null) {
-    if (typeof reasonVal !== "string") {
-      errors.reason = ["reason must be a string."];
-    } else if (reasonVal.length > 2000) {
-      errors.reason = ["reason must be at most 2000 characters."];
-    }
-  }
-
-  // links optional array of link objects, max 10 items.
-  const linksVal = obj.links;
-  let links: EventLink[] = [];
-  if (linksVal !== undefined) {
-    if (!Array.isArray(linksVal)) {
-      errors.links = ["links must be an array."];
-    } else if (linksVal.length > 10) {
-      errors.links = ["links must have at most 10 items."];
-    } else {
-      for (let i = 0; i < linksVal.length; i++) {
-        if (!isValidLink(linksVal[i])) {
-          errors[`links[${i}]`] = ["Each link must have a non-empty rel (1-50 chars) and an absolute http/https href (1-2000 chars)."];
-        }
-      }
-      links = linksVal.filter(isValidLink) as EventLink[];
-    }
-  }
+  validateStatus(statusVal, errors);
+  validateResolution(resolutionVal, errors);
+  validateActor(actorVal, errors);
+  validateReason(reasonVal, errors);
+  validateLinks(linksVal, errors);
 
   if (Object.keys(errors).length > 0) {
     return triageProblem(400, "One or more validation errors occurred.", errors);
   }
 
-  const status = statusVal as FeedbackStatus;
-  const resolution = resolutionVal === undefined || resolutionVal === null ? null : (resolutionVal as string);
-  const actor = actorVal === undefined || actorVal === null ? undefined : (actorVal as string);
-  const reason = reasonVal === undefined || reasonVal === null ? undefined : (reasonVal as string);
+  const values = resolveValues(statusVal, resolutionVal, actorVal, reasonVal, linksVal);
 
   // Now find the report (for 404).
   const report = await store.find(ref);
@@ -359,16 +308,142 @@ async function handleSetStatus(store: TriageStore, ref: string, request: Request
     return triageProblem(404, "Report not found.");
   }
 
+  const details = buildDetails(values);
+
+  const ok = await store.setStatus(report.id, values.status, values.resolution, details);
+  return applySetStatusResult(ok, values.status, values.actor);
+}
+
+interface ParsedBody {
+  ok: boolean;
+  body?: unknown;
+}
+
+function parseBody(request: Request): Promise<ParsedBody> {
+  return request
+    .text()
+    .then((text) => ({ ok: true, body: JSON.parse(text) }))
+    .catch(() => ({ ok: false }));
+}
+
+interface ResolvedValues {
+  status: FeedbackStatus;
+  resolution: string | null;
+  actor: string | undefined;
+  reason: string | undefined;
+  links: EventLink[];
+}
+
+function resolveValues(
+  statusVal: unknown,
+  resolutionVal: unknown,
+  actorVal: unknown,
+  reasonVal: unknown,
+  linksVal: unknown,
+): ResolvedValues {
+  const status = statusVal as FeedbackStatus;
+  const resolution = resolveNullableString(resolutionVal, null);
+  const actor = resolveNullableString(actorVal, undefined);
+  const reason = resolveNullableString(reasonVal, undefined);
+  const links = resolveLinks(linksVal);
+  return { status, resolution, actor, reason, links };
+}
+
+function resolveNullableString<T>(val: unknown, fallback: T): string | T {
+  if (val === undefined || val === null) return fallback;
+  return val as string;
+}
+
+function resolveLinks(linksVal: unknown): EventLink[] {
+  if (linksVal === undefined) return [];
+  return (linksVal as unknown[]).filter(isValidLink) as EventLink[];
+}
+
+function buildDetails(values: ResolvedValues): StatusChangeDetails {
   const details: StatusChangeDetails = {};
-  if (actor !== undefined) details.actor = actor;
-  if (reason !== undefined) details.reason = reason;
-  if (links.length > 0) details.links = links;
+  if (values.actor !== undefined) details.actor = values.actor;
+  if (values.reason !== undefined) details.reason = values.reason;
+  if (values.links.length > 0) details.links = values.links;
+  return details;
+}
 
-  const ok = await store.setStatus(report.id, status, resolution, details);
+function applySetStatusResult(ok: boolean, status: FeedbackStatus, actor: string | undefined): Response {
   if (ok) countDecision(status, actor);
-  if (!ok) {
-    return triageProblem(404, "Report not found.");
-  }
-
+  if (!ok) return triageProblem(404, "Report not found.");
   return new Response(null, { status: 204, headers: { "x-content-type-options": "nosniff", "cache-control": "no-store" } });
+}
+
+function extractFields(obj: Record<string, unknown>): {
+  statusVal: unknown;
+  resolutionVal: unknown;
+  actorVal: unknown;
+  reasonVal: unknown;
+  linksVal: unknown;
+} {
+  return {
+    statusVal: obj.status,
+    resolutionVal: obj.resolution,
+    actorVal: obj.actor,
+    reasonVal: obj.reason,
+    linksVal: obj.links,
+  };
+}
+
+function validateStatus(val: unknown, errors: Record<string, string[]>): void {
+  // status is required, must be a known status.
+  if (val === undefined || val === null || typeof val !== "string") {
+    errors.status = ["status is required."];
+  } else if (!FEEDBACK_STATUSES.includes(val as FeedbackStatus)) {
+    errors.status = [`Unknown status: ${val}.`];
+  }
+}
+
+function validateResolution(val: unknown, errors: Record<string, string[]>): void {
+  // resolution optional string, max 500 chars.
+  if (val !== undefined && val !== null) {
+    if (typeof val !== "string") {
+      errors.resolution = ["resolution must be a string."];
+    } else if ((val as string).length > 500) {
+      errors.resolution = ["resolution must be at most 500 characters."];
+    }
+  }
+}
+
+function validateActor(val: unknown, errors: Record<string, string[]>): void {
+  // actor optional string, 1..200 chars.
+  if (val !== undefined && val !== null) {
+    if (typeof val !== "string") {
+      errors.actor = ["actor must be a string."];
+    } else if (val.length < 1 || (val as string).length > 200) {
+      errors.actor = ["actor must be between 1 and 200 characters."];
+    }
+  }
+}
+
+function validateReason(val: unknown, errors: Record<string, string[]>): void {
+  // reason optional string, max 2000 chars.
+  if (val !== undefined && val !== null) {
+    if (typeof val !== "string") {
+      errors.reason = ["reason must be a string."];
+    } else if ((val as string).length > 2000) {
+      errors.reason = ["reason must be at most 2000 characters."];
+    }
+  }
+}
+
+function validateLinks(val: unknown, errors: Record<string, string[]>): void {
+  // links optional array of link objects, max 10 items.
+  if (val !== undefined) {
+    if (!Array.isArray(val)) {
+      errors.links = ["links must be an array."];
+    } else if ((val as unknown[]).length > 10) {
+      errors.links = ["links must have at most 10 items."];
+    } else {
+      for (let i = 0; i < (val as unknown[]).length; i++) {
+        if (!isValidLink((val as unknown[])[i])) {
+          errors[`links[${i}]`] = ["Each link must have a non-empty rel (1-50 chars) and an absolute http/https href (1-2000 chars)."];
+        }
+      }
+    }
+  }
 }

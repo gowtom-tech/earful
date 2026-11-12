@@ -96,85 +96,166 @@ function resolve(options: RelayOptions): Resolved {
 async function passFor(r: Resolved, publisher: EventPublisher, signal?: AbortSignal): Promise<PublisherPass> {
   const pass: PublisherPass = { claimed: 0, delivered: 0, failed: 0, dead: 0, released: 0 };
   const claimedAt = r.now();
-  let claimed: ClaimedDelivery[];
+  const claimed = await tryClaim(r, publisher, claimedAt, pass);
+  if (!claimed) return pass;
+  return deliverLoop(r, publisher, signal, claimed, claimedAt, pass);
+}
+
+async function tryClaim(r: Resolved, publisher: EventPublisher, claimedAt: Date, pass: PublisherPass): Promise<ClaimedDelivery[]> {
   try {
-    claimed = await r.store.claimPending(publisher.name, r.batchSize, claimedAt, r.leaseMs);
+    const claimed = await r.store.claimPending(publisher.name, r.batchSize, claimedAt, r.leaseMs);
+    pass.claimed = claimed.length;
+    return claimed;
   } catch (error) {
     r.logger.warn("earful: could not read the event outbox", { publisher: publisher.name, error: String(error) });
-    return pass;
+    return [];
   }
-  pass.claimed = claimed.length;
+}
+
+async function deliverLoop(
+  r: Resolved,
+  publisher: EventPublisher,
+  signal: AbortSignal | undefined,
+  claimed: ClaimedDelivery[],
+  claimedAt: Date,
+  pass: PublisherPass,
+): Promise<PublisherPass> {
   const leaseEnds = claimedAt.getTime() + r.leaseMs;
   for (const delivery of claimed) {
     const ref = { publisher: publisher.name, eventId: delivery.eventId, attempts: delivery.attempts };
-    // Stopping, or a publish running to its timeout would outlast the lease (and another relay could
-    // claim and send the event meanwhile): hand it back now for the next claim, attempt not spent.
-    if (signal?.aborted || leaseEnds - r.now().getTime() < r.publishTimeoutMs) {
-      if (await r.store.release(delivery.eventId, publisher.name, delivery.lease).catch(() => false)) pass.released += 1;
-      continue;
-    }
-    try {
-      // One PRODUCER span per delivery, a child of the trace the event carries: the delivery sits in the
-      // visitor's trace however much later it is sent. A failure marks it and is rethrown to the catch.
-      await inSpan(
-        "earful.event.deliver",
-        () =>
-          publisher.publish(
-            { id: delivery.eventId, type: delivery.type, reportId: delivery.reportId, json: delivery.payload },
-            AbortSignal.timeout(r.publishTimeoutMs),
-          ),
-        {
-          kind: SpanKind.PRODUCER,
-          parent: eventContext(delivery.payload),
-          attributes: {
-            "messaging.system": "earful",
-            "messaging.operation.type": "send",
-            "messaging.destination.name": publisher.name,
-            "messaging.message.id": delivery.eventId,
-            "earful.event.type": delivery.type,
-            "earful.report.id": delivery.reportId,
-          },
-        },
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      try {
-        if (delivery.attempts >= r.maxAttempts) {
-          if (!(await r.store.markDead(delivery.eventId, publisher.name, delivery.lease, message, r.now()))) {
-            leaseLost(r, ref);
-            continue;
-          }
-          pass.dead += 1;
-          (r.logger.error ?? r.logger.warn).call(r.logger, "earful: gave up on an event; re-drive it once the target is fixed", {
-            ...ref,
-            error: message,
-          });
-        } else {
-          const next = new Date(r.now().getTime() + backoffDelay(delivery.attempts, r.backoffBaseMs, r.backoffMaxMs, r.random));
-          if (!(await r.store.markFailed(delivery.eventId, publisher.name, delivery.lease, message, next))) {
-            leaseLost(r, ref);
-            continue;
-          }
-          pass.failed += 1;
-          r.logger.warn("earful: event delivery failed; will retry", { ...ref, error: message, nextAttemptAt: next.toISOString() });
-        }
-      } catch (markError) {
-        r.logger.warn("earful: could not record a failed delivery; it is retried when its lease runs out", {
-          ...ref,
-          error: String(markError),
-        });
-      }
-      continue;
-    }
-    try {
-      if (await r.store.markDelivered(delivery.eventId, publisher.name, delivery.lease, r.now())) pass.delivered += 1;
-      else leaseLost(r, ref);
-    } catch (error) {
-      // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
-      r.logger.warn("earful: delivered an event but could not record it; it will be sent again", { ...ref, error: String(error) });
-    }
+    await handleOneDelivery(r, publisher, signal, leaseEnds, ref, delivery, pass);
   }
   return pass;
+}
+
+async function handleOneDelivery(
+  r: Resolved,
+  publisher: EventPublisher,
+  signal: AbortSignal | undefined,
+  leaseEnds: number,
+  ref: { publisher: string; eventId: string; attempts: number },
+  delivery: ClaimedDelivery,
+  pass: PublisherPass,
+): Promise<void> {
+  // Stopping, or a publish running to its timeout would outlast the lease (and another relay could
+  // claim and send the event meanwhile): hand it back now for the next claim, attempt not spent.
+  if (signal?.aborted || leaseEnds - r.now().getTime() < r.publishTimeoutMs) {
+    if (await r.store.release(delivery.eventId, publisher.name, delivery.lease).catch(() => false)) pass.released += 1;
+    return;
+  }
+  const result = await tryPublish(r, publisher, delivery);
+  if (result.ok) {
+    await recordDelivery(r, ref, delivery, pass);
+  } else {
+    await handlePublishError(r, ref, delivery, result.error, pass);
+  }
+}
+
+interface PublishResult {
+  ok: boolean;
+  error: Error;
+}
+
+function tryPublish(r: Resolved, publisher: EventPublisher, delivery: ClaimedDelivery): Promise<PublishResult> {
+  return inSpan(
+    "earful.event.deliver",
+    () =>
+      publisher.publish(
+        { id: delivery.eventId, type: delivery.type, reportId: delivery.reportId, json: delivery.payload },
+        AbortSignal.timeout(r.publishTimeoutMs),
+      ),
+    {
+      kind: SpanKind.PRODUCER,
+      parent: eventContext(delivery.payload),
+      attributes: {
+        "messaging.system": "earful",
+        "messaging.operation.type": "send",
+        "messaging.destination.name": publisher.name,
+        "messaging.message.id": delivery.eventId,
+        "earful.event.type": delivery.type,
+        "earful.report.id": delivery.reportId,
+      },
+    },
+  )
+    .then(() => ({ ok: true, error: new Error("") }))
+    .catch((error: unknown) => ({
+      ok: false,
+      error: error instanceof Error ? error : new Error(String(error)),
+    }));
+}
+
+async function recordDelivery(
+  r: Resolved,
+  ref: { publisher: string; eventId: string; attempts: number },
+  delivery: ClaimedDelivery,
+  pass: PublisherPass,
+): Promise<void> {
+  try {
+    if (await r.store.markDelivered(delivery.eventId, ref.publisher, delivery.lease, r.now())) {
+      pass.delivered += 1;
+    } else {
+      leaseLost(r, ref);
+    }
+  } catch (error) {
+    // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
+    r.logger.warn("earful: delivered an event but could not record it; it will be sent again", { ...ref, error: String(error) });
+  }
+}
+
+async function handlePublishError(
+  r: Resolved,
+  ref: { publisher: string; eventId: string; attempts: number },
+  delivery: ClaimedDelivery,
+  error: Error,
+  pass: PublisherPass,
+): Promise<void> {
+  const message = error.message;
+  try {
+    if (delivery.attempts >= r.maxAttempts) {
+      await handleDead(r, ref, delivery, message, pass);
+    } else {
+      await handleFailed(r, ref, delivery, message, pass);
+    }
+  } catch (markError) {
+    r.logger.warn("earful: could not record a failed delivery; it is retried when its lease runs out", {
+      ...ref,
+      error: String(markError),
+    });
+  }
+}
+
+async function handleDead(
+  r: Resolved,
+  ref: { publisher: string; eventId: string; attempts: number },
+  delivery: ClaimedDelivery,
+  message: string,
+  pass: PublisherPass,
+): Promise<void> {
+  if (!(await r.store.markDead(delivery.eventId, ref.publisher, delivery.lease, message, r.now()))) {
+    leaseLost(r, ref);
+    return;
+  }
+  pass.dead += 1;
+  (r.logger.error ?? r.logger.warn).call(r.logger, "earful: gave up on an event; re-drive it once the target is fixed", {
+    ...ref,
+    error: message,
+  });
+}
+
+async function handleFailed(
+  r: Resolved,
+  ref: { publisher: string; eventId: string; attempts: number },
+  delivery: ClaimedDelivery,
+  message: string,
+  pass: PublisherPass,
+): Promise<void> {
+  const next = new Date(r.now().getTime() + backoffDelay(delivery.attempts, r.backoffBaseMs, r.backoffMaxMs, r.random));
+  if (!(await r.store.markFailed(delivery.eventId, ref.publisher, delivery.lease, message, next))) {
+    leaseLost(r, ref);
+    return;
+  }
+  pass.failed += 1;
+  r.logger.warn("earful: event delivery failed; will retry", { ...ref, error: message, nextAttemptAt: next.toISOString() });
 }
 
 /** The lease ran out during the publish and another claim holds the delivery: its outcome is that claim's to record. */
