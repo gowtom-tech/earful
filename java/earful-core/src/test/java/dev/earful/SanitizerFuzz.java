@@ -168,17 +168,22 @@ final class SanitizerFuzz {
         }
         long elapsed = (System.nanoTime() - start) / 1_000_000;
         long allocated = threads.getCurrentThreadAllocatedBytes() - before;
-        // A stall of the machine is not the parser's fault: judge the fastest of three runs.
-        for (int retry = 0; retry < 2 && elapsed >= HANG_MS; retry++) {
+        long allocationBudget = 64L * input.length + 256 * 1024;
+        // A stall of the machine is not the parser's fault, nor is loading a class the first time
+        // an input reaches it: judge the fastest and leanest of three runs. An input that really
+        // costs that much costs it every time.
+        for (int retry = 0;
+                retry < 2 && (elapsed >= HANG_MS || allocated >= allocationBudget);
+                retry++) {
             long again = System.nanoTime();
+            long againBytes = threads.getCurrentThreadAllocatedBytes();
             StructuralSanitizer.sanitize(
                     kind, input, FeedbackLimits.DEFAULT, skipDimensionLimits, false);
+            allocated = Math.min(allocated, threads.getCurrentThreadAllocatedBytes() - againBytes);
             elapsed = Math.min(elapsed, (System.nanoTime() - again) / 1_000_000);
         }
         assertThat(elapsed).as(where + "milliseconds").isLessThan(HANG_MS);
-        assertThat(allocated)
-                .as(where + "bytes allocated")
-                .isLessThan(64L * input.length + 256 * 1024);
+        assertThat(allocated).as(where + "bytes allocated").isLessThan(allocationBudget);
         byte[] output = outcome.bytes();
         if (output == null) {
             assertThat(outcome.error()).as(where).isIn(REFUSALS);
