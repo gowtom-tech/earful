@@ -109,6 +109,7 @@ export class MongoFeedbackStore implements OutboxStore {
     resolution: string | null,
     entries: (change: StatusChange) => readonly OutboxEntry[],
   ): Promise<boolean> {
+    requireString(id, "id");
     if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     for (let attempt = 0; attempt < 10; attempt++) {
       const doc = await this.collection.findOne({ _id: id }, { projection: { status: 1, statusChangeCount: 1 } });
@@ -221,6 +222,8 @@ export class MongoFeedbackStore implements OutboxStore {
 
   /** @experimental */
   async redrive(filter: RedriveFilter, now: Date): Promise<number> {
+    if (filter.publisher !== undefined) requireString(filter.publisher, "publisher");
+    if (filter.eventId !== undefined) requireString(filter.eventId, "eventId");
     const match: Record<string, unknown> = { state: "dead" };
     if (filter.publisher !== undefined) match.publisher = filter.publisher;
     if (filter.eventId !== undefined) match.eventId = filter.eventId;
@@ -304,6 +307,7 @@ export class MongoFeedbackStore implements OutboxStore {
   }
 
   async setStatus(id: string, status: FeedbackStatus, resolution: string | null = null): Promise<boolean> {
+    requireString(id, "id");
     if (!FEEDBACK_STATUSES.includes(status)) throw new RangeError(`status must be one of ${FEEDBACK_STATUSES.join(", ")}`);
     const result = await this.collection.updateOne(
       { _id: id },
@@ -313,6 +317,7 @@ export class MongoFeedbackStore implements OutboxStore {
   }
 
   async anonymizeReporter(reporterId: string): Promise<{ reports: number; fileKeys: string[] }> {
+    requireString(reporterId, "reporterId");
     const docs = await this.collection.find({ reporterId }, { projection: { _id: 1, files: 1, outbox: 1 } }).toArray();
     if (docs.length === 0) return { reports: 0, fileKeys: [] };
     const ids = docs.map((d) => d._id);
@@ -388,4 +393,13 @@ function toReport(d: FeedbackDocument): FeedbackReport {
     resolvedAt: d.resolvedAt ? new Date(d.resolvedAt) : null,
     resolution: d.resolution ?? null,
   };
+}
+
+/**
+ * MongoDB reads an object in a filter as operators: `{ $ne: null }` passed as a reporter id would
+ * match every report. Ids reach the store from host code that may pass request JSON straight through,
+ * so anything but a string is refused before it becomes part of a query.
+ */
+function requireString(value: unknown, name: string): asserts value is string {
+  if (typeof value !== "string") throw new TypeError(`${name} must be a string`);
 }
