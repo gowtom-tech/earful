@@ -23,7 +23,11 @@ public final class MemoryFeedbackStore implements TriageStore {
 
     @Override
     public void save(FeedbackReport report) {
-        reports.put(report.id(), report);
+        // Like a database's primary key: a second report with the same id is refused, never merged.
+        if (reports.putIfAbsent(report.id(), report) != null) {
+            throw new IllegalStateException(
+                    "A report with id " + report.id() + " is already stored.");
+        }
     }
 
     @Override
