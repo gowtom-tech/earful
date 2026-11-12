@@ -10,6 +10,7 @@ errorprone-plugin = "5.2.0"
 nullaway = "0.14.3"
 pmd = "7.29.0"
 jakarta-servlet = "6.0.0"
+spring-boot = "3.5.16"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -20,8 +21,10 @@ jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", ver
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 jakarta-servlet-api = { module = "jakarta.servlet:jakarta.servlet-api", version.ref = "jakarta-servlet" }
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 
 [plugins]
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorprone-plugin" }
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

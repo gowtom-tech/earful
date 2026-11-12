@@ -580,13 +580,15 @@ test("triage: refuses a malformed decision and an unknown report", async (c) => 
 
 /**
  * Runs every case against a contract host. Returns [{ name, ok, error? }].
- * `only` filters case names by substring.
+ * `only` keeps the cases whose names contain it, `skip` leaves out those that do (e.g. "triage:"
+ * while a new implementation has no triage API yet).
  */
-export async function runSuite(baseUrl, { only } = {}) {
+export async function runSuite(baseUrl, { only, skip } = {}) {
   const c = client(baseUrl);
   const results = [];
   for (const { name, fn } of cases) {
     if (only && !name.includes(only)) continue;
+    if (skip && name.includes(skip)) continue;
     try {
       await c.reset();
       await fn(c);

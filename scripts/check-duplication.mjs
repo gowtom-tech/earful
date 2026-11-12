@@ -50,6 +50,9 @@ export function findClones() {
         "--min-tokens",
         "70",
         "--ignore-identifiers=consistent",
+        // Import and using lines: two files importing the same names are not copied code.
+        "--ignore-pattern",
+        "import\\s[^;]+;,using\\s[\\w.]+;",
         "--format",
         "typescript,javascript,tsx,csharp,java",
         "--reporters",

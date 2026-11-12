@@ -2,6 +2,7 @@
 plugins {
     alias(libs.plugins.spotless) apply false
     alias(libs.plugins.errorprone) apply false
+    alias(libs.plugins.spring.boot) apply false
 }
 
 val earfulVersion = providers.fileContents(layout.projectDirectory.file("version.txt")).asText.map { it.trim() }
