@@ -7,7 +7,7 @@
  * The rules are part of contract v1 (docs/contract.md, "Sanitizing") and the .NET implementation
  * produces byte-identical output; contract/sanitize holds the golden files both are tested against.
  */
-import { MalformedStream, vp8FrameSize, vp9FrameSizes } from "./codecs.js";
+import { h264SpsSize, hevcSpsSize, MalformedStream, vp8FrameSize, vp9FrameSizes } from "./codecs.js";
 import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
@@ -731,10 +731,13 @@ function parseWebp(b: Uint8Array): Parsed {
 
 // ---------------------------------------------------------------------------------------------
 // MP4 (ISO base media): cut after the last top-level box; turn location, metadata and side boxes
-// (udta, meta, uuid, XMP_, ©xyz, wide, emsg, pdin, sidx) and any mdat no chunk offset points into
-// into `free` boxes of the same size with zeroed content, and zero existing free/skip boxes, so
-// every chunk offset stays valid. Every video track needs a size in tkhd and in its sample entry.
-// Tracks of timed metadata (GPS, sensors) are refused unless allowed.
+// (udta, meta, uuid, XMP_, ©xyz, wide, emsg, pdin, sidx, prft), unknown boxes in the movie and
+// fragment structure, and any mdat no chunk offset points into, into `free` boxes of the same size
+// with zeroed content, and zero existing free/skip boxes, so every chunk offset stays valid. Video is
+// H.264 or HEVC: every SPS, in the sample entry or in a sample, is read for the size a decoder
+// allocates, and every video sample must be well-formed NAL units. Every byte of a kept mdat that no
+// sample covers is zeroed. Timed metadata and text tracks (GPS, sensors, subtitles) are zeroed,
+// or the file refused when that cannot be done safely, unless allowed.
 
 const MP4_TOP = new Set([
   "ftyp",
@@ -755,13 +758,32 @@ const MP4_TOP = new Set([
   "meta",
   "udta",
 ]);
-const MP4_NEUTRALISE = new Set(["udta", "meta", "uuid", "XMP_", "©xyz", "wide", "emsg", "pdin", "sidx"]);
+const MP4_NEUTRALISE = new Set(["udta", "meta", "uuid", "XMP_", "©xyz", "wide", "emsg", "pdin", "sidx", "prft"]);
 const MP4_CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "dinf", "stbl", "edts", "mvex", "moof", "traf", "mfra"]);
+/** Containers whose children must be known boxes: anything else becomes a zeroed free box. */
+const MP4_STRICT_CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl", "mvex", "moof", "traf"]);
+/** The boxes the movie and fragment structure may hold (ISO 14496-12); the rest are neutralised. */
+const MP4_KNOWN_CHILDREN = new Set([
+  ...MP4_CONTAINERS,
+  ...MP4_NEUTRALISE,
+  ..."free skip mvhd tkhd tref elst mdhd hdlr vmhd smhd nmhd sthd hmhd dref stsd stts ctts cslg stss stps sdtp sbgp sgpd".split(" "),
+  ..."stsz stz2 stsc stco co64 subs saiz saio mehd trex leva mfhd tfhd tfdt trun senc iods".split(" "),
+]);
+/** ftyp and styp hold a major brand, a minor version and compatible brands: 14 of them at most. */
+const MAX_BRANDS_PAYLOAD = 64;
 /** Containers nested deeper than this below the top level are refused (moov's children are level 1). */
 const MAX_MP4_DEPTH = 16;
-/** Track handlers and sample entries that carry timed metadata: GoPro GPMF, Android camm, QuickTime mebx... */
-const MP4_METADATA_HANDLERS = new Set(["meta", "camm"]);
-const MP4_METADATA_ENTRIES = new Set(["gpmd", "camm", "mebx", "mett", "metx", "urim"]);
+/**
+ * Track handlers and sample entries that carry timed metadata or text: GoPro GPMF, Android camm,
+ * QuickTime mebx, subtitles and captions (which can hold anything, the location included).
+ */
+const MP4_METADATA_HANDLERS = new Set(["meta", "camm", "text", "sbtl", "subt"]);
+const MP4_METADATA_ENTRIES = new Set(["gpmd", "camm", "mebx", "mett", "metx", "urim", "tx3g", "wvtt", "stpp", "c608", "c708"]);
+/** The only video an MP4 may carry: H.264 or HEVC, whose parameter sets say what a decoder allocates. */
+const MP4_AVC_ENTRIES = new Set(["avc1", "avc3"]);
+const MP4_HEVC_ENTRIES = new Set(["hvc1", "hev1"]);
+/** A VisualSampleEntry's fixed fields (ISO 14496-12 12.1.3), before its child boxes. */
+const VISUAL_ENTRY_FIELDS = 78;
 
 interface Box {
   type: string;
@@ -770,27 +792,45 @@ interface Box {
   end: number;
 }
 
+interface SampleEntry extends Box {
+  width: number;
+  height: number;
+}
+
+/** How a video track's samples are read: NAL units behind big-endian lengths of `lengthSize` bytes. */
+interface VideoStream {
+  hevc: boolean;
+  lengthSize: number;
+}
+
 interface Track {
+  /** track_ID from tkhd, which fragments refer to. */
+  id: number;
   /** From the hdlr directly under mdia (QuickTime puts a second, dhlr, hdlr under minf). */
   handler: string;
   tkhd: [number, number] | null;
-  entries: { type: string; width: number; height: number }[];
+  entries: SampleEntry[];
   /** Sample sizes: stsz (constant or listed) or stz2 (packed fields). */
   sampleSizes: { count: number; constant: number; at: number; field: number } | null;
   /** stsc: entry count and where its 12-byte entries start. */
   stsc: { count: number; at: number } | null;
   /** This track's chunk offsets, from stco or co64. */
   chunks: number[];
+  /** Set for a video track once its sample entries are checked. */
+  video: VideoStream | null;
+  metadata: boolean;
 }
 
 interface Mp4State {
   tracks: Track[];
   /** Every chunk offset from stco and co64. */
   offsets: number[];
-  /** Samples and chunks the tables declare, all tracks together, against maxVideoSamples. */
+  /** Samples and chunks the tables and fragments declare, all tracks together, against maxVideoSamples. */
   samples: number;
   chunks: number;
   maxSamples: number;
+  /** trex default_sample_size by track_ID, for fragments whose tfhd gives none. */
+  trexSizes: Map<number, number>;
 }
 
 /** Sample entries that are pictures: their width and height are checked on every track. */
@@ -845,15 +885,28 @@ function readBox(b: Uint8Array, pos: number, limit: number): Box | null {
   let header = 8;
   if (size === 1) {
     if (pos + 16 > limit) return null;
-    const high = u32be(b, pos + 8);
-    const low = u32be(b, pos + 12);
-    size = high > 0x1fffff ? Number.MAX_SAFE_INTEGER : high * 0x100000000 + low;
+    size = u64be(b, pos + 8);
     header = 16;
   } else if (size === 0) {
     size = limit - pos;
   }
   if (size < header || pos + size > limit) return null;
   return { type, start: pos, header, end: pos + size };
+}
+
+/** A 64-bit big-endian number; anything past 2^53 becomes MAX_SAFE_INTEGER, which fits nowhere. */
+function u64be(b: Uint8Array, at: number): number {
+  const high = u32be(b, at);
+  return high > 0x1fffff ? Number.MAX_SAFE_INTEGER : high * 0x100000000 + u32be(b, at + 4);
+}
+
+/** Visits each child box of `[start, end)`; a child that does not fit is malformed. */
+function mp4Children(b: Uint8Array, start: number, end: number, visit: (box: Box) => void) {
+  for (let pos = start; pos < end; ) {
+    const box = readBox(b, pos, end) ?? fail();
+    visit(box);
+    pos = box.end;
+  }
 }
 
 function neutralise(out: Uint8Array, box: Box, rename: boolean) {
@@ -870,6 +923,19 @@ function fullBoxEntries(out: Uint8Array, box: Box, width: number): { first: numb
   return { first: p + 8, count };
 }
 
+function newTrack(): Track {
+  return { id: 0, handler: "", tkhd: null, entries: [], sampleSizes: null, stsc: null, chunks: [], video: null, metadata: false };
+}
+
+/** Side boxes, free space and boxes unknown to a strict container: zeroed (renamed free). True when it was one. */
+function neutralised(out: Uint8Array, box: Box, parent: string): boolean {
+  const unknown = MP4_STRICT_CONTAINERS.has(parent) && !MP4_KNOWN_CHILDREN.has(box.type);
+  const free = box.type === "free" || box.type === "skip";
+  if (!free && !unknown && !MP4_NEUTRALISE.has(box.type)) return false;
+  neutralise(out, box, !free);
+  return true;
+}
+
 function walkMp4Container(
   out: Uint8Array,
   start: number,
@@ -880,100 +946,218 @@ function walkMp4Container(
   parent: string,
 ) {
   if (level > MAX_MP4_DEPTH) fail();
-  let pos = start;
-  while (pos < end) {
-    const box = readBox(out, pos, end) ?? fail();
+  mp4Children(out, start, end, (box) => {
     const p = box.start + box.header;
-    if (MP4_NEUTRALISE.has(box.type)) neutralise(out, box, true);
-    else if (box.type === "free" || box.type === "skip") neutralise(out, box, false);
-    else if (box.type === "trak") {
-      const t: Track = { handler: "", tkhd: null, entries: [], sampleSizes: null, stsc: null, chunks: [] };
+    if (neutralised(out, box, parent)) return;
+    if (box.type === "trak") {
+      const t = newTrack();
       state.tracks.push(t);
       walkMp4Container(out, p, box.end, level + 1, state, t, box.type);
     } else if (MP4_CONTAINERS.has(box.type)) walkMp4Container(out, p, box.end, level + 1, state, track, box.type);
-    else if (box.type === "tkhd" && track) {
-      if (p + 1 > box.end) fail();
-      const at = out[p] === 1 ? p + 88 : p + 76;
-      if (at + 8 > box.end) fail();
-      track.tkhd = [u32be(out, at) >>> 16, u32be(out, at + 4) >>> 16];
-    } else if (box.type === "hdlr" && track && parent === "mdia") {
-      if (p + 12 > box.end) fail();
-      track.handler = fourcc(out, p + 8);
-    } else if (box.type === "stsd" && track) {
-      const { first, count } = fullBoxEntries(out, box, 8);
-      let q = first;
-      for (let i = 0; i < count; i++) {
-        const entry = readBox(out, q, box.end) ?? fail();
-        // VisualSampleEntry: width and height at offset 24 of the payload (0 when too short to say).
-        const visual = entry.end - entry.start >= entry.header + 28;
-        track.entries.push({
-          type: entry.type,
-          width: visual ? u16be(out, entry.start + entry.header + 24) : 0,
-          height: visual ? u16be(out, entry.start + entry.header + 26) : 0,
-        });
-        q = entry.end;
-      }
-    } else if (box.type === "stsz" && track) {
-      if (p + 12 > box.end) fail();
-      const constant = u32be(out, p + 4);
-      const count = u32be(out, p + 8);
-      if (constant === 0 && count * 4 > box.end - p - 12) fail();
-      state.samples += count;
-      if (state.samples > state.maxSamples) fail();
-      track.sampleSizes = { count, constant, at: p + 12, field: 32 };
-    } else if (box.type === "stz2" && track) {
-      if (p + 12 > box.end) fail();
-      const field = out[p + 7] as number;
-      const count = u32be(out, p + 8);
-      if ((field !== 4 && field !== 8 && field !== 16) || Math.ceil((count * field) / 8) > box.end - p - 12) fail();
-      state.samples += count;
-      if (state.samples > state.maxSamples) fail();
-      track.sampleSizes = { count, constant: 0, at: p + 12, field };
-    } else if (box.type === "stsc" && track) {
-      const { first, count } = fullBoxEntries(out, box, 12);
-      track.stsc = { count, at: first };
-    } else if (box.type === "stco") {
-      const { first, count } = fullBoxEntries(out, box, 4);
-      state.chunks += count;
-      if (state.chunks > state.maxSamples) fail();
-      for (let i = 0; i < count; i++) {
-        const offset = u32be(out, first + i * 4);
-        state.offsets.push(offset);
-        track?.chunks.push(offset);
-      }
-    } else if (box.type === "co64") {
-      const { first, count } = fullBoxEntries(out, box, 8);
-      state.chunks += count;
-      if (state.chunks > state.maxSamples) fail();
-      for (let i = 0; i < count; i++) {
-        const high = u32be(out, first + i * 8);
-        const offset = high > 0x1fffff ? Number.MAX_SAFE_INTEGER : high * 0x100000000 + u32be(out, first + i * 8 + 4);
-        state.offsets.push(offset);
-        track?.chunks.push(offset);
-      }
-    }
-    pos = box.end;
+    else if (box.type === "stco" || box.type === "co64") mp4ChunkOffsets(out, box, state, track);
+    else if (box.type === "trex") mp4Trex(out, box, state);
+    else if (track) mp4TrackBox(out, box, state, track, parent);
+  });
+}
+
+/** tkhd, hdlr, stsd and the sample tables of one track. */
+function mp4TrackBox(out: Uint8Array, box: Box, state: Mp4State, track: Track, parent: string) {
+  const p = box.start + box.header;
+  if (box.type === "tkhd") mp4Tkhd(out, box, track);
+  else if (box.type === "hdlr" && parent === "mdia") {
+    if (p + 12 > box.end) fail();
+    track.handler = fourcc(out, p + 8);
+  } else if (box.type === "stsd") mp4Stsd(out, box, track);
+  else if (box.type === "stsz" || box.type === "stz2") mp4SampleSizes(out, box, state, track);
+  else if (box.type === "stsc") {
+    const { first, count } = fullBoxEntries(out, box, 12);
+    track.stsc = { count, at: first };
   }
+}
+
+function mp4Stsd(out: Uint8Array, box: Box, track: Track) {
+  const { first, count } = fullBoxEntries(out, box, 8);
+  let q = first;
+  for (let i = 0; i < count; i++) {
+    const entry = readBox(out, q, box.end) ?? fail();
+    // VisualSampleEntry: width and height at offset 24 of the payload (0 when too short to say).
+    const visual = entry.end - entry.start >= entry.header + 28;
+    const at = entry.start + entry.header;
+    track.entries.push({ ...entry, width: visual ? u16be(out, at + 24) : 0, height: visual ? u16be(out, at + 26) : 0 });
+    q = entry.end;
+  }
+}
+
+/** stsz (a constant size, or one 32-bit size per sample) or stz2 (packed 4, 8 or 16-bit sizes). */
+function mp4SampleSizes(out: Uint8Array, box: Box, state: Mp4State, track: Track) {
+  const p = box.start + box.header;
+  if (p + 12 > box.end) fail();
+  const count = u32be(out, p + 8);
+  const room = box.end - p - 12;
+  if (box.type === "stsz") {
+    const constant = u32be(out, p + 4);
+    if (constant === 0 && count * 4 > room) fail();
+    track.sampleSizes = { count, constant, at: p + 12, field: 32 };
+  } else {
+    const field = out[p + 7] as number;
+    if ((field !== 4 && field !== 8 && field !== 16) || Math.ceil((count * field) / 8) > room) fail();
+    track.sampleSizes = { count, constant: 0, at: p + 12, field };
+  }
+  countSamples(state, count);
+}
+
+function countSamples(state: Mp4State, count: number) {
+  state.samples += count;
+  if (state.samples > state.maxSamples) fail();
+}
+
+/** tkhd: track_ID, and the width and height in 16.16 fixed point at the end. */
+function mp4Tkhd(out: Uint8Array, box: Box, track: Track) {
+  const p = box.start + box.header;
+  if (p + 1 > box.end) fail();
+  const v1 = out[p] === 1;
+  const at = v1 ? p + 88 : p + 76;
+  if (at + 8 > box.end) fail();
+  track.id = u32be(out, v1 ? p + 20 : p + 12);
+  track.tkhd = [u32be(out, at) >>> 16, u32be(out, at + 4) >>> 16];
+}
+
+function mp4ChunkOffsets(out: Uint8Array, box: Box, state: Mp4State, track: Track | null) {
+  const wide = box.type === "co64";
+  const { first, count } = fullBoxEntries(out, box, wide ? 8 : 4);
+  state.chunks += count;
+  if (state.chunks > state.maxSamples) fail();
+  for (let i = 0; i < count; i++) {
+    const offset = wide ? u64be(out, first + i * 8) : u32be(out, first + i * 4);
+    state.offsets.push(offset);
+    track?.chunks.push(offset);
+  }
+}
+
+/** trex: a track's defaults for fragments; only default_sample_size is needed to locate samples. */
+function mp4Trex(out: Uint8Array, box: Box, state: Mp4State) {
+  const p = box.start + box.header;
+  if (p + 24 > box.end) fail();
+  state.trexSizes.set(u32be(out, p + 4), u32be(out, p + 16));
+}
+
+// --- Video streams: the sample entry's configuration, and every sample's NAL units ---------------
+
+/** Reads one SPS for its size; a stream that cannot be read is a damaged file. */
+function readSps(nal: Uint8Array, hevc: boolean, sizes: Sizes) {
+  try {
+    const size = hevc ? hevcSpsSize(nal) : h264SpsSize(nal);
+    sizes.add(size.width, size.height);
+  } catch (e) {
+    if (e instanceof MalformedStream) fail();
+    throw e;
+  }
+}
+
+const isSps = (header: number, hevc: boolean) => (hevc ? ((header >>> 1) & 0x3f) === 33 : (header & 0x1f) === 7);
+
+/** One parameter set behind a 16-bit length at `at`, within `end`: returns where the next starts. */
+function configUnit(out: Uint8Array, at: number, end: number, hevc: boolean, sizes: Sizes | null): number {
+  if (at + 2 > end) fail();
+  const length = u16be(out, at);
+  if (at + 2 + length > end) fail();
+  if (sizes) readSps(out.subarray(at + 2, at + 2 + length), hevc, sizes);
+  return at + 2 + length;
+}
+
+/** avcC (ISO 14496-15 5.3.3.1): NAL length size, then each SPS. Returns the length size and the SPS count. */
+function avcConfig(out: Uint8Array, box: Box, sizes: Sizes): [number, number] {
+  const p = box.start + box.header;
+  if (p + 6 > box.end) fail();
+  const count = (out[p + 5] as number) & 0x1f;
+  let q = p + 6;
+  for (let i = 0; i < count; i++) q = configUnit(out, q, box.end, false, sizes);
+  return [((out[p + 4] as number) & 3) + 1, count];
+}
+
+/** hvcC (ISO 14496-15 8.3.3.1): NAL length size, then arrays of parameter sets by NAL type. */
+function hevcConfig(out: Uint8Array, box: Box, sizes: Sizes): [number, number] {
+  const p = box.start + box.header;
+  if (p + 23 > box.end) fail();
+  let q = p + 23;
+  let spsCount = 0;
+  for (let a = 0; a < (out[p + 22] as number); a++) {
+    if (q + 3 > box.end) fail();
+    const sps = ((out[q] as number) & 0x3f) === 33;
+    const count = u16be(out, q + 1);
+    q += 3;
+    for (let i = 0; i < count; i++) q = configUnit(out, q, box.end, true, sps ? sizes : null);
+    if (sps) spsCount += count;
+  }
+  return [((out[p + 21] as number) & 3) + 1, spsCount];
+}
+
+/**
+ * A video sample entry must be avc1 or avc3 with an avcC, or hvc1 or hev1 with an hvcC; every SPS in
+ * it is read for its size. avc1 and hvc1 keep their parameter sets there, so need one SPS at least.
+ */
+function videoEntry(out: Uint8Array, entry: SampleEntry, sizes: Sizes): VideoStream {
+  const hevc = MP4_HEVC_ENTRIES.has(entry.type);
+  if (!hevc && !MP4_AVC_ENTRIES.has(entry.type)) fail();
+  let config: Box | null = null;
+  mp4Children(out, entry.start + entry.header + VISUAL_ENTRY_FIELDS, entry.end, (child) => {
+    if (child.type === (hevc ? "hvcC" : "avcC")) config = child;
+  });
+  if (!config) fail();
+  const [lengthSize, spsCount] = (hevc ? hevcConfig : avcConfig)(out, config, sizes);
+  if (spsCount === 0 && (entry.type === "avc1" || entry.type === "hvc1")) fail();
+  return { hevc, lengthSize };
+}
+
+/** A video track's stream: every entry checked, and all of them read the same way. */
+function videoStream(out: Uint8Array, t: Track, sizes: Sizes): VideoStream {
+  let stream: VideoStream | null = null;
+  for (const entry of t.entries) {
+    const s = videoEntry(out, entry, sizes);
+    if (stream && (stream.hevc !== s.hevc || stream.lengthSize !== s.lengthSize)) fail();
+    stream = s;
+  }
+  return stream ?? fail();
+}
+
+/** A video sample is a run of NAL units behind their lengths: none may overrun it, and every SPS is read. */
+function videoSample(out: Uint8Array, start: number, end: number, stream: VideoStream, sizes: Sizes) {
+  let q = start;
+  while (q < end) {
+    if (q + stream.lengthSize > end) fail();
+    let length = 0;
+    for (let i = 0; i < stream.lengthSize; i++) length = length * 256 + (out[q + i] as number);
+    q += stream.lengthSize;
+    if (length > end - q) fail();
+    if (length > 0 && isSps(out[q] as number, stream.hevc)) readSps(out.subarray(q, q + length), stream.hevc, sizes);
+    q += length;
+  }
+}
+
+// --- Where the samples are: sample tables and fragments ------------------------------------------
+
+type Run = [start: number, end: number];
+
+/** Sample `i`'s size from stsz or stz2. */
+function sampleSize(out: Uint8Array, sizes: NonNullable<Track["sampleSizes"]>, i: number): number {
+  if (sizes.field === 32) return sizes.constant !== 0 ? sizes.constant : u32be(out, sizes.at + i * 4);
+  if (sizes.field === 16) return u16be(out, sizes.at + i * 2);
+  if (sizes.field === 8) return out[sizes.at + i] as number;
+  const byte = out[sizes.at + (i >>> 1)] as number;
+  return i % 2 === 0 ? byte >>> 4 : byte & 0x0f;
 }
 
 /**
  * Where a track's samples lie, one run per chunk (a chunk's samples are contiguous): its offset and
- * the sum of its samples' sizes, which is one multiplication for fixed-size samples. Null when the
- * tables do not agree, or declare more sample bytes than the kept mdats hold. Work and memory grow
- * with the chunks the file contains, never with the samples it declares.
+ * the sum of its samples' sizes, with the first sample's index. Null when the tables do not agree,
+ * or declare more sample bytes than the kept mdats hold. Work grows with the chunks and samples the
+ * tables hold, never with what they declare beyond the file.
  */
-function trackRuns(out: Uint8Array, t: Track, mdatBytes: number): [number, number][] | null {
+function trackRuns(out: Uint8Array, t: Track, mdatBytes: number): [start: number, end: number, first: number][] | null {
   const sizes = t.sampleSizes;
   if (!sizes || sizes.count === 0) return [];
   if (!t.stsc || t.stsc.count === 0 || t.chunks.length === 0) return null;
-  const sizeOf = (i: number) => {
-    if (sizes.field === 32) return u32be(out, sizes.at + i * 4);
-    if (sizes.field === 16) return u16be(out, sizes.at + i * 2);
-    if (sizes.field === 8) return out[sizes.at + i] as number;
-    const byte = out[sizes.at + (i >>> 1)] as number;
-    return i % 2 === 0 ? byte >>> 4 : byte & 0x0f;
-  };
-  const runs: [number, number][] = [];
+  const runs: [number, number, number][] = [];
   let sample = 0;
   let total = 0;
   for (let e = 0; e < t.stsc.count; e++) {
@@ -985,12 +1169,12 @@ function trackRuns(out: Uint8Array, t: Track, mdatBytes: number): [number, numbe
       if (perChunk > sizes.count - sample) return null;
       let length = 0;
       if (sizes.field === 32 && sizes.constant !== 0) length = sizes.constant * perChunk;
-      else for (let k = 0; k < perChunk; k++) length += sizeOf(sample + k);
-      sample += perChunk;
+      else for (let k = 0; k < perChunk; k++) length += sampleSize(out, sizes, sample + k);
       total += length;
       if (total > mdatBytes) return null;
       const start = t.chunks[c - 1] as number;
-      runs.push([start, start + length]);
+      runs.push([start, start + length, sample]);
+      sample += perChunk;
     }
   }
   return sample === sizes.count ? runs : null;
@@ -1008,110 +1192,270 @@ function lastStartingAtOrBefore(runs: readonly (readonly [number, number])[], at
   return lo - 1;
 }
 
-/**
- * Zeroes the samples of timed-metadata tracks in place. Returns false, changing nothing, unless
- * every video, audio and metadata run lies inside a kept mdat, no track declares more bytes than
- * the mdats hold, and no metadata run overlaps a video or audio run.
- */
-function zeroMetadataSamples(out: Uint8Array, boxes: Box[], kept: boolean[], tracks: Track[], metadata: Track[]): boolean {
-  if (boxes.some((x) => x.type === "moof")) return false; // samples in fragments are not located
-  const regions = boxes.filter((x, i) => x.type === "mdat" && kept[i]).map((x) => [x.start + x.header, x.end] as const);
-  const mdatBytes = regions.reduce((n, [s, e]) => n + (e - s), 0);
-  const inside = ([s, e]: readonly [number, number]) => {
-    const r = regions[lastStartingAtOrBefore(regions, s)];
-    return r !== undefined && e <= r[1];
-  };
-  const media: [number, number][] = [];
-  for (const t of tracks) {
-    if (t.handler !== "vide" && t.handler !== "soun") continue;
-    const runs = trackRuns(out, t, mdatBytes);
-    if (!runs) return false;
-    for (const r of runs) {
-      if (r[1] <= r[0]) continue;
-      if (!inside(r)) return false;
-      media.push(r);
-    }
-  }
-  // Merge the media runs, so one binary search answers whether a range touches any of them.
-  media.sort((x, y) => x[0] - y[0]);
-  const merged: [number, number][] = [];
-  for (const [s, e] of media) {
+/** Sorts runs and merges those that touch or overlap. */
+function mergeRuns(runs: Run[]): Run[] {
+  runs.sort((x, y) => x[0] - y[0]);
+  const merged: Run[] = [];
+  for (const [s, e] of runs) {
     const last = merged[merged.length - 1];
     if (last && s <= last[1]) last[1] = Math.max(last[1], e);
     else merged.push([s, e]);
   }
-  const toZero: [number, number][] = [];
-  for (const t of metadata) {
-    const runs = trackRuns(out, t, mdatBytes);
-    if (!runs) return false;
-    for (const r of runs) {
-      if (r[1] <= r[0]) continue;
-      if (!inside(r)) return false;
-      const before = merged[lastStartingAtOrBefore(merged, r[1] - 1)];
-      if (before && before[1] > r[0]) return false;
-      toZero.push(r);
-    }
-  }
-  for (const [s, e] of toZero) out.fill(0, s, e);
-  return true;
+  return merged;
 }
 
-function parseMp4(b: Uint8Array, options: SanitizeOptions, limits: SanitizeLimits): Parsed {
+/** Everything one pass over the samples needs. */
+interface SampleScan {
+  out: Uint8Array;
+  sizes: Sizes;
+  /** The data of every kept mdat, in file order. */
+  regions: Run[];
+  /** Runs of samples that are kept: video, audio and other media, and metadata when allowed. */
+  kept: Run[];
+  /** Runs of metadata samples to zero (empty when metadata tracks are allowed). */
+  metadata: Run[];
+  allowMetadata: boolean;
+}
+
+const insideRegion = (regions: Run[], [s, e]: Run) => {
+  const r = regions[lastStartingAtOrBefore(regions, s)];
+  return r !== undefined && e <= r[1];
+};
+
+/** One track's samples from its tables: media must lie in a kept mdat, and video samples are read. */
+function tableSamples(scan: SampleScan, t: Track, mdatBytes: number) {
+  const runs = trackRuns(scan.out, t, mdatBytes) ?? fail();
+  for (const [start, end, first] of runs) {
+    if (end <= start) continue;
+    if (t.metadata) {
+      (scan.allowMetadata ? scan.kept : scan.metadata).push([start, end]);
+      continue;
+    }
+    if (!insideRegion(scan.regions, [start, end])) fail();
+    scan.kept.push([start, end]);
+    if (t.video && t.sampleSizes) videoChunk(scan, t.video, t.sampleSizes, start, end, first);
+  }
+}
+
+/** The samples of one chunk of a video track, from sample `first` on, each read as NAL units. */
+function videoChunk(
+  scan: SampleScan,
+  video: VideoStream,
+  sizes: NonNullable<Track["sampleSizes"]>,
+  start: number,
+  end: number,
+  first: number,
+) {
+  for (let at = start, i = first; at < end; i++) {
+    const length = sampleSize(scan.out, sizes, i);
+    videoSample(scan.out, at, at + length, video, scan.sizes);
+    at += length;
+  }
+}
+
+/** What a traf's tfhd says: the track, where its data starts, and the default sample size. */
+interface FragmentTrack {
+  track: Track;
+  base: number;
+  defaultSize: number | null;
+}
+
+/** tfhd (ISO 14496-12 8.8.7): track_ID, then the fields its flags announce. */
+function readTfhd(out: Uint8Array, box: Box, moof: Box, state: Mp4State): FragmentTrack {
+  const p = box.start + box.header;
+  if (p + 8 > box.end) fail();
+  const flags = u32be(out, p) & 0xffffff;
+  const id = u32be(out, p + 4);
+  const track = state.tracks.find((t) => t.id === id) ?? fail();
+  let q = p + 8;
+  const field = (bytes: number) => {
+    if (q + bytes > box.end) fail();
+    q += bytes;
+    return q - bytes;
+  };
+  const base = flags & 0x1 ? u64be(out, field(8)) : moof.start;
+  if (flags & 0x2) field(4); // sample_description_index
+  if (flags & 0x8) field(4); // default_sample_duration
+  const defaultSize = flags & 0x10 ? u32be(out, field(4)) : (state.trexSizes.get(id) ?? null);
+  return { track, base, defaultSize };
+}
+
+/**
+ * trun (ISO 14496-12 8.8.8): samples from data_offset past the base, or right after the previous
+ * trun's. Every sample must lie inside the mdat after the moof. Returns where the next trun starts.
+ */
+function readTrun(scan: SampleScan, state: Mp4State, box: Box, f: FragmentTrack, from: number, mdat: Run | null): number {
+  const { out } = scan;
+  const p = box.start + box.header;
+  if (p + 8 > box.end) fail();
+  const flags = u32be(out, p) & 0xffffff;
+  const count = u32be(out, p + 4);
+  let q = p + 8;
+  let at = from;
+  if (flags & 0x1) {
+    if (q + 4 > box.end) fail();
+    at = f.base + (u32be(out, q) | 0);
+    q += 4;
+  }
+  if (flags & 0x4) q += 4; // first_sample_flags
+  const sizeAt = flags & 0x100 ? 4 : 0;
+  const width = 4 * [0x100, 0x200, 0x400, 0x800].filter((bit) => flags & bit).length;
+  if (q > box.end || count * width > box.end - q) fail();
+  countSamples(state, count);
+  for (let i = 0; i < count; i++) {
+    const length = flags & 0x200 ? u32be(out, q + i * width + sizeAt) : (f.defaultSize ?? fail());
+    if (!mdat || at < mdat[0] || at + length > mdat[1]) fail();
+    fragmentSample(scan, f.track, at, at + length);
+    at += length;
+  }
+  return at;
+}
+
+function fragmentSample(scan: SampleScan, track: Track, start: number, end: number) {
+  if (end <= start) return;
+  const runs = track.metadata && !scan.allowMetadata ? scan.metadata : scan.kept;
+  const last = runs[runs.length - 1];
+  if (last && last[1] === start) last[1] = end;
+  else runs.push([start, end]);
+  if (track.video) videoSample(scan.out, start, end, track.video, scan.sizes);
+}
+
+/** A moof's trafs, whose samples must lie in `mdat`, the box right after it. */
+function fragmentSamples(scan: SampleScan, state: Mp4State, moof: Box, mdat: Run | null) {
+  mp4Children(scan.out, moof.start + moof.header, moof.end, (traf) => {
+    if (traf.type !== "traf") return;
+    let tfhd: FragmentTrack | null = null;
+    let next = 0;
+    mp4Children(scan.out, traf.start + traf.header, traf.end, (box) => {
+      if (box.type === "tfhd") {
+        tfhd = readTfhd(scan.out, box, moof, state);
+        next = tfhd.base;
+      } else if (box.type === "trun") next = readTrun(scan, state, box, tfhd ?? fail(), next, mdat);
+    });
+  });
+}
+
+/**
+ * Zeroes every byte of the kept mdats that no kept sample covers: whatever was hidden between or
+ * after the samples (a ZIP, a dashcam's GPS records), and the metadata samples.
+ */
+function zeroUncovered(out: Uint8Array, regions: Run[], kept: Run[]) {
+  const covered = mergeRuns(kept);
+  let i = 0;
+  for (const [s, e] of regions) {
+    let at = s;
+    while (i < covered.length && (covered[i] as Run)[0] < e) {
+      const [cs, ce] = covered[i] as Run;
+      if (cs > at) out.fill(0, at, cs);
+      at = Math.max(at, ce);
+      if (ce > e) break; // it runs on into the next region
+      i++;
+    }
+    if (at < e) out.fill(0, at, e);
+  }
+}
+
+/**
+ * Metadata samples can be zeroed when every one lies inside a kept mdat and none overlaps a kept
+ * sample (zeroing it would damage the video, keeping it would keep the GPS).
+ */
+function metadataZeroable(scan: SampleScan, fragmented: boolean): boolean {
+  if (fragmented) return false; // samples in fragments are not checked against each other
+  const kept = mergeRuns([...scan.kept]);
+  return scan.metadata.every((r) => {
+    if (!insideRegion(scan.regions, r)) return false;
+    const before = kept[lastStartingAtOrBefore(kept, r[1] - 1)];
+    return !before || before[1] <= r[0];
+  });
+}
+
+function mp4TopLevel(b: Uint8Array): { boxes: Box[]; end: number } {
   const boxes: Box[] = [];
   let pos = 0;
   while (pos + 8 <= b.length) {
     // Something that is not a known top-level box is where the file ends: cut it off.
     if (!MP4_TOP.has(fourcc(b, pos + 4))) break;
     const box = readBox(b, pos, b.length) ?? fail();
+    // ftyp and styp hold brands, and nothing else can ride in them.
+    if ((box.type === "ftyp" || box.type === "styp") && box.end - box.start - box.header > MAX_BRANDS_PAYLOAD) fail();
     boxes.push(box);
     pos = box.end;
   }
   if (boxes[0]?.type !== "ftyp" || !boxes.some((x) => x.type === "moov")) fail();
-  const out = Uint8Array.from(b.subarray(0, pos));
-  const state: Mp4State = { tracks: [], offsets: [], samples: 0, chunks: 0, maxSamples: limits.maxVideoSamples };
+  return { boxes, end: pos };
+}
+
+/** An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof; others become free. */
+function keptMdats(out: Uint8Array, boxes: Box[], offsets: number[]): Run[] {
+  offsets.sort((x, y) => x - y);
+  const regions: Run[] = [];
+  boxes.forEach((box, i) => {
+    if (box.type !== "mdat") return;
+    const data = box.start + box.header;
+    let lo = 0;
+    let hi = offsets.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((offsets[mid] as number) < data) lo = mid + 1;
+      else hi = mid;
+    }
+    const referenced = boxes[i - 1]?.type === "moof" || (lo < offsets.length && (offsets[lo] as number) < box.end);
+    if (referenced) regions.push([data, box.end]);
+    else neutralise(out, box, true);
+  });
+  return regions;
+}
+
+/** A video track must say how big it is, in tkhd and in its sample entry (what decoders use), and be H.264 or HEVC. */
+function videoTrack(out: Uint8Array, t: Track, sizes: Sizes): VideoStream {
+  if (!t.tkhd || t.tkhd[0] === 0 || t.tkhd[1] === 0 || t.entries.length === 0) fail();
+  for (const e of t.entries) {
+    if (e.width === 0 || e.height === 0) fail();
+    if (!MP4_VISUAL_ENTRIES.has(e.type)) sizes.add(e.width, e.height);
+  }
+  return videoStream(out, t, sizes);
+}
+
+/** Sizes from tkhd and every picture sample entry; a video track must state both, and its stream is checked. */
+function mp4Tracks(out: Uint8Array, tracks: Track[], sizes: Sizes) {
+  let videoTracks = 0;
+  for (const t of tracks) {
+    t.metadata = MP4_METADATA_HANDLERS.has(t.handler) || t.entries.some((e) => MP4_METADATA_ENTRIES.has(e.type));
+    if (t.tkhd && t.tkhd[0] > 0 && t.tkhd[1] > 0) sizes.add(t.tkhd[0], t.tkhd[1]);
+    // Every picture sample entry is checked, whatever the track's handler says.
+    for (const e of t.entries) if (MP4_VISUAL_ENTRIES.has(e.type) && e.width > 0 && e.height > 0) sizes.add(e.width, e.height);
+    if (t.handler !== "vide") continue;
+    videoTracks++;
+    t.video = videoTrack(out, t, sizes);
+  }
+  if (videoTracks === 0) noVideo();
+}
+
+function parseMp4(b: Uint8Array, options: SanitizeOptions, limits: SanitizeLimits): Parsed {
+  const { boxes, end } = mp4TopLevel(b);
+  const out = Uint8Array.from(b.subarray(0, end));
+  const state: Mp4State = { tracks: [], offsets: [], samples: 0, chunks: 0, maxSamples: limits.maxVideoSamples, trexSizes: new Map() };
   for (const box of boxes) {
     if (MP4_NEUTRALISE.has(box.type)) neutralise(out, box, true);
     else if (box.type === "free" || box.type === "skip") neutralise(out, box, false);
     else if (MP4_CONTAINERS.has(box.type)) walkMp4Container(out, box.start + box.header, box.end, 1, state, null, box.type);
   }
-  // An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof.
-  const offsets = state.offsets.sort((x, y) => x - y);
-  const kept = boxes.map((box, i) => {
-    if (box.type !== "mdat") return false;
-    if (boxes[i - 1]?.type === "moof") return true;
-    const dataStart = box.start + box.header;
-    let lo = 0;
-    let hi = offsets.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if ((offsets[mid] as number) < dataStart) lo = mid + 1;
-      else hi = mid;
-    }
-    const referenced = lo < offsets.length && (offsets[lo] as number) < box.end;
-    if (!referenced) neutralise(out, box, true);
-    return referenced;
-  });
+  const regions = keptMdats(out, boxes, state.offsets);
   const sizes = new Sizes();
-  let videoTracks = 0;
-  const metadata: Track[] = [];
-  for (const t of state.tracks) {
-    if (MP4_METADATA_HANDLERS.has(t.handler) || t.entries.some((e) => MP4_METADATA_ENTRIES.has(e.type))) metadata.push(t);
-    if (t.tkhd && t.tkhd[0] > 0 && t.tkhd[1] > 0) sizes.add(t.tkhd[0], t.tkhd[1]);
-    // Every picture sample entry is checked, whatever the track's handler says.
-    for (const e of t.entries) if (MP4_VISUAL_ENTRIES.has(e.type) && e.width > 0 && e.height > 0) sizes.add(e.width, e.height);
-    if (t.handler !== "vide") continue;
-    // A video track must say how big it is, in tkhd and in its sample entry (what decoders use).
-    videoTracks++;
-    if (!t.tkhd || t.tkhd[0] === 0 || t.tkhd[1] === 0 || t.entries.length === 0) fail();
-    for (const e of t.entries) {
-      if (e.width === 0 || e.height === 0) fail();
-      if (!MP4_VISUAL_ENTRIES.has(e.type)) sizes.add(e.width, e.height);
-    }
-  }
-  if (videoTracks === 0) noVideo();
+  mp4Tracks(out, state.tracks, sizes);
+  const allowMetadata = options.allowMetadataTracks === true;
+  const scan: SampleScan = { out, sizes, regions, kept: [], metadata: [], allowMetadata };
+  const mdatBytes = regions.reduce((n, [s, e]) => n + (e - s), 0);
+  for (const t of state.tracks) tableSamples(scan, t, mdatBytes);
+  boxes.forEach((box, i) => {
+    const next = boxes[i + 1];
+    if (box.type === "moof") fragmentSamples(scan, state, box, next?.type === "mdat" ? [next.start + next.header, next.end] : null);
+  });
   // GPS and sensor readings live in the metadata tracks' samples: zero them, or refuse the file.
-  const metadataTrack =
-    metadata.length > 0 && !options.allowMetadataTracks && !zeroMetadataSamples(out, boxes, kept, state.tracks, metadata);
+  const hasMetadata = state.tracks.some((t) => t.metadata);
+  const fragmented = boxes.some((x) => x.type === "moof");
+  const metadataTrack = hasMetadata && !allowMetadata && !metadataZeroable(scan, fragmented);
+  if (!metadataTrack) zeroUncovered(out, regions, scan.kept);
   return { bytes: out, sizes, frames: 1, metadataTrack };
 }
 

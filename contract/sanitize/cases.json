@@ -717,7 +717,7 @@
     "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "An mdat right after a moof belongs to that fragment and is kept."
+    "note": "An mdat right after a moof belongs to that fragment and is kept; every byte of both mdats is a sample, so nothing changes."
   },
   {
     "name": "mp4-nesting-16",
@@ -746,10 +746,10 @@
   {
     "name": "mp4-amp-outside-mdat",
     "kind": "mp4",
-    "expect": "file.metadataTrack",
+    "expect": "file.malformed",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "A video track whose 1000 declared bytes run past its 64-byte mdat: its samples are not all where it says, so the GPS cannot be zeroed safely."
+    "note": "A video track whose 1000 declared bytes run past its 64-byte mdat: its samples cannot be located, so the file is refused, whatever its GPS track."
   },
   {
     "name": "mp4-meta-chunked-video",
@@ -757,7 +757,7 @@
     "expect": "ok",
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
-    "note": "A video in three chunks of two fixed-size samples, GPS after it: zeroed, the video untouched."
+    "note": "A video in three chunks of two fixed-size samples (2-byte NAL lengths), GPS after it: zeroed, the video untouched."
   },
   {
     "name": "gif-animation-budget",
@@ -1054,5 +1054,221 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "Elements a player does not need in Info, Tracks, TrackEntry (a track Name), Video and BlockGroup (BlockAdditions) become Voids of the same length."
+  },
+  {
+    "name": "mp4-codec-av01",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An AV1 video track: only H.264 and HEVC streams are read for their size."
+  },
+  {
+    "name": "mp4-codec-vp09",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A VP9 video track in MP4."
+  },
+  {
+    "name": "mp4-codec-mp4v",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An MPEG-4 Part 2 video track."
+  },
+  {
+    "name": "mp4-codec-encv",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An encrypted video track: its samples, in-band SPS included, cannot be read."
+  },
+  {
+    "name": "mp4-avc1-no-avcc",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An avc1 entry without its avcC."
+  },
+  {
+    "name": "mp4-avc1-no-sps",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An avc1 whose avcC holds no SPS: avc1 keeps its parameter sets in the entry, so one is required."
+  },
+  {
+    "name": "mp4-hvc1-no-sps",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An hvc1 whose hvcC holds no SPS."
+  },
+  {
+    "name": "mp4-hev1-avcc",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An hev1 entry carrying an avcC instead of an hvcC."
+  },
+  {
+    "name": "mp4-avcc-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "tkhd and avc1 say 64 x 48; the avcC's second SPS says 16384 x 16384, which is what a decoder allocates."
+  },
+  {
+    "name": "mp4-hvcc-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The same with a second SPS in the hvcC."
+  },
+  {
+    "name": "mp4-avc3-inband-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An avc3 track (parameter sets in band) whose first sample carries an SPS declaring 16384 x 16384."
+  },
+  {
+    "name": "mp4-hev1-inband-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The same in an hev1 track."
+  },
+  {
+    "name": "mp4-avc3-inband-sps",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An avc3 track with an empty avcC whose first sample carries the real 64 x 48 SPS and PPS: unchanged."
+  },
+  {
+    "name": "mp4-nal-overrun",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A 12-byte sample whose NAL unit claims 40 bytes."
+  },
+  {
+    "name": "mp4-tables-unlocatable",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "stsz lists 2 samples, stsc puts 3 in the one chunk: the samples cannot be located, so the unused bytes cannot be found."
+  },
+  {
+    "name": "mp4-mdat-zip-after-samples",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A ZIP inside a stretched mdat, after the last sample: zeroed, the mdat keeps its length."
+  },
+  {
+    "name": "mp4-mdat-freegps",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A dashcam's 'freeGPS ' records between the samples, in the mdat but in no sample: zeroed."
+  },
+  {
+    "name": "mp4-fragmented-freegps-zip",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A fragment's mdat with a GPS record between its two samples and a ZIP after them, located through tfhd and trun: zeroed."
+  },
+  {
+    "name": "mp4-fragmented-avc",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A fragmented file as ffmpeg writes it, styp before each fragment: every mdat byte is a sample, nothing changes."
+  },
+  {
+    "name": "mp4-fragmented-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An avc3 track whose first fragment's sample carries an SPS declaring 16384 x 16384."
+  },
+  {
+    "name": "mp4-text-tx3g",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A tx3g track (handler sbtl) whose samples hold the location as text: zeroed like a GPS track."
+  },
+  {
+    "name": "mp4-text-c608",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A c608 track (handler clcp) whose samples hold the location as text: zeroed like a GPS track."
+  },
+  {
+    "name": "mp4-ftyp-payload",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An ftyp holding a ZIP after its brands: more than 64 bytes of payload."
+  },
+  {
+    "name": "mp4-ftyp-14-brands",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An ftyp of 64 bytes, the most allowed: major brand, minor version and 14 compatible brands."
+  },
+  {
+    "name": "mp4-styp-payload",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A segment type box holding a ZIP after its brands."
+  },
+  {
+    "name": "mp4-prft",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A producer reference time box (the wall-clock time of recording) becomes a zeroed free box."
+  },
+  {
+    "name": "mp4-unknown-in-moov",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "An unknown box ('zzzz', holding a ZIP) inside moov becomes a zeroed free box."
   }
 ]

@@ -12,7 +12,7 @@ const REFUSED = {
 
 export const MiB = 1024 * 1024;
 
-const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 316, quicktime: 316 };
+const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 339, quicktime: 339 };
 
 /** A file of `kind` that is `size` bytes long (WebP sizes must be even: RIFF files always are). */
 export function sample(kind, wanted = 512) {
@@ -103,8 +103,8 @@ export function sample(kind, wanted = 512) {
       ascii(kind === "mp4" ? "isom" : "qt  ", 8);
       view.setUint32(12, 0x200);
       ascii("isom", 16);
-      box(20, 287, "moov");
-      box(28, 279, "trak");
+      box(20, 310, "moov");
+      box(28, 302, "trak");
       box(36, 92, "tkhd");
       out[47] = 3;
       for (const [at, v] of [
@@ -115,14 +115,14 @@ export function sample(kind, wanted = 512) {
         [124, 0x10000],
       ])
         view.setUint32(at, v);
-      box(128, 179, "mdia");
+      box(128, 202, "mdia");
       box(136, 33, "hdlr");
       ascii("vide", 152);
-      box(169, 138, "minf");
-      box(177, 130, "stbl");
-      box(185, 102, "stsd");
+      box(169, 161, "minf");
+      box(177, 153, "stbl");
+      box(185, 125, "stsd");
       view.setUint32(197, 1);
-      box(201, 86, "avc1");
+      box(201, 109, "avc1");
       for (const [at, v] of [
         [215, 1],
         [233, 1],
@@ -134,11 +134,14 @@ export function sample(kind, wanted = 512) {
         view.setUint16(at, v);
       view.setUint32(237, 0x480000);
       view.setUint32(241, 0x480000);
-      box(287, 20, "stco");
-      view.setUint32(299, 1);
-      view.setUint32(303, 315);
-      box(307, size - 307, "mdat");
-      fill(315, size);
+      // avcC: one 16x16 SPS (a server reads it for the size), 4-byte NAL lengths, no PPS.
+      box(287, 23, "avcC");
+      out.set([1, 0x42, 0xc0, 0x34, 0xff, 0xe1, 0, 6, 0x67, 0x42, 0xc0, 0x34, 0xda, 0x79, 0], 295);
+      box(310, 20, "stco");
+      view.setUint32(322, 1);
+      view.setUint32(326, 338);
+      // No samples, so zeros: a server zeroes mdat bytes no sample covers.
+      box(330, size - 330, "mdat");
       break;
     }
   }

@@ -297,7 +297,7 @@ export class FixedScanner implements FileScanner {
 export const silentLogger = { info() {}, warn() {} };
 
 /** Sizes below which {@link sampleFile} cannot build a structurally valid file of that kind. */
-export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 316 } as const;
+export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 339 } as const;
 
 /**
  * A structurally valid file of `kind`, exactly `size` bytes long (by default 64, or the kind's
@@ -381,7 +381,9 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Ma
       break;
     }
     case "mp4": {
-      // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1, stco -> mdat), mdat.
+      // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1 with an avcC
+      // holding a 16x16 SPS, stco -> mdat), then an mdat of zeros: it holds no samples, and a
+      // sanitizer zeroes the bytes no sample covers.
       const box = (at: number, length: number, type: string) => {
         view.setUint32(at, length);
         ascii(type, at + 4);
@@ -390,8 +392,8 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Ma
       ascii("isom", 8);
       view.setUint32(12, 0x200);
       ascii("isom", 16);
-      box(20, 287, "moov");
-      box(28, 279, "trak");
+      box(20, 310, "moov");
+      box(28, 302, "trak");
       box(36, 92, "tkhd");
       out[47] = 3; // flags: enabled, in movie
       for (const [at, v] of [
@@ -402,14 +404,14 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Ma
         [124, 0x10000],
       ] as const)
         view.setUint32(at, v);
-      box(128, 179, "mdia");
+      box(128, 202, "mdia");
       box(136, 33, "hdlr");
       ascii("vide", 152);
-      box(169, 138, "minf");
-      box(177, 130, "stbl");
-      box(185, 102, "stsd");
+      box(169, 161, "minf");
+      box(177, 153, "stbl");
+      box(185, 125, "stsd");
       view.setUint32(197, 1);
-      box(201, 86, "avc1");
+      box(201, 109, "avc1");
       // data reference index, width, height, frame count, depth, pre_defined
       for (const [at, v] of [
         [215, 1],
@@ -422,11 +424,13 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Ma
         view.setUint16(at, v);
       view.setUint32(237, 0x480000);
       view.setUint32(241, 0x480000);
-      box(287, 20, "stco");
-      view.setUint32(299, 1);
-      view.setUint32(303, 315);
-      box(307, size - 307, "mdat");
-      fill(315, size);
+      // avcC: version 1, baseline level 5.2, 4-byte NAL lengths, one SPS (16x16), no PPS.
+      box(287, 23, "avcC");
+      out.set([1, 0x42, 0xc0, 0x34, 0xff, 0xe1, 0, 6, 0x67, 0x42, 0xc0, 0x34, 0xda, 0x79, 0], 295);
+      box(310, 20, "stco");
+      view.setUint32(322, 1);
+      view.setUint32(326, 338);
+      box(330, size - 330, "mdat");
       break;
     }
   }
