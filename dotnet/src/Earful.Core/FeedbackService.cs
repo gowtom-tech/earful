@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Earful.FeedbackValidator;
 
 namespace Earful;
 
@@ -188,7 +189,7 @@ public sealed class FeedbackService
 
     private static bool IsHoneypot(RawSubmission raw, Activity? span)
     {
-        if (string.IsNullOrWhiteSpace(raw.Website))
+        if (string.IsNullOrEmpty(TrimSpace(raw.Website)))
             return false;
         var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
         span?.SetTag("earful.report.outcome", "spam");
@@ -207,7 +208,7 @@ public sealed class FeedbackService
     /// <returns>True when the challenge failed and the report should be refused.</returns>
     private async Task<bool> CheckChallengeAsync(RawSubmission raw, ValidSubmission checkedValue, Activity? span, SubmissionContext context, CancellationToken cancellationToken)
     {
-        var token = raw.ChallengeToken?.Trim();
+        var token = raw.ChallengeToken is null ? null : TrimSpace(raw.ChallengeToken);
         var verified = false;
         if (!string.IsNullOrEmpty(token))
         {

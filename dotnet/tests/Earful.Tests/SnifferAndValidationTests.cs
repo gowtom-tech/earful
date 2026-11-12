@@ -156,3 +156,130 @@ public class ValidationTests
         Assert.Equal(["Max 5, bitte."], outcome.Errors["message"]);
     }
 }
+
+
+public class TrimSpaceAndStripControlsTests
+{
+    [Theory]
+    [InlineData("hello", "hello")]
+    [InlineData(" hello ", "hello")]
+    [InlineData("\t\n\r\u000B\u000Chello\u000B\u000C\r\n\t", "hello")]
+    [InlineData("\u0085\u00A0\u1680hello\u2000\u200A", "hello")]
+    [InlineData("\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF", "")]
+    [InlineData("", "")]
+    [InlineData(null, null)]
+    public void TrimSpace_removes_contract_whitespace(string? input, string? expected) =>
+        Assert.Equal(expected, FeedbackValidator.TrimSpace(input));
+
+    [Theory]
+    [InlineData("hello", "hello")]
+    [InlineData("a\u0000b", "ab")]
+    [InlineData("\u0007b\u001Fc", "bc")]
+    [InlineData("\u0009\n\r", "\u0009\n\r")] // tab, LF, CR stay
+    public void StripControls_removes_contract_control_chars(string input, string expected) =>
+        Assert.Equal(expected, FeedbackValidator.StripControls(input));
+
+    [Fact]
+    public void StripControls_removes_U007F_to_U009F()
+    {
+        var input = "a" + (char)0x7F + "b" + (char)0x9F + "c";
+        Assert.Equal("abc", FeedbackValidator.StripControls(input));
+    }
+
+    [Fact]
+    public void StripControls_only_removes_contract_range()
+    {
+        // U+000A (LF), U+000D (CR), U+000B (VT), U+000C (FF) should NOT be removed
+        // but U+000B, U+000C ARE in the removal list
+        Assert.Equal("ab", FeedbackValidator.StripControls("a\u000Bb"));
+        Assert.Equal("ab", FeedbackValidator.StripControls("a\u000Cb"));
+    }
+
+    [Fact]
+    public void NormalisePage_drops_refused_characters()
+    {
+        // U+0000-U+001F
+        Assert.Null(FeedbackValidator.NormalisePage("/a\nb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\rb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u0000"));
+        // U+007F-U+009F
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u007Fb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u0085b"));
+        // U+200E, U+200F
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u200Eb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u200Fb"));
+        // U+2028-U+202E (line/paragraph separators, bidi overrides)
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2028b"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2029b"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u202Ab"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u202Bb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u202Cb"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u202Db"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u202Eb"));
+        // U+2066-U+2069 (bidi isolates)
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2066b"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2067b"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2068b"));
+        Assert.Null(FeedbackValidator.NormalisePage("/a\u2069b"));
+    }
+
+    [Fact]
+    public void NormalisePage_cut_avoids_surrogate_split()
+    {
+        // U+1F600 is a supplementary char (surrogate pair: high U+D83D, low U+DE00)
+        // 200-char limit, emoji at position 199 means high surrogate is at 198
+        var page = "/" + new string('p', 197) + new string(new char[] { '\uD83D', '\uDE00' });
+        var result = FeedbackValidator.NormalisePage(page, 200);
+        // Should cut one extra to avoid splitting the surrogate pair
+        Assert.NotNull(result);
+        Assert.False(char.IsHighSurrogate(result[result.Length - 1]));
+    }
+
+    [Fact]
+    public void NormalisePage_trim_space()
+    {
+        var space = "\t\n\u000B\u000C\r \u0085 \u00A0 \u1680 \u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A \u2028\u2029 \u202F \u205F \u3000 \uFEFF";
+        Assert.Equal("/a", FeedbackValidator.NormalisePage($" {space}/a{space} "));
+    }
+
+    [Fact]
+    public void NormaliseCategory_uses_trim_space()
+    {
+        var space = "\u0085\u00A0\uFEFF";
+        Assert.Equal("bug", FeedbackValidator.NormaliseCategory($" {space}BUG{space} "));
+        Assert.Equal("other", FeedbackValidator.NormaliseCategory(space));
+    }
+
+    [Fact]
+    public void Validate_message_uses_strip_controls_then_trim_space()
+    {
+        // Control chars removed, then trimmed
+        var outcome = FeedbackValidator.Validate(new RawSubmission
+        {
+            Message = "\u0000hello\u007Fworld\u009F"
+        });
+        Assert.NotNull(outcome.Value);
+        Assert.Equal("helloworld", outcome.Value.Message);
+
+        // Only control chars => empty after stripping => required error
+        var outcome2 = FeedbackValidator.Validate(new RawSubmission
+        {
+            Message = "\u0000\u0007\u001b\u0085\u009f"
+        });
+        Assert.Equal(["message"], outcome2.Errors.Keys);
+    }
+
+    [Fact]
+    public void Validate_email_uses_trim_space_not_isnullorwhitespace()
+    {
+        // Whitespace-only email should be treated as empty (not provided)
+        var outcome = FeedbackValidator.Validate(new RawSubmission
+        {
+            Message = "x",
+            ContactEmail = "\u0085\u00A0\uFEFF"
+        });
+        Assert.NotNull(outcome.Value);
+        Assert.Null(outcome.Value.ContactEmail);
+        Assert.Empty(outcome.Errors);
+    }
+}

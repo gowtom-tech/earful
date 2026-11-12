@@ -47,8 +47,48 @@ public sealed record ValidationOutcome(ValidSubmission? Value, IReadOnlyDictiona
 /// <summary>The contract's validation rules.</summary>
 public static partial class FeedbackValidator
 {
+    /// <summary>Trimmed means removing, from both ends, the characters U+0009 to U+000D, U+0020,
+    /// U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.</summary>
+    internal static string? TrimSpace(string? value)
+    {
+        if (value is null)
+            return null;
+        var span = value.AsSpan();
+        int start = 0, end = span.Length;
+        while (start < end && IsTrimChar(span[start])) start++;
+        while (end > start && IsTrimChar(span[end - 1])) end--;
+        return span.Slice(start, end - start).ToString();
+
+        static bool IsTrimChar(char c) =>
+            c is '\t' or '\u000A' or '\u000B' or '\u000C' or '\u000D' or ' ' // U+0009-U+000D, U+0020
+            || c == '\u0085' || c == '\u00A0' || c == '\u1680'
+            || c is >= '\u2000' and <= '\u200A'
+            || c is '\u2028' or '\u2029' or '\u202F' or '\u205F' or '\u3000' or '\uFEFF';
+    }
+
+    /// <summary>Removes control characters U+0000-U+0008, U+000B, U+000C, U+000E-U+001F,
+    /// U+007F-U+009F anywhere in the string.</summary>
+    internal static string? StripControls(string? value)
+    {
+        if (value is null)
+            return null;
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            if ((c >= '\u0000' && c <= '\u0008')
+                || c == '\u000B' || c == '\u000C'
+                || (c >= '\u000E' && c <= '\u001F')
+                || (c >= '\u007F' && c <= '\u009F'))
+            {
+                continue;
+            }
+            builder.Append(c);
+        }
+        return builder.ToString();
+    }
+
     /// <summary>The reply-address rule, the same regular expression every implementation uses.</summary>
-    [GeneratedRegex("""^[^\s@<>(),;:"\[\]\\]+@[^\s@<>(),;:"\[\]\\]+\.[^\s@<>(),;:"\[\]\\]+$""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+@[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+\.[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+$""", RegexOptions.CultureInvariant)]
     public static partial Regex EmailPattern();
 
     /// <summary>The files that may be kept (none when anything was refused), and why the others were not.</summary>
@@ -134,14 +174,46 @@ public static partial class FeedbackValidator
     /// <summary>A same-site path without query or fragment, cut to the limit, or null.</summary>
     public static string? NormalisePage(string? value, int maxLength = 200)
     {
-        var raw = value?.Trim();
+        var raw = TrimSpace(value);
         if (string.IsNullOrEmpty(raw))
             return null;
         var cut = raw.IndexOfAny(['?', '#']);
         var path = cut >= 0 ? raw[..cut] : raw;
+        // Refused characters make the page null.
+        if (ContainsRefusedPageChars(path))
+            return null;
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal))
             return null;
-        return path.Length > maxLength ? path[..maxLength] : path;
+        if (path.Length > maxLength)
+            path = CutToMax(path, maxLength);
+        return path;
+    }
+
+    private static bool ContainsRefusedPageChars(string s)
+    {
+        foreach (var c in s)
+        {
+            if ((c >= '\u0000' && c <= '\u001F')
+                || (c >= '\u007F' && c <= '\u009F')
+                || c is '\u200E' or '\u200F'
+                || (c >= '\u2028' && c <= '\u202E')
+                || c is '\u2066' or '\u2067' or '\u2068' or '\u2069')
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string CutToMax(string s, int maxLength)
+    {
+        if (s.Length <= maxLength)
+            return s;
+        var len = maxLength;
+        // If the last kept char is a high surrogate, cut one more to avoid splitting a pair.
+        if (char.IsHighSurrogate(s[len - 1]))
+            len--;
+        return s[..len];
     }
 
     /// <summary>The category if allowed, else the last allowed one.</summary>
@@ -149,8 +221,11 @@ public static partial class FeedbackValidator
     {
         categories ??= FeedbackLimits.Default.Categories;
         var fallback = categories.Count > 0 ? categories[^1] : "other";
-        var raw = value?.Trim().ToLowerInvariant();
-        return !string.IsNullOrEmpty(raw) && categories.Contains(raw) ? raw : fallback;
+        var raw = TrimSpace(value);
+        if (string.IsNullOrEmpty(raw))
+            return fallback;
+        raw = raw.ToLowerInvariant();
+        return categories.Contains(raw) ? raw : fallback;
     }
 
     /// <summary>Checks text and files together; nothing is accepted unless all of it is valid.</summary>
@@ -163,13 +238,13 @@ public static partial class FeedbackValidator
         // File errors first, then text: the same key order as every other implementation.
         var (accepted, errors) = ValidateFiles(raw.Files, limits, messages, attachments);
 
-        var message = raw.Message?.Trim();
+        var message = raw.Message is null ? null : TrimSpace(StripControls(raw.Message));
         if (string.IsNullOrEmpty(message))
             errors["message"] = [Say(MessageKeys.MessageRequired)];
         else if (message.Length > limits.MaxMessageLength)
             errors["message"] = [Say(MessageKeys.MessageTooLong)];
 
-        var email = string.IsNullOrWhiteSpace(raw.ContactEmail) ? null : raw.ContactEmail.Trim();
+        var email = string.IsNullOrEmpty(TrimSpace(raw.ContactEmail)) ? null : TrimSpace(raw.ContactEmail);
         if (email is not null && (email.Length > limits.MaxEmailLength || !EmailPattern().IsMatch(email)))
             errors["contactEmail"] = [Say(MessageKeys.ContactEmailInvalid)];
 
