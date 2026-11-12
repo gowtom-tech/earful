@@ -13,6 +13,7 @@ jakarta-servlet = "6.0.0"
 spring-boot = "4.1.2"
 postgresql = "42.7.13"
 aws-sdk = "2.39.6"
+opentelemetry = "1.67.0"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -27,6 +28,8 @@ spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies"
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 aws-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
+opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing", version.ref = "opentelemetry" }
 
 [plugins]
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

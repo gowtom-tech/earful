@@ -6,6 +6,11 @@ description = "Earful core: the feedback contract's rules for any JVM framework"
 apply(plugin = "java-test-fixtures")
 
 dependencies {
+    // Earful's own spans and metrics (docs/telemetry.md): the API only, a no-op until the app
+    // registers an OpenTelemetry SDK (or runs the Java agent).
+    "api"(libs.opentelemetry.api)
+    // TelemetryCapture: an SDK with in-memory exporters, for every module's telemetry tests.
+    "testFixturesApi"(libs.opentelemetry.sdk.testing)
     "testFixturesApi"(platform(libs.junit.bom))
     "testFixturesApi"(libs.junit.jupiter)
     "testFixturesApi"(libs.assertj)
