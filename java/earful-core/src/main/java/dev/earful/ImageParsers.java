@@ -743,7 +743,9 @@ final class ImageParsers {
                 out.bytes((byte) flags);
                 out.slice(b, start + 1, start + (int) sz);
             } else if (t == ANMF) {
+                // Rebuilt, so always of even size: no pad byte follows it, whatever the input's.
                 out.bytes(PictureParts.webpFrame(b, start, sz));
+                continue;
             } else {
                 out.slice(b, start - 8, start + (int) sz);
             }
