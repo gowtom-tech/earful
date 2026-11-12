@@ -33,4 +33,10 @@ Attributes: `endpoint` (default `/api/feedback`), `page`, `capture="off"` to hid
 recording, `max-recording-seconds` (default 30) and `modal`. The widget sends the report as
 `multipart/form-data`; the server decides each file's type from its bytes and sanitizes it.
 
+Content Security Policy: the widget needs no `unsafe-inline` or `unsafe-eval`. Its styles are a
+constructed stylesheet, so `style-src 'self'` is enough. Where the page requires Trusted Types
+(`require-trusted-types-for 'script'`), allow the policy named `earful` (`trusted-types earful`);
+it only ever carries the widget's own fixed markup. Screen capture offers a tab or window, never
+the whole screen, where the browser supports leaving it out.
+
 See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
