@@ -12,15 +12,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * Against the PostgreSQL of ../docker-compose.test.yml (port 54329): the shared triage store
@@ -28,44 +25,22 @@ import org.postgresql.ds.PGSimpleDataSource;
  * never skips, when the database is not running.
  */
 class PostgresFeedbackStoreTest extends TriageStoreContract {
-    private final DataSource dataSource = dataSource();
-    private final List<String> tables = new ArrayList<>();
-
-    private static DataSource dataSource() {
-        PGSimpleDataSource ds = new PGSimpleDataSource();
-        String url = System.getenv("EARFUL_POSTGRES_JDBC");
-        ds.setUrl(url != null ? url : "jdbc:postgresql://127.0.0.1:54329/feedback");
-        ds.setUser("postgres");
-        ds.setPassword("feedback");
-        return ds;
-    }
-
-    private String uniqueTable() {
-        String table =
-                "feedback_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        tables.add(table);
-        return table;
-    }
+    private final PostgresTestDb db = new PostgresTestDb();
+    private final DataSource dataSource = db.dataSource;
 
     private void sql(String statement) throws SQLException {
-        try (Connection c = dataSource.getConnection();
-                Statement s = c.createStatement()) {
-            s.execute(statement);
-        }
+        db.sql(statement);
     }
 
     @AfterEach
     void dropTables() throws SQLException {
-        for (String t : tables) {
-            sql("DROP TABLE IF EXISTS " + t + "_outbox, " + t);
-        }
+        db.dropAll();
         sql("DROP SCHEMA IF EXISTS earful_test CASCADE");
     }
 
     @Override
     protected TriageStore createStore() {
-        PostgresFeedbackStore store = new PostgresFeedbackStore(dataSource, uniqueTable());
-        store.ensureSchema();
+        PostgresFeedbackStore store = db.freshStore("feedback_test_");
         store.ensureSchema(); // idempotent
         return store;
     }
@@ -82,8 +57,27 @@ class PostgresFeedbackStoreTest extends TriageStoreContract {
                 .contains(
                         "CREATE INDEX IF NOT EXISTS feedback_reports_status_created_idx ON feedback_reports (status, created_at DESC)")
                 .contains("ADD COLUMN IF NOT EXISTS status_change_count integer NOT NULL DEFAULT 0")
-                .contains("CREATE TABLE IF NOT EXISTS feedback_reports_outbox (")
+                .contains("CREATE TABLE IF NOT EXISTS feedback_outbox (")
+                .contains(
+                        "CREATE INDEX IF NOT EXISTS feedback_outbox_due_idx ON feedback_outbox (publisher, next_attempt_at) WHERE state = 'pending'")
                 .contains("PRIMARY KEY (event_id, publisher)");
+    }
+
+    @Test
+    void names_the_outbox_after_any_other_table_or_as_told() {
+        assertThat(new PostgresFeedbackStore(dataSource, "acme_reports").schemaSql())
+                .contains("CREATE TABLE IF NOT EXISTS acme_reports_outbox (")
+                .contains("REFERENCES acme_reports (id)");
+        assertThat(new PostgresFeedbackStore(dataSource, "feedback.reports").schemaSql())
+                .contains("CREATE TABLE IF NOT EXISTS feedback.reports_outbox (")
+                .contains("feedback_reports_outbox_due_idx ON feedback.reports_outbox");
+        assertThat(
+                        new PostgresFeedbackStore(dataSource, "feedback_reports", "app.events")
+                                .schemaSql())
+                .contains("CREATE TABLE IF NOT EXISTS app.events (");
+        assertThatThrownBy(
+                        () -> new PostgresFeedbackStore(dataSource, "feedback_reports", "x; DROP"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -107,7 +101,7 @@ class PostgresFeedbackStoreTest extends TriageStoreContract {
     @Test
     void reads_a_row_the_typescript_and_dotnet_stores_write() throws SQLException {
         PostgresFeedbackStore store = (PostgresFeedbackStore) createStore();
-        String table = tables.get(tables.size() - 1);
+        String table = db.lastTable();
         UUID id = UUID.randomUUID();
         try (Connection c = dataSource.getConnection();
                 PreparedStatement p =
@@ -139,7 +133,7 @@ class PostgresFeedbackStoreTest extends TriageStoreContract {
     @Test
     void writes_files_as_the_typescript_and_dotnet_stores_read_them() throws SQLException {
         PostgresFeedbackStore store = (PostgresFeedbackStore) createStore();
-        String table = tables.get(tables.size() - 1);
+        String table = db.lastTable();
         FeedbackReport report = report(null, FeedbackStatus.NEW, Instant.now());
         store.save(report);
         try (Connection c = dataSource.getConnection();
