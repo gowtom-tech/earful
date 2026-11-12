@@ -125,16 +125,25 @@ public static class FeedbackEndpointRouteBuilderExtensions
         if (rateResult is { } rateProblem)
             return rateProblem;
 
+        // The media type is decided from the headers, before a byte of a body that would be refused anyway is read.
+        var mediaType = MediaTypeOf(context.Request);
+        if (mediaType is null)
+            return Problem(415, "Unsupported media type.", Errors("request", service.Say(MessageKeys.RequestUnsupportedMediaType)));
+        // A multipart header the form reader cannot use (no boundary, an unterminated quote) is refused
+        // before the body is read, not discovered as an exception after buffering up to 10 MiB.
+        if (mediaType == "multipart/form-data" && !HasUsableBoundary(context.Request))
+            return Malformed(service);
+
         // The limit is enforced here, on the bytes actually read, whatever the server's own limit is.
         var body = await ReadLimitedAsync(context.Request, service.Limits.MaxRequestBytes, cancellationToken).ConfigureAwait(false);
         if (body is null)
             return Problem(413, "Content too large.", Errors("request", service.Say(MessageKeys.RequestTooLarge)));
 
-        var (status, raw) = await ReadBodyAsync(context, body.Value, cancellationToken).ConfigureAwait(false);
+        var raw = mediaType == "application/json"
+            ? ParseJson(body.Value)
+            : await ParseMultipartAsync(context, body.Value, cancellationToken).ConfigureAwait(false);
         if (raw is null)
-            return status == 415
-            ? Problem(415, "Unsupported media type.", Errors("request", service.Say(MessageKeys.RequestUnsupportedMediaType)))
-            : Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
+            return Malformed(service);
 
         var identity = options.Identify is null ? null : await options.Identify(context).ConfigureAwait(false);
         var remoteIp = context.Connection.RemoteIpAddress?.ToString();
@@ -165,25 +174,15 @@ public static class FeedbackEndpointRouteBuilderExtensions
         return null;
     }
 
-    private static async Task<(int Status, RawSubmission? Submission)> ReadBodyAsync(
-        HttpContext context, ArraySegment<byte> body, CancellationToken cancellationToken)
+    /// <summary>"application/json" or "multipart/form-data" (lower-cased, without parameters), or null for anything else.</summary>
+    private static string? MediaTypeOf(HttpRequest request)
     {
-        var mediaType = (context.Request.ContentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
-        if (mediaType is not ("application/json" or "multipart/form-data"))
-            return (415, null);
-
-        // A multipart header the form reader cannot use (no boundary, an unterminated quote) is refused
-        // before the body is read, not discovered as an exception after buffering up to 10 MiB.
-        if (mediaType == "multipart/form-data" && !HasUsableBoundary(context.Request))
-            return (400, null);
-
-        var submission = mediaType == "application/json"
-            ? ParseJson(body)
-            : await ParseMultipartAsync(context, body, cancellationToken).ConfigureAwait(false);
-        return submission is not null
-            ? (200, submission)
-            : (400, null);
+        var mediaType = (request.ContentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        return mediaType is "application/json" or "multipart/form-data" ? mediaType : null;
     }
+
+    private static IResult Malformed(FeedbackService service) =>
+        Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
 
     private static Dictionary<string, string[]> Errors(string key, string message) => new(StringComparer.Ordinal) { [key] = [message] };
 
@@ -206,15 +205,19 @@ public static class FeedbackEndpointRouteBuilderExtensions
         Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(request.ContentType, out var type)
         && !Microsoft.Extensions.Primitives.StringSegment.IsNullOrEmpty(Microsoft.Net.Http.Headers.HeaderUtilities.RemoveQuotes(type.Boundary));
 
+    private const int InitialBufferBytes = 64 * 1024;
+
     /// <summary>
     /// The body, or null as soon as it passes <paramref name="max"/> bytes, whatever Content-Length
-    /// said. One buffer, sized from Content-Length when there is one, and handed out without a copy.
+    /// said. One buffer, grown as the bytes arrive, and handed out without a copy.
     /// </summary>
     private static async Task<ArraySegment<byte>?> ReadLimitedAsync(HttpRequest request, long max, CancellationToken cancellationToken)
     {
         if (request.ContentLength > max)
             return null;
-        using var buffer = new MemoryStream(request.ContentLength is { } length ? (int)length : 0);
+        // Grown as bytes arrive, never sized from Content-Length up front: a client that declares
+        // 10 MiB and then trickles bytes would otherwise hold 10 MiB of the heap for each connection.
+        using var buffer = new MemoryStream(request.ContentLength is { } length ? (int)Math.Min(length, InitialBufferBytes) : 0);
         var chunk = new byte[81920];
         int read;
         while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
@@ -238,8 +241,9 @@ public static class FeedbackEndpointRouteBuilderExtensions
                 document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             return new RawSubmission { Category = Text("category"), Message = Text("message"), ContactEmail = Text("contactEmail"), Page = Text("page"), Website = Text("website"), ChallengeToken = Text("challengeToken") };
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: a string that is not valid UTF-8 inside otherwise valid JSON.
             return null;
         }
     }
@@ -273,7 +277,9 @@ public static class FeedbackEndpointRouteBuilderExtensions
                 ChallengeToken = Text("challengeToken"),
             };
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException or InvalidOperationException)
+        // NotSupportedException and ArgumentException: a part declaring a charset .NET cannot decode (utf-7).
+        catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException or InvalidOperationException
+            or NotSupportedException or ArgumentException)
         {
             return null;
         }
