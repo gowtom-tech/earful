@@ -1457,6 +1457,26 @@ export function corpus(): CorpusCase[] {
       input: cat(gifHeader(2, 2), [0x21, 0xff, 11], enc("NETSCAPE2.0"), [3, 1, 0, 0], subBlocks(ZIP), [0], GCE, gifImage(), [0x3b]),
     });
 
+    add({
+      name: "gif-gce-before-extension",
+      kind: "gif",
+      expect: "ok",
+      note: "A graphic control extension still controls the image that follows a dropped comment between them.",
+      input: cat(gifHeader(2, 2), GCE, [0x21, 0xfe], subBlocks(enc("hello")), [0], gifImage(), [0x3b]),
+    });
+    {
+      // An ANMF whose last chunk (VP8 of 15 bytes) has no pad byte inside the frame: an odd ANMF size.
+      const vp8Odd = cat(enc("VP8 "), le32(15), [0x50, 0x02, 0x00, 0x9d, 0x01, 0x2a, ...le16(16), ...le16(8)], filler(5, 2));
+      const frameBody = cat([0, 0, 0, 0, 0, 0, ...le24(15), ...le24(7), 100, 0, 0, 0], vp8Odd);
+      const oddFrame = cat(enc("ANMF"), le32(frameBody.length), frameBody, [0]);
+      add({
+        name: "webp-anmf-odd-size",
+        kind: "webp",
+        expect: "ok",
+        note: "A frame of odd size (its VP8 unpadded) is rebuilt with the pad inside it, and the next frame stays aligned.",
+        input: riff(vp8x(0x02, 16, 8), riffChunk("ANIM", [0, 0, 0, 0, 0, 0]), oddFrame, anmf(16, 8)),
+      });
+    }
     const exifChunk = riffChunk("EXIF", exif(1).subarray(10));
     add({
       name: "webp-anmf-nested-exif",

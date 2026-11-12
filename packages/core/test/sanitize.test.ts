@@ -501,3 +501,20 @@ describe("WebP animation frames with odd-sized chunks", () => {
     if (result.ok) expect(Buffer.from(result.bytes).equals(Buffer.from(file))).toBe(true);
   });
 });
+
+describe("picture rules: what must still be kept", () => {
+  it("keeps a graphic control extension when a dropped comment stands between it and its image", () => {
+    const out = text(sanitized("gif-gce-before-extension").bytes);
+    expect(out).toContain("\x21\xf9\x04\x04\x0a\x00\x00\x00\x2c");
+    expect(out).not.toContain("hello");
+  });
+
+  it("keeps the next frame aligned after a frame of odd size", () => {
+    const result = sanitized("webp-anmf-odd-size");
+    const view = new DataView(result.bytes.buffer, result.bytes.byteOffset);
+    const firstSize = view.getUint32(12 + 18 + 6 + 8 + 4, true); // after RIFF/WEBP, VP8X (18), ANIM (14): the first ANMF's size
+    const next = 12 + 18 + 14 + 8 + firstSize;
+    expect(text(result.bytes.subarray(next, next + 4))).toBe("ANMF");
+    expect(view.getUint32(4, true)).toBe(result.bytes.length - 8);
+  });
+});

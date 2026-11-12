@@ -864,6 +864,22 @@
     "note": "The looping extension keeps its one 3-byte block; sub-blocks after it (a ZIP) are dropped."
   },
   {
+    "name": "gif-gce-before-extension",
+    "kind": "gif",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A graphic control extension still controls the image that follows a dropped comment between them."
+  },
+  {
+    "name": "webp-anmf-odd-size",
+    "kind": "webp",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A frame of odd size (its VP8 unpadded) is rebuilt with the pad inside it, and the next frame stays aligned."
+  },
+  {
     "name": "webp-anmf-nested-exif",
     "kind": "webp",
     "expect": "ok",

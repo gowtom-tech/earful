@@ -720,7 +720,8 @@ function parseWebp(b: Uint8Array): Parsed {
     } else {
       out.copy(start - 8, start + size);
     }
-    if (size & 1) out.bytes([0]);
+    // A rebuilt frame is always of even length: only a chunk copied as it was needs its pad byte.
+    if (size & 1 && typeOf(i) !== ANMF) out.bytes([0]);
   }
   const bytes = out.build(b);
   new DataView(bytes.buffer).setUint32(4, bytes.length - 8, true);
