@@ -1109,10 +1109,10 @@ function videoEntry(out: Uint8Array, entry: SampleEntry, sizes: Sizes): VideoStr
   return { hevc, lengthSize };
 }
 
-/** A video track's stream: every entry checked, and all of them read the same way. */
-function videoStream(out: Uint8Array, t: Track, sizes: Sizes): VideoStream {
+/** A video stream: every one of its entries checked, and all of them read the same way. */
+function videoStream(out: Uint8Array, entries: SampleEntry[], sizes: Sizes): VideoStream {
   let stream: VideoStream | null = null;
-  for (const entry of t.entries) {
+  for (const entry of entries) {
     const s = videoEntry(out, entry, sizes);
     if (stream && (stream.hevc !== s.hevc || stream.lengthSize !== s.lengthSize)) fail();
     stream = s;
@@ -1222,16 +1222,20 @@ const insideRegion = (regions: Run[], [s, e]: Run) => {
   return r !== undefined && e <= r[1];
 };
 
-/** One track's samples from its tables: media must lie in a kept mdat, and video samples are read. */
+/**
+ * One track's samples from its tables: media must lie in a kept mdat; metadata samples are zeroed
+ * unless allowed; every kept video sample is read.
+ */
 function tableSamples(scan: SampleScan, t: Track, mdatBytes: number) {
   const runs = trackRuns(scan.out, t, mdatBytes) ?? fail();
   for (const [start, end, first] of runs) {
     if (end <= start) continue;
-    if (t.metadata) {
-      (scan.allowMetadata ? scan.kept : scan.metadata).push([start, end]);
+    if (t.metadata && !scan.allowMetadata) {
+      scan.metadata.push([start, end]);
       continue;
     }
-    if (!insideRegion(scan.regions, [start, end])) fail();
+    const inside = insideRegion(scan.regions, [start, end]);
+    if (!inside && (!t.metadata || t.video)) fail();
     scan.kept.push([start, end]);
     if (t.video && t.sampleSizes) videoChunk(scan, t.video, t.sampleSizes, start, end, first);
   }
@@ -1266,7 +1270,8 @@ function readTfhd(out: Uint8Array, box: Box, moof: Box, state: Mp4State): Fragme
   if (p + 8 > box.end) fail();
   const flags = u32be(out, p) & 0xffffff;
   const id = u32be(out, p + 4);
-  const track = state.tracks.find((t) => t.id === id) ?? fail();
+  // track_ID 0 is no track's (one without a tkhd has id 0 here).
+  const track = (id !== 0 && state.tracks.find((t) => t.id === id)) || fail();
   let q = p + 8;
   const field = (bytes: number) => {
     if (q + bytes > box.end) fail();
@@ -1360,7 +1365,7 @@ function zeroUncovered(out: Uint8Array, regions: Run[], kept: Run[]) {
  * sample (zeroing it would damage the video, keeping it would keep the GPS).
  */
 function metadataZeroable(scan: SampleScan, fragmented: boolean): boolean {
-  if (fragmented) return false; // samples in fragments are not checked against each other
+  if (fragmented && scan.metadata.length > 0) return false; // fragment samples are not checked against each other
   const kept = mergeRuns([...scan.kept]);
   return scan.metadata.every((r) => {
     if (!insideRegion(scan.regions, r)) return false;
@@ -1413,7 +1418,18 @@ function videoTrack(out: Uint8Array, t: Track, sizes: Sizes): VideoStream {
     if (e.width === 0 || e.height === 0) fail();
     if (!MP4_VISUAL_ENTRIES.has(e.type)) sizes.add(e.width, e.height);
   }
-  return videoStream(out, t, sizes);
+  return videoStream(out, t.entries, sizes);
+}
+
+/**
+ * A vide track's stream; for any other track, the stream its picture sample entries describe, if
+ * any: a decoder takes the codec from the entry, whatever the handler (ffmpeg makes any non-audio
+ * track with an avc1 entry a video stream), so those are checked the same.
+ */
+function trackVideo(out: Uint8Array, t: Track, sizes: Sizes): VideoStream | null {
+  if (t.handler === "vide") return videoTrack(out, t, sizes);
+  const pictures = t.entries.filter((e) => MP4_VISUAL_ENTRIES.has(e.type));
+  return pictures.length > 0 ? videoStream(out, pictures, sizes) : null;
 }
 
 /** Sizes from tkhd and every picture sample entry; a video track must state both, and its stream is checked. */
@@ -1424,9 +1440,8 @@ function mp4Tracks(out: Uint8Array, tracks: Track[], sizes: Sizes) {
     if (t.tkhd && t.tkhd[0] > 0 && t.tkhd[1] > 0) sizes.add(t.tkhd[0], t.tkhd[1]);
     // Every picture sample entry is checked, whatever the track's handler says.
     for (const e of t.entries) if (MP4_VISUAL_ENTRIES.has(e.type) && e.width > 0 && e.height > 0) sizes.add(e.width, e.height);
-    if (t.handler !== "vide") continue;
-    videoTracks++;
-    t.video = videoTrack(out, t, sizes);
+    if (t.handler === "vide") videoTracks++;
+    t.video = trackVideo(out, t, sizes);
   }
   if (videoTracks === 0) noVideo();
 }

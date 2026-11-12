@@ -2251,6 +2251,80 @@ export function corpus(): CorpusCase[] {
       note: "An unknown box ('zzzz', holding a ZIP) inside moov becomes a zeroed free box.",
       input: mp4(ftyp(), movie640(box("zzzz", ZIP)), mdat(64)),
     });
+    // A decoder takes a picture codec from the sample entry whatever the handler says (ffmpeg's
+    // mov demuxer makes any non-audio track with an avc1 entry a video stream).
+    add({
+      name: "mp4-nonvide-sps-bomb",
+      kind: "mp4",
+      expect: "file.dimensionsTooLarge",
+      note: "A second track with handler 'abcd' and an avc1 entry whose avcC SPS says 16384 x 16384.",
+      input: mp4(
+        ftyp(),
+        box(
+          "moov",
+          mvhd(),
+          trak(64, 48, "vide", visualEntry("avc1", 64, 48), tkhd(64, 48), inOneChunk(avc)),
+          trak(64, 48, "abcd", visualEntry("avc1", 64, 48, avcC([H264_BOMB])), tkhd(64, 48), { sizes: [], chunks: [] }),
+        ),
+        box("mdat", ...avc),
+      ),
+    });
+    add({
+      name: "mp4-nonvide-codec",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "A second track with handler 'abcd' and an AV1 entry: only H.264 and HEVC are read for their size.",
+      input: mp4(
+        ftyp(),
+        box(
+          "moov",
+          mvhd(),
+          trak(64, 48, "vide", visualEntry("avc1", 64, 48), tkhd(64, 48), inOneChunk(avc)),
+          trak(64, 48, "abcd", visualEntry("av01", 64, 48, box("av1C", [0x81, 0x00, 0x0c, 0x00])), tkhd(64, 48), { sizes: [], chunks: [] }),
+        ),
+        box("mdat", ...avc),
+      ),
+    });
+    {
+      // A track without a tkhd has no track_ID; a tfhd naming track 0 must not reach it.
+      const file = cat(
+        ftyp("iso5"),
+        box(
+          "moov",
+          mvhd(),
+          trak(64, 48, "vide", visualEntry("avc1", 64, 48), tkhd(64, 48, 1), { sizes: [], chunks: [] }),
+          trak(0, 0, "soun", box("Opus", new Uint8Array(6), be16(1)), new Uint8Array(0), { sizes: [], chunks: [] }),
+          MVEX,
+        ),
+        fragment(1, avc),
+      );
+      const tfhd = Buffer.from(file.buffer, file.byteOffset, file.length).indexOf("tfhd");
+      file.set(be32(0), tfhd + 8);
+      add({
+        name: "mp4-tfhd-track-zero",
+        kind: "mp4",
+        expect: "file.malformed",
+        note: "A fragment for track_ID 0, which no track can have.",
+        input: file,
+      });
+    }
+    add({
+      name: "mp4-meta-fragmented-empty",
+      kind: "mp4",
+      expect: "ok",
+      note: "A fragmented file with a GPS track that has no samples at all: nothing to zero, so kept.",
+      input: cat(
+        ftyp("iso5"),
+        box(
+          "moov",
+          mvhd(),
+          trak(64, 48, "vide", visualEntry("avc1", 64, 48), tkhd(64, 48, 1), { sizes: [], chunks: [] }),
+          gpsTrack("meta", "gpmd", { sizes: [], chunks: [] }),
+          MVEX,
+        ),
+        fragment(1, avc),
+      ),
+    });
   }
 
   return cases;

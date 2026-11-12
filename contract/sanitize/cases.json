@@ -1270,5 +1270,37 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "An unknown box ('zzzz', holding a ZIP) inside moov becomes a zeroed free box."
+  },
+  {
+    "name": "mp4-nonvide-sps-bomb",
+    "kind": "mp4",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A second track with handler 'abcd' and an avc1 entry whose avcC SPS says 16384 x 16384."
+  },
+  {
+    "name": "mp4-nonvide-codec",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A second track with handler 'abcd' and an AV1 entry: only H.264 and HEVC are read for their size."
+  },
+  {
+    "name": "mp4-tfhd-track-zero",
+    "kind": "mp4",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A fragment for track_ID 0, which no track can have."
+  },
+  {
+    "name": "mp4-meta-fragmented-empty",
+    "kind": "mp4",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A fragmented file with a GPS track that has no samples at all: nothing to zero, so kept."
   }
 ]

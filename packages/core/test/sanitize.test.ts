@@ -626,19 +626,25 @@ describe("MP4 codecs, parameter sets, unused mdat bytes and side boxes", () => {
     "mp4-amp-outside-mdat",
     "mp4-ftyp-payload",
     "mp4-styp-payload",
+    "mp4-nonvide-codec",
+    "mp4-tfhd-track-zero",
   ])("refuses %s, metadata tracks allowed or not", (name) => {
     expect(run(name)).toEqual({ ok: false, error: "file.malformed" });
     expect(run(name, { allowMetadataTracks: true })).toEqual({ ok: false, error: "file.malformed" });
   });
 
-  it.each(["mp4-avcc-sps-bomb", "mp4-hvcc-sps-bomb", "mp4-avc3-inband-sps-bomb", "mp4-hev1-inband-sps-bomb", "mp4-fragmented-sps-bomb"])(
-    "reads the 16384 x 16384 SPS in %s, whatever tkhd and the sample entry say",
-    (name) => {
-      expect(run(name)).toEqual({ ok: false, error: "file.dimensionsTooLarge" });
-      // The size is all that is wrong with it.
-      expect(run(name, { skipDimensionLimits: true }).ok).toBe(true);
-    },
-  );
+  it.each([
+    "mp4-avcc-sps-bomb",
+    "mp4-hvcc-sps-bomb",
+    "mp4-avc3-inband-sps-bomb",
+    "mp4-hev1-inband-sps-bomb",
+    "mp4-fragmented-sps-bomb",
+    "mp4-nonvide-sps-bomb",
+  ])("reads the 16384 x 16384 SPS in %s, whatever tkhd and the sample entry say", (name) => {
+    expect(run(name)).toEqual({ ok: false, error: "file.dimensionsTooLarge" });
+    // The size is all that is wrong with it.
+    expect(run(name, { skipDimensionLimits: true }).ok).toBe(true);
+  });
 
   it("keeps an avc3 track carrying its 64 x 48 SPS in band, and a fragmented file whose mdats are all samples, byte for byte", () => {
     for (const name of ["mp4-avc3-inband-sps", "mp4-fragmented-avc"]) {
