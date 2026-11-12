@@ -29,7 +29,11 @@ export {
 export { notificationFields, renderText, toIdPrefix } from "./format.js";
 export { attachmentHeaders, createFeedbackHandler, type FeedbackHandler, type FeedbackHandlerOptions, problem } from "./http.js";
 export { type EventsOptions, isOutboxStore, withEvents } from "./outbox.js";
-export { type TokenBucketOptions, TokenBucketRateLimiter } from "./rate-limit.js";
+export {
+  rateLimitKeyForIp,
+  type TokenBucketOptions,
+  TokenBucketRateLimiter,
+} from "./rate-limit.js";
 export {
   backoffDelay,
   type EventRelay,

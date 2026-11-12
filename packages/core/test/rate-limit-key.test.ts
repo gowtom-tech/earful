@@ -21,6 +21,11 @@ const vectors: [input: string | null | undefined, key: string][] = [
   ["1.2.3.256", "unknown"],
   ["2001:db8::1::2", "unknown"],
   ["2001:db8:0:1:2:3:4:5:6", "unknown"],
+  ["1g::1", "unknown"],
+  [":1::2", "unknown"],
+  ["1::2:", "unknown"],
+  [":::1", "unknown"],
+  ["\u0661.\u0662.\u0663.\u0664", "unknown"],
 ];
 
 describe("rateLimitKeyForIp", () => {

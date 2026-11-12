@@ -12,8 +12,10 @@ export interface FeedbackHandlerOptions extends FeedbackServiceOptions {
    */
   rateLimiter?: RateLimiter | false;
   /**
-   * The bucket a request counts against, e.g. the user id, or the client IP your proxy sets. Only
-   * use headers your own infrastructure sets: anything else can be forged.
+   * The bucket a request counts against, e.g. the user id, or the client IP your proxy sets
+   * (`rateLimitKeyForIp(ip)` gives one bucket per IPv4 address or IPv6 /64, so rotating addresses
+   * inside one subscriber's /64 gains nothing). Only use headers your own infrastructure sets:
+   * anything else can be forged.
    */
   clientKey?: (request: Request) => string | Promise<string>;
   /** Who is sending, from the host's own session. Never read from the body. */

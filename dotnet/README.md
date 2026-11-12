@@ -65,7 +65,8 @@ await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
   `Queue.Capacity` / `Queue.FileBudgetBytes`, and the built-in rate limit (`RateLimitCapacity`,
   `RateLimitRefillPerSecond`, `RateLimitEnabled`; default 10 a minute for the whole endpoint).
 - `MapEarful(path, e => ...)`: `ClientKey` (per-user or per-IP buckets: use only values your
-  own infrastructure sets), `Identify` (the reporter's id and display name from your session; never
+  own infrastructure sets; `RateLimitKeys.ForIp(context.Connection.RemoteIpAddress)` gives one
+  bucket per IPv4 address or IPv6 /64), `Identify` (the reporter's id and display name from your session; never
   read from the body), `StoreUserAgent` (off by default), `EndpointName`, `DisableRateLimit`.
 - `AddDiscordNotifier(o => ...)`: `WebhookUrl`, `MentionEveryone`, `Username`, `Colors`, `Emoji`,
   `Timeout` (default 30 s per post), `FallbackTimeout` (default 10 s, on its own clock, for the

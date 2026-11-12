@@ -174,7 +174,7 @@ See [dotnet/README.md](dotnet/README.md).
 
 | Option | Default | |
 |---|---|---|
-| `rateLimiter` | 10 a minute, one bucket for the endpoint | Pass `clientKey` for per-user/IP buckets (only trust headers your own proxy sets), a shared limiter for many replicas, or `false`. |
+| `rateLimiter` | 10 a minute, one bucket for the endpoint | Pass `clientKey` for per-user/IP buckets (only trust headers your own proxy sets; `rateLimitKeyForIp(ip)` gives one bucket per IPv4 address or IPv6 /64), a shared limiter for many replicas, or `false`. |
 | `identify(request)` | none | Returns `{ reporterId, reporterLabel }` from your session. Stored for account deletion; never read from the body. |
 | `storeUserAgent` | `false` | |
 | `limits` | contract defaults | `maxFiles: 0` turns attachments off. |

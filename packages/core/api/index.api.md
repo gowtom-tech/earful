@@ -475,6 +475,9 @@ export interface RateLimiter {
 }
 
 // @public
+export function rateLimitKeyForIp(ip: string | null | undefined): string;
+
+// @public
 export interface RawSubmission {
     // (undocumented)
     category?: unknown;
