@@ -32,6 +32,15 @@ public final class FeedbackService {
     private final @Nullable FileScanner scanner;
     private final @Nullable ChallengeVerifier challenge;
     private final Duration notifyTimeout;
+
+    /**
+     * Sends that timed out but whose notifier ignored the interrupt and is still running. Each
+     * holds its notification (files included) in memory, so its notifier is skipped until the send
+     * ends: a stuck notifier holds one notification, not one per report.
+     */
+    private final Map<Notifier, Thread> stuck =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
     private final Clock clock;
     private final System.Logger logger;
 
@@ -396,17 +405,32 @@ public final class FeedbackService {
     }
 
     private void sendOne(Notifier notifier, FeedbackNotification notification) {
+        Thread earlier = stuck.get(notifier);
+        if (earlier != null && earlier.isAlive()) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback notifier "
+                            + notifier.name()
+                            + " is still stuck on an earlier report; skipped ("
+                            + notification.reportId()
+                            + ")");
+            return;
+        }
+        stuck.remove(notifier);
         FutureTask<Void> task =
                 new FutureTask<>(
                         () -> {
                             notifier.send(notification);
                             return null;
                         });
-        Thread.ofVirtual().name("earful-notify-" + notifier.name()).start(task);
+        // The thread, not the task, says whether it ended: a cancelled task reports done while a
+        // notifier that ignores the interrupt is still running and holding the notification.
+        Thread thread = Thread.ofVirtual().name("earful-notify-" + notifier.name()).start(task);
         try {
             task.get(notifyTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             task.cancel(true);
+            stuck.put(notifier, thread);
             logger.log(
                     System.Logger.Level.WARNING,
                     "Feedback notifier "
