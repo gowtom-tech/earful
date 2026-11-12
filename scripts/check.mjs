@@ -87,6 +87,25 @@ const gates = [
     before: startServices,
   },
   {
+    name: "java",
+    tags: [],
+    steps: [sh("./gradlew --no-daemon build", { cwd: "java" })],
+    skip: () => (has("java", ["-version"]) ? null : "no Java 21"),
+  },
+  {
+    name: "java-integration",
+    tags: ["services", "slow"],
+    steps: [sh("./gradlew --no-daemon integrationTest", { cwd: "java" })],
+    before: startServices,
+    skip: () => (has("java", ["-version"]) ? null : "no Java 21"),
+  },
+  {
+    name: "java-contract",
+    tags: ["slow"],
+    steps: [sh("./run-contract.sh", { cwd: "java" })],
+    skip: () => (has("java", ["-version"]) ? null : "no Java 21"),
+  },
+  {
     name: "workflows",
     tags: [],
     steps: [

@@ -84,6 +84,8 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        // A module whose `test` excludes everything (integration tests live in `integrationTest`).
+        filter { isFailOnNoMatchingTests = false }
         // The language-neutral contract (limits, messages, sanitizer goldens) the tests read.
         systemProperty("earful.contract", rootProject.file("../contract").absolutePath)
         testLogging {
