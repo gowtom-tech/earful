@@ -3,12 +3,14 @@
 Maintainers only. [Release Please](https://github.com/googleapis/release-please) versions every
 package on its own, from the [Conventional Commits](CONTRIBUTING.md#commits) since that package's
 last release: it opens one release pull request that bumps each changed package and prepends its
-changelog entry, and merging it tags each package (`core-v0.2.2`, `dotnet-v0.2.2`, ...).
+changelog entry, and merging it tags each package (`core-v0.2.2`, `dotnet-v0.2.2`, `java-v0.2.7`, ...).
 
 - **Configuration:** [release-please-config.json](release-please-config.json) (one component per npm
-  package, `dotnet` for every NuGet package) and [.release-please-manifest.json](.release-please-manifest.json)
+  package, `dotnet` for every NuGet package, `java` for every Java module, whose version is
+  `java/version.txt`) and [.release-please-manifest.json](.release-please-manifest.json)
   (each package's current version).
-- **Changelogs:** `packages/*/CHANGELOG.md` and `dotnet/CHANGELOG.md`, written by Release Please.
+- **Changelogs:** `packages/*/CHANGELOG.md`, `dotnet/CHANGELOG.md` and `java/CHANGELOG.md`, written by
+  Release Please.
   [CHANGELOG.md](CHANGELOG.md) at the root holds the milestone summaries, by hand.
 - **The bump:** `fix`, `perf`, `deps`, `docs`... patch; `feat` minor; `feat!` or a `BREAKING CHANGE:`
   footer major. While a package is 0.x each is one level lower: `feat` is a patch, a breaking change
@@ -54,6 +56,10 @@ They were created locally; `scripts/release.sh pr` refuses to run until they are
 ```sh
 git push origin $(git tag -l '*-v0.2.1' | sed 's|^|refs/tags/|')
 ```
+
+Java joined later, at 0.2.6, with its own bootstrap tag `java-v0.2.6` on the commit before the
+first Java commit (so its first release lists the whole port); push it the same way
+(`git push origin refs/tags/java-v0.2.6`) before the first release that includes Java.
 
 `bootstrap-sha` in the configuration is the safety net: should Release Please not find a package's
 last release, it reads no further back than that commit instead of the whole history.
