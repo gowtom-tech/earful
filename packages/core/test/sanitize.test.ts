@@ -520,6 +520,14 @@ describe("picture rules: what must still be kept", () => {
 });
 
 describe("WebM codecs, frame sizes and side elements", () => {
+  it.each(["webm-cues", "webm-unknown-children"])("voids what a player does not need in %s, keeping every offset", (name) => {
+    const original = input(name).input;
+    const { bytes } = sanitized(name);
+    expect(bytes.length).toBe(original.length);
+    const out = text(bytes);
+    for (const gone of ["PK", "Home", "53.3498"]) expect(out).not.toContain(gone);
+  });
+
   it("voids Chapters", () => {
     const out = text(sanitized("webm-chapters").bytes);
     expect(out).not.toContain("53.3498");
@@ -541,6 +549,9 @@ describe("WebM codecs, frame sizes and side elements", () => {
     "webm-laced-video",
     "webm-seekhead-payload",
     "webm-ebml-header-payload",
+    "webm-doctype-twice",
+    "webm-tracknumber-huge",
+    "webm-muxer-payload",
   ])("refuses %s", (name) => {
     const c = input(name);
     expect(sanitizeStructure(c.kind, c.input, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.malformed" });

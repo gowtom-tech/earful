@@ -1117,8 +1117,9 @@ function parseMp4(b: Uint8Array, options: SanitizeOptions, limits: SanitizeLimit
 
 // ---------------------------------------------------------------------------------------------
 // WebM (EBML): cut to the Segment's size, or, for an unknown-size Segment (what browsers record),
-// after the last element that belongs to it; replace Tags, Attachments and Chapters with Void
-// elements of the same length. Only DocType "webm" with VP8 or VP9 video and Opus or Vorbis audio:
+// after the last element that belongs to it; replace Tags, Attachments, Chapters and Cues, and any
+// element a player does not need inside Info, Tracks, a TrackEntry, Video, Audio or a BlockGroup,
+// with Void elements of the same length. Only DocType "webm" with VP8 or VP9 video and Opus or Vorbis audio:
 // every video frame's own size is checked, because a decoder allocates what the frame declares,
 // whatever the track says.
 
@@ -1131,11 +1132,12 @@ const TRACKS = 0x1654ae6b;
 const TAGS = 0x1254c367;
 const ATTACHMENTS = 0x1941a469;
 const CHAPTERS = 0x1043a770;
+const CUES = 0x1c53bb6b;
 const VOID = 0xec;
 const CRC32 = 0xbf;
 /** EBMLVersion, EBMLReadVersion, EBMLMaxIDLength, EBMLMaxSizeLength, DocType, DocTypeVersion, DocTypeReadVersion, Void, CRC-32. */
 const EBML_HEADER_CHILDREN = new Set([0x4286, 0x42f7, 0x42f2, 0x42f3, DOC_TYPE, 0x4287, 0x4285, VOID, CRC32]);
-const SEGMENT_CHILDREN = new Set([SEEK_HEAD, 0x1549a966, TRACKS, CLUSTER, 0x1c53bb6b, ATTACHMENTS, CHAPTERS, TAGS, VOID, CRC32]);
+const SEGMENT_CHILDREN = new Set([SEEK_HEAD, 0x1549a966, TRACKS, CLUSTER, CUES, ATTACHMENTS, CHAPTERS, TAGS, VOID, CRC32]);
 /** Timestamp, Position, PrevSize, SimpleBlock, BlockGroup, EncryptedBlock, SilentTracks, Void, CRC-32. */
 const CLUSTER_CHILDREN = new Set([0xe7, 0xa7, 0xab, 0xa3, 0xa0, 0xaf, 0x5854, VOID, CRC32]);
 const SEEK = 0x4dbb;
@@ -1196,6 +1198,33 @@ const CONTENT_ENCODINGS = 0x6d80;
 const VIDEO = 0xe0;
 const PIXEL_WIDTH = 0xb0;
 const PIXEL_HEIGHT = 0xba;
+const AUDIO = 0xe1;
+const MUXING_APP = 0x4d80;
+const WRITING_APP = 0x5741;
+/** TimestampScale, Duration, MuxingApp, WritingApp, Title, DateUTC: the rest of Info is voided. */
+const INFO_CHILDREN = new Set([0x2ad7b1, 0x4489, MUXING_APP, WRITING_APP, TITLE, DATE_UTC]);
+/** A muxer name is kept, so it may be no longer than a real one. */
+const MAX_MUXER_NAME = 64;
+/**
+ * What a player needs from a TrackEntry: number, UID, type, flags, caches, durations, languages,
+ * codec, its private data, delay and pre-roll, Video, Audio, ContentEncodings (refused). The rest
+ * (Name, CodecName, BlockAdditionMapping, TrackOperation...) is voided.
+ */
+const TRACK_ENTRY_CHILDREN = new Set([
+  ...[TRACK_NUMBER, 0x73c5, TRACK_TYPE, 0xb9, 0x88, 0x55aa, 0x55ab, 0x55ac, 0x55ad, 0x55ae, 0x55af, 0x9c, 0x6de7, 0x6df8],
+  ...[0x23e383, 0x234e7a, 0x55ee, 0x22b59c, 0x22b59d, CODEC_ID, 0x63a2, 0x56aa, 0x56bb, VIDEO, AUDIO, CONTENT_ENCODINGS],
+]);
+/** Interlacing, stereo, alpha, pixel and display sizes, crop, colour, projection, frame rate. */
+const VIDEO_CHILDREN = new Set([
+  ...[0x9a, 0x9d, 0x53b8, 0x53c0, PIXEL_WIDTH, PIXEL_HEIGHT, 0x54aa, 0x54bb, 0x54cc, 0x54dd, 0x54b0, 0x54ba, 0x54b2, 0x54b3],
+  ...[0x2eb524, 0x2fb523, 0x2383e3, 0x55b0, 0x7670],
+]);
+/** Sampling frequencies, channels, bit depth, emphasis. */
+const AUDIO_CHILDREN = new Set([0xb5, 0x78b5, 0x9f, 0x6264, 0x52f1]);
+/** Block, BlockDuration, ReferencePriority, ReferenceBlock, DiscardPadding: BlockAdditions and the rest are voided. */
+const BLOCK_GROUP_CHILDREN = new Set([0xa1, 0x9b, 0xfa, 0xfb, 0x75a2]);
+/** Track numbers past this are refused: every implementation reads them exactly. */
+const MAX_TRACK_NUMBER = 0xffffffff;
 const VIDEO_CODECS = new Set(["V_VP8", "V_VP9"]);
 const AUDIO_CODECS = new Set(["A_OPUS", "A_VORBIS"]);
 
@@ -1244,13 +1273,31 @@ interface WebmState {
   videoTracks: number;
 }
 
+/**
+ * Visits the children of `parent` a player needs (`known`); zeroes Voids, keeps CRC-32s, and
+ * replaces anything else with a Void of the same length.
+ */
+function webmKnownChildren(b: Uint8Array, parent: Element, known: Set<number>, s: WebmState, visit: (c: KnownElement) => void) {
+  webmChildren(b, parent, (c) => {
+    if (c.id === VOID) s.zero.push(c);
+    else if (c.id === CRC32) return;
+    else if (known.has(c.id)) visit(c);
+    else s.voided.push(c);
+  });
+}
+
 /** The EBML header holds its known fields and nothing else, and says DocType "webm" (not Matroska). */
 function webmHeader(b: Uint8Array, header: Element, zero: Element[]) {
   let docType = "";
+  const seen = new Set<number>();
   webmChildren(b, header, (c) => {
     if (!EBML_HEADER_CHILDREN.has(c.id)) fail();
     if (c.id === VOID) zero.push(c);
-    else if (c.id === DOC_TYPE) docType = webmString(b, c);
+    else if (c.id === CRC32) return;
+    // Each field once: a second DocType must not override the first.
+    else if (seen.has(c.id)) fail();
+    seen.add(c.id);
+    if (c.id === DOC_TYPE) docType = webmString(b, c);
   });
   if (docType !== "webm") fail();
 }
@@ -1276,11 +1323,9 @@ function webmSeekHead(b: Uint8Array, seekHead: Element, zero: Element[]) {
 function webmTracks(b: Uint8Array, tracks: Element, s: WebmState) {
   if (s.tracks) fail();
   const declared = new Map<number, WebmTrack>();
-  webmChildren(b, tracks, (entry) => {
-    if (entry.id === VOID) s.zero.push(entry);
-    if (entry.id !== TRACK_ENTRY) return;
+  webmKnownChildren(b, tracks, new Set([TRACK_ENTRY]), s, (entry) => {
     const { number, track } = webmTrackEntry(b, entry, s);
-    if (number === 0 || declared.has(number)) fail();
+    if (number === 0 || number > MAX_TRACK_NUMBER || declared.has(number)) fail();
     declared.set(number, track);
   });
   s.tracks = declared;
@@ -1291,13 +1336,13 @@ function webmTrackEntry(b: Uint8Array, entry: Element, s: WebmState): { number: 
   let number = 0;
   let codec = "";
   let video: KnownElement | null = null;
-  webmChildren(b, entry, (c) => {
-    if (c.id === VOID) s.zero.push(c);
-    else if (c.id === TRACK_TYPE) type = webmUint(b, c);
+  webmKnownChildren(b, entry, TRACK_ENTRY_CHILDREN, s, (c) => {
+    if (c.id === TRACK_TYPE) type = webmUint(b, c);
     else if (c.id === TRACK_NUMBER) number = webmUint(b, c);
     else if (c.id === CODEC_ID) codec = webmString(b, c);
     else if (c.id === VIDEO) video = c;
     else if (c.id === CONTENT_ENCODINGS) fail();
+    else if (c.id === AUDIO) webmKnownChildren(b, c, AUDIO_CHILDREN, s, () => {});
   });
   const isVideo = type === 1 || video !== null;
   if (!(isVideo ? VIDEO_CODECS : AUDIO_CODECS).has(codec)) fail();
@@ -1312,9 +1357,8 @@ function webmTrackEntry(b: Uint8Array, entry: Element, s: WebmState): { number: 
 function webmVideoSize(b: Uint8Array, video: Element, s: WebmState) {
   let w = 0;
   let h = 0;
-  webmChildren(b, video, (field) => {
-    if (field.id === VOID) s.zero.push(field);
-    else if (field.id === PIXEL_WIDTH) w = webmUint(b, field);
+  webmKnownChildren(b, video, VIDEO_CHILDREN, s, (field) => {
+    if (field.id === PIXEL_WIDTH) w = webmUint(b, field);
     else if (field.id === PIXEL_HEIGHT) h = webmUint(b, field);
   });
   if (w === 0 || h === 0) fail();
@@ -1365,22 +1409,27 @@ function webmClusterChild(b: Uint8Array, c: KnownElement, s: WebmState) {
   else if (c.id === SIMPLE_BLOCK) webmBlock(b, c, s);
   else if (c.id === ENCRYPTED_BLOCK) fail();
   else if (c.id === BLOCK_GROUP) {
-    webmChildren(b, c, (g) => {
+    webmKnownChildren(b, c, BLOCK_GROUP_CHILDREN, s, (g) => {
       if (g.id === BLOCK) webmBlock(b, g, s);
     });
   }
 }
 
+/** Info: Title and DateUTC zeroed, muxer names kept but short, everything a player does not need voided. */
+function webmInfo(b: Uint8Array, info: Element, s: WebmState) {
+  webmKnownChildren(b, info, INFO_CHILDREN, s, (c) => {
+    if (c.id === TITLE || c.id === DATE_UTC) s.zero.push(c);
+    else if ((c.id === MUXING_APP || c.id === WRITING_APP) && c.end - c.data > MAX_MUXER_NAME) fail();
+  });
+}
+
 function webmSegmentChild(b: Uint8Array, e: KnownElement, s: WebmState) {
-  if (e.id === TAGS || e.id === ATTACHMENTS || e.id === CHAPTERS) s.voided.push(e);
+  if (e.id === TAGS || e.id === ATTACHMENTS || e.id === CHAPTERS || e.id === CUES) s.voided.push(e);
   else if (e.id === VOID) s.zero.push(e);
   else if (e.id === TRACKS) webmTracks(b, e, s);
   else if (e.id === SEEK_HEAD) webmSeekHead(b, e, s.zero);
-  else if (e.id === INFO) {
-    webmChildren(b, e, (c) => {
-      if (c.id === TITLE || c.id === DATE_UTC || c.id === VOID) s.zero.push(c);
-    });
-  } else if (e.id === CLUSTER) webmChildren(b, e, (c) => webmClusterChild(b, c, s));
+  else if (e.id === INFO) webmInfo(b, e, s);
+  else if (e.id === CLUSTER) webmChildren(b, e, (c) => webmClusterChild(b, c, s));
 }
 
 /** A Void element exactly `length` bytes long (at least 2). */

@@ -1672,6 +1672,81 @@ export function corpus(): CorpusCase[] {
       note: "The EBML header holds its known fields and nothing else: here a ZIP in an unknown element.",
       input: webmWith(header("webm", el([0x4f, 0x01], ZIP)), videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)))),
     });
+    add({
+      name: "webm-doctype-twice",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "DocType matroska, then DocType webm: each header field may appear once.",
+      input: webmWith(header("matroska", el([0x42, 0x82], enc("webm"))), videoTracks("V_VP8", 64, 48), cluster(block(vp8Keyframe(64, 48)))),
+    });
+    add({
+      name: "webm-tracknumber-huge",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A TrackNumber of 2^53, past what every implementation reads exactly: at most 2^32 - 1.",
+      input: webmWith(
+        EBML,
+        el(
+          [0x16, 0x54, 0xae, 0x6b],
+          el(
+            [0xae],
+            el([0xd7], [0x20, 0, 0, 0, 0, 0, 0]),
+            el([0x83], [1]),
+            el([0x86], enc("V_VP8")),
+            el([0xe0], el([0xb0], be16(64)), el([0xba], be16(48))),
+          ),
+        ),
+        cluster(el([0xa3], [0x01, 0x20, 0, 0, 0, 0, 0, 1, 0, 0, 0x80], vp8Keyframe(16383, 16383))),
+      ),
+    });
+    add({
+      name: "webm-muxer-payload",
+      kind: "webm",
+      expect: "file.malformed",
+      note: "A WritingApp holding a ZIP: muxer names are kept, so they may be at most 64 bytes.",
+      input: webmWith(
+        EBML,
+        el([0x15, 0x49, 0xa9, 0x66], el([0x2a, 0xd7, 0xb1], be32(1000000).slice(1)), el([0x57, 0x41], enc("Chrome"), ZIP)),
+        videoTracks("V_VP8", 64, 48),
+        cluster(block(vp8Keyframe(64, 48))),
+      ),
+    });
+    add({
+      name: "webm-cues",
+      kind: "webm",
+      expect: "ok",
+      note: "Cues (a seek index a player can do without, here holding a ZIP) become a Void of the same length.",
+      input: webmWith(
+        EBML,
+        videoTracks("V_VP8", 64, 48),
+        cluster(block(vp8Keyframe(64, 48))),
+        el([0x1c, 0x53, 0xbb, 0x6b], el([0xbb], el([0xb3], [0]), el([0xb7], el([0xf7], [1]), el([0xf1], [0x40]))), el([0x4f, 0x01], ZIP)),
+      ),
+    });
+    add({
+      name: "webm-unknown-children",
+      kind: "webm",
+      expect: "ok",
+      note: "Elements a player does not need in Info, Tracks, TrackEntry (a track Name), Video and BlockGroup (BlockAdditions) become Voids of the same length.",
+      input: webmWith(
+        EBML,
+        el(
+          [0x16, 0x54, 0xae, 0x6b],
+          el(
+            [0xae],
+            el([0xd7], [1]),
+            el([0x83], [1]),
+            el([0x86], enc("V_VP8")),
+            el([0x53, 0x6e], enc("Home, 53.3498 -6.2603")),
+            el([0xe0], el([0xb0], be16(64)), el([0xba], be16(48)), el([0x4f, 0x01], ZIP)),
+          ),
+          el([0x4f, 0x02], ZIP),
+        ),
+        cluster(
+          el([0xa0], el([0xa1], [0x81, 0, 0, 0], vp8Keyframe(64, 48)), el([0x75, 0xa1], el([0xa6], el([0xee], [1]), el([0xa5], ZIP)))),
+        ),
+      ),
+    });
   }
 
   return cases;

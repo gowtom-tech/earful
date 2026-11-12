@@ -1006,5 +1006,45 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "The EBML header holds its known fields and nothing else: here a ZIP in an unknown element."
+  },
+  {
+    "name": "webm-doctype-twice",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "DocType matroska, then DocType webm: each header field may appear once."
+  },
+  {
+    "name": "webm-tracknumber-huge",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A TrackNumber of 2^53, past what every implementation reads exactly: at most 2^32 - 1."
+  },
+  {
+    "name": "webm-muxer-payload",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A WritingApp holding a ZIP: muxer names are kept, so they may be at most 64 bytes."
+  },
+  {
+    "name": "webm-cues",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Cues (a seek index a player can do without, here holding a ZIP) become a Void of the same length."
+  },
+  {
+    "name": "webm-unknown-children",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Elements a player does not need in Info, Tracks, TrackEntry (a track Name), Video and BlockGroup (BlockAdditions) become Voids of the same length."
   }
 ]
