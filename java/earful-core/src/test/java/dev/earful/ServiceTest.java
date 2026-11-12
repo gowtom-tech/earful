@@ -196,6 +196,7 @@ class ServiceTest {
                         .notifiers(List.of(notifier))
                         .appName("Acme")
                         .clock(FIXED_CLOCK)
+                        .dispatcher(NotificationDispatcher.INLINE)
                         .build();
 
         svc.submit(
@@ -215,6 +216,7 @@ class ServiceTest {
                 FeedbackService.builder(new BrokenStore())
                         .notifiers(List.of(notifier))
                         .appName("Acme")
+                        .dispatcher(NotificationDispatcher.INLINE)
                         .build();
 
         // .NET expects InvalidOperationException → Java IllegalStateException with exact message.
@@ -262,6 +264,7 @@ class ServiceTest {
                         .notifiers(List.of(new FailingNotifier(), goodNotifier))
                         .appName("Acme")
                         .clock(FIXED_CLOCK)
+                        .dispatcher(NotificationDispatcher.INLINE)
                         .build();
 
         var result =
@@ -345,39 +348,54 @@ class ServiceTest {
 
     @Test
     void delivers_in_order_off_the_caller() throws Exception {
-        var queue = new NotificationQueue();
+        // Delivery is held until both are dispatched: "off the caller" is observed, not raced.
+        var hold = new CountDownLatch(1);
         var seen = new CopyOnWriteArrayList<String>();
-        java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
-
-        // Build test notifications.
-        var a = makeNotification("a");
-        var b = makeNotification("b");
-
-        queue.dispatch(a, deliver);
-        queue.dispatch(b, deliver);
-
-        // Nothing seen yet (dispatch is async).
-        assertThat(seen).isEmpty();
-
-        // Drain.
-        queue.close();
-
-        assertThat(seen).containsExactly("a", "b");
+        java.util.function.Consumer<FeedbackNotification> deliver =
+                n -> {
+                    awaitQuietly(hold);
+                    seen.add(n.message());
+                };
+        try (var queue = new NotificationQueue()) {
+            queue.dispatch(makeNotification("a"), deliver);
+            queue.dispatch(makeNotification("b"), deliver);
+            assertThat(seen).isEmpty();
+            hold.countDown();
+            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(seen).containsExactly("a", "b");
+        }
     }
 
     @Test
     void drops_new_notifications_when_full() throws Exception {
-        // Capacity 1: only one notification fits.
-        var queue = new NotificationQueue(1, 48L * 1024 * 1024);
+        // Capacity 1 bounds what waits: "a" is being delivered, "b" waits, "c" finds the queue
+        // full.
+        var started = new CountDownLatch(1);
+        var hold = new CountDownLatch(1);
         var seen = new CopyOnWriteArrayList<String>();
-        java.util.function.Consumer<FeedbackNotification> deliver = n -> seen.add(n.message());
+        java.util.function.Consumer<FeedbackNotification> deliver =
+                n -> {
+                    started.countDown();
+                    awaitQuietly(hold);
+                    seen.add(n.message());
+                };
+        try (var queue = new NotificationQueue(1, 48L * 1024 * 1024)) {
+            queue.dispatch(makeNotification("a"), deliver);
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            queue.dispatch(makeNotification("b"), deliver);
+            queue.dispatch(makeNotification("c"), deliver);
+            hold.countDown();
+            assertThat(queue.awaitIdle(java.time.Duration.ofSeconds(5))).isTrue();
+            assertThat(seen).containsExactly("a", "b");
+        }
+    }
 
-        queue.dispatch(makeNotification("a"), deliver);
-        queue.dispatch(makeNotification("b"), deliver);
-
-        queue.close();
-
-        assertThat(seen).containsExactly("a");
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test

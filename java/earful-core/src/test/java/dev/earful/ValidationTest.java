@@ -202,7 +202,7 @@ class ValidationTest {
 
     @Test
     void refuses_videos_when_the_server_does() {
-        AttachmentOptions noVideo = new AttachmentOptions(false, false, false, false);
+        AttachmentOptions noVideo = new AttachmentOptions(false, false, false, false, false);
         assertThat(
                         FeedbackValidator.validateFiles(
                                         List.of(Samples.of(FileKind.MP4)),
@@ -216,7 +216,7 @@ class ValidationTest {
 
     @Test
     void keeps_the_original_bytes_only_when_told_to() {
-        AttachmentOptions keep = new AttachmentOptions(true, true, false, false);
+        AttachmentOptions keep = new AttachmentOptions(true, true, false, false, false);
         byte[] withZip = Contract.bytes("sanitize/cases/png-appended-zip.input");
         assertThat(
                         FeedbackValidator.validateFiles(

@@ -2,8 +2,14 @@ package dev.earful;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -12,13 +18,54 @@ import org.jspecify.annotations.Nullable;
  * dispatched. Thread-safe; build one per endpoint.
  */
 public final class FeedbackService {
+    private static final int MAX_USER_AGENT = 300;
+
+    private final FeedbackStore store;
+    private final @Nullable FileStore files;
+    private final List<Notifier> notifiers;
+    private final NotificationDispatcher dispatcher;
+    private final @Nullable String appName;
+    private final FeedbackLimits limits;
+    private final Map<String, String> messages;
+    private final AttachmentOptions attachments;
+    private final List<FileSanitizer> sanitizers;
+    private final @Nullable FileScanner scanner;
+    private final @Nullable ChallengeVerifier challenge;
+    private final Duration notifyTimeout;
+    private final Clock clock;
+    private final System.Logger logger;
+
+    /** The files that made it through the sanitizers and the scanner, and how many did not. */
+    private record Processed(List<AcceptedFile> kept, int failedScan, int notSanitized) {}
+
+    /** What the file store kept, and whether storing them failed. */
+    private record Stored(List<StoredFile> files, boolean lost) {}
+
     private FeedbackService(Builder builder) {
-        throw new UnsupportedOperationException("not implemented yet: " + builder.store);
+        this.store = builder.store;
+        this.files = builder.files;
+        this.notifiers = builder.notifiers;
+        this.dispatcher = builder.dispatcher != null ? builder.dispatcher : new NotificationQueue();
+        this.appName = builder.appName;
+        this.limits = builder.limits;
+        this.messages = builder.messages;
+        this.attachments = builder.attachments;
+        this.sanitizers = builder.sanitizers;
+        this.scanner = builder.scanner;
+        this.challenge = builder.challenge;
+        this.notifyTimeout = builder.notifyTimeout;
+        this.clock = builder.clock;
+        this.logger = builder.logger;
     }
 
-    /** A builder for a service storing reports in {@code store}. */
-    public static Builder builder(FeedbackStore store) {
-        return new Builder(store);
+    /** The limits in force. */
+    public FeedbackLimits limits() {
+        return limits;
+    }
+
+    /** A message by key, with any host override, filled in. */
+    public String say(String key) {
+        return FeedbackMessages.say(key, limits, messages);
     }
 
     /**
@@ -26,7 +73,337 @@ public final class FeedbackService {
      * endpoint answers 500).
      */
     public SubmitResult submit(RawSubmission raw, SubmissionContext context) {
-        throw new UnsupportedOperationException("not implemented yet");
+        // The honeypot: a field people never see. Filled, it is a bot: it gets the usual answer
+        // (so it learns nothing), and nothing is stored, notified or published.
+        if (raw.website() != null && !raw.website().isBlank()) {
+            return new SubmitResult.Accepted(UUID.randomUUID());
+        }
+        ValidationOutcome outcome = FeedbackValidator.validate(raw, limits, messages, attachments);
+        ValidSubmission checked = outcome.value();
+        if (checked == null) {
+            return new SubmitResult.Invalid(outcome.errors());
+        }
+        // After validation, so only an otherwise acceptable report costs a call to the verifier.
+        if (!passesChallenge(raw, context)) {
+            return new SubmitResult.Invalid(
+                    Map.of("challenge", List.of(say(MessageKeys.CHALLENGE_FAILED))));
+        }
+        UUID id = UUID.randomUUID();
+        Processed processed = process(id, checked.files());
+        Stored stored = storeFiles(id, processed.kept());
+        FeedbackReport report = report(id, checked, context, stored.files());
+        saveReport(report, processed.kept());
+        notifyAbout(report, context, processed, stored.lost());
+        return new SubmitResult.Accepted(id);
+    }
+
+    /**
+     * The human check, when configured: a missing token, a refusal or a failing verifier refuses.
+     */
+    private boolean passesChallenge(RawSubmission raw, SubmissionContext context) {
+        if (challenge == null) {
+            return true;
+        }
+        String token = raw.challengeToken() == null ? "" : raw.challengeToken().strip();
+        if (token.isEmpty()) {
+            return false;
+        }
+        try {
+            return challenge.verify(token, context.remoteIp());
+        } catch (Exception e) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "The human-check verifier failed; refusing the report",
+                    e);
+            return false;
+        }
+    }
+
+    /** Sanitizers, then the scanner: a file that fails either is withheld, never stored or sent. */
+    private Processed process(UUID id, List<AcceptedFile> accepted) {
+        List<AcceptedFile> kept = new ArrayList<>(accepted.size());
+        int failedScan = 0;
+        int notSanitized = 0;
+        for (AcceptedFile file : accepted) {
+            AcceptedFile sanitized = sanitize(file);
+            if (sanitized == null) {
+                notSanitized++;
+            } else if (passesScan(id, sanitized)) {
+                kept.add(sanitized);
+            } else {
+                failedScan++;
+            }
+        }
+        return new Processed(List.copyOf(kept), failedScan, notSanitized);
+    }
+
+    /** The file after every sanitizer, or null when one failed or returned another kind of file. */
+    private @Nullable AcceptedFile sanitize(AcceptedFile original) {
+        AcceptedFile file = original;
+        for (FileSanitizer sanitizer : sanitizers) {
+            try {
+                byte[] output = sanitizer.sanitize(file, limits).bytes();
+                FileKind kind = FileSniffer.sniff(output).orElse(null);
+                if (kind != original.kind()) {
+                    throw new IllegalStateException(
+                            "returned a "
+                                    + (kind == null ? "unknown" : kind)
+                                    + " file for a "
+                                    + original.kind());
+                }
+                file = new AcceptedFile(original.index(), original.kind(), output);
+            } catch (Exception e) {
+                logger.log(
+                        System.Logger.Level.ERROR,
+                        "sanitizer \""
+                                + sanitizer.name()
+                                + "\" failed; withholding file "
+                                + (original.index() + 1),
+                        e);
+                return null;
+            }
+        }
+        return file;
+    }
+
+    /**
+     * Whether the scanner lets the file through; one it cannot scan is withheld unless failing
+     * open.
+     */
+    private boolean passesScan(UUID id, AcceptedFile file) {
+        FileScanner current = scanner;
+        if (current == null) {
+            return true;
+        }
+        FileScanner.Verdict verdict;
+        try {
+            verdict = current.scan(file);
+        } catch (Exception e) {
+            verdict = new FileScanner.Verdict(FileScanner.Status.ERROR, String.valueOf(e));
+        }
+        String where = "report " + id + ", file " + (file.index() + 1);
+        return switch (verdict.status()) {
+            case CLEAN -> true;
+            case INFECTED -> {
+                logger.log(
+                        System.Logger.Level.ERROR,
+                        "scanner \""
+                                + current.name()
+                                + "\" found "
+                                + verdict.detail()
+                                + " ("
+                                + where
+                                + "); withholding the file");
+                yield false;
+            }
+            case ERROR -> {
+                boolean keep = attachments.dangerouslyFailOpenOnScanError();
+                String action =
+                        keep
+                                ? "keeping the file unscanned (dangerouslyFailOpenOnScanError)"
+                                : "withholding the file";
+                logger.log(
+                        System.Logger.Level.ERROR,
+                        "could not scan " + where + " (" + verdict.detail() + "); " + action);
+                yield keep;
+            }
+        };
+    }
+
+    /**
+     * Stores the kept files. The report matters more than its pictures: a failure keeps the report.
+     */
+    private Stored storeFiles(UUID id, List<AcceptedFile> kept) {
+        if (kept.isEmpty()) {
+            return new Stored(List.of(), false);
+        }
+        if (files == null) {
+            return new Stored(List.of(), true);
+        }
+        try {
+            return new Stored(files.save(id, kept), false);
+        } catch (RuntimeException e) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback files could not be stored; keeping report " + id + " without them",
+                    e);
+            // A store that failed partway may have kept some: none may outlive the report's record
+            // of them.
+            removeFiles(id, kept);
+            return new Stored(List.of(), true);
+        }
+    }
+
+    private FeedbackReport report(
+            UUID id, ValidSubmission checked, SubmissionContext context, List<StoredFile> stored) {
+        String userAgent = context.userAgent();
+        if (userAgent != null && userAgent.length() > MAX_USER_AGENT) {
+            userAgent = userAgent.substring(0, MAX_USER_AGENT);
+        }
+        return new FeedbackReport(
+                id,
+                checked.category(),
+                checked.message(),
+                checked.contactEmail(),
+                checked.page(),
+                context.reporterId(),
+                userAgent == null || userAgent.isEmpty() ? null : userAgent,
+                stored,
+                FeedbackStatus.NEW,
+                clock.instant(),
+                null,
+                null);
+    }
+
+    /**
+     * Stored first: if this throws, nobody is told about a report that was not kept, and its files
+     * go.
+     */
+    private void saveReport(FeedbackReport report, List<AcceptedFile> kept) {
+        try {
+            store.save(report);
+        } catch (RuntimeException e) {
+            if (!report.files().isEmpty()) {
+                removeFiles(report.id(), kept);
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Deletes whatever a report's files may have left in the store. The keys are fixed by the
+     * contract ({reportId}/{n}.{ext}), so they are known even when save failed partway. Best
+     * effort: a failure here is logged and never replaces the error that caused it.
+     */
+    private void removeFiles(UUID id, List<AcceptedFile> kept) {
+        FileStore current = files;
+        if (current == null || kept.isEmpty()) {
+            return;
+        }
+        List<String> keys = new ArrayList<>(kept.size());
+        for (int i = 0; i < kept.size(); i++) {
+            keys.add(id + "/" + (i + 1) + "." + kept.get(i).extension());
+        }
+        try {
+            current.delete(keys);
+        } catch (UnsupportedOperationException e) {
+            logger.log(
+                    System.Logger.Level.DEBUG,
+                    "This file store cannot delete; nothing to clean up with (" + id + ")");
+        } catch (RuntimeException e) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback files could not be cleaned up (" + id + ")",
+                    e);
+        }
+    }
+
+    /** Dispatched after the report is stored; a failing dispatcher never changes the answer. */
+    private void notifyAbout(
+            FeedbackReport report,
+            SubmissionContext context,
+            Processed processed,
+            boolean filesLost) {
+        if (notifiers.isEmpty()) {
+            return;
+        }
+        FeedbackNotification notification = notification(report, context, processed, filesLost);
+        try {
+            dispatcher.dispatch(notification, this::deliver);
+        } catch (RuntimeException e) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback notification could not be dispatched (" + report.id() + ")",
+                    e);
+        }
+    }
+
+    private FeedbackNotification notification(
+            FeedbackReport report,
+            SubmissionContext context,
+            Processed processed,
+            boolean filesLost) {
+        List<AcceptedFile> kept = processed.kept();
+        // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed: the
+        // bytes are in hand, and the notification is then their only copy.
+        List<NotificationFile> attached = new ArrayList<>(kept.size());
+        int videos = 0;
+        for (int i = 0; i < kept.size(); i++) {
+            AcceptedFile file = kept.get(i);
+            attached.add(
+                    new NotificationFile(
+                            (i + 1) + "." + file.extension(),
+                            file.contentType(),
+                            file.bytes(),
+                            file.isImage()));
+            videos += file.isImage() ? 0 : 1;
+        }
+        String note =
+                NotificationText.filesNote(
+                        kept.size() - videos,
+                        videos,
+                        filesLost,
+                        processed.failedScan(),
+                        processed.notSanitized());
+        return new FeedbackNotification(
+                report.id(),
+                NotificationText.title(appName, report.category()),
+                report.category(),
+                report.message(),
+                report.page(),
+                report.contactEmail() != null,
+                context.reporterLabel(),
+                report.createdAt(),
+                attached,
+                note);
+    }
+
+    /** Each notifier in turn, each bounded by notifyTimeout; one failing never stops the others. */
+    private void deliver(FeedbackNotification notification) {
+        for (Notifier notifier : notifiers) {
+            sendOne(notifier, notification);
+        }
+    }
+
+    private void sendOne(Notifier notifier, FeedbackNotification notification) {
+        FutureTask<Void> task =
+                new FutureTask<>(
+                        () -> {
+                            notifier.send(notification);
+                            return null;
+                        });
+        Thread.ofVirtual().name("earful-notify-" + notifier.name()).start(task);
+        try {
+            task.get(notifyTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback notifier "
+                            + notifier.name()
+                            + " timed out after "
+                            + notifyTimeout
+                            + " ("
+                            + notification.reportId()
+                            + ")");
+        } catch (ExecutionException e) {
+            logger.log(
+                    System.Logger.Level.WARNING,
+                    "Feedback notifier "
+                            + notifier.name()
+                            + " failed ("
+                            + notification.reportId()
+                            + ")",
+                    e.getCause());
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** A builder for a service storing reports in {@code store}. */
+    public static Builder builder(FeedbackStore store) {
+        return new Builder(store);
     }
 
     /** Builds a {@link FeedbackService}. Everything but the store is optional. */
@@ -41,7 +418,6 @@ public final class FeedbackService {
         AttachmentOptions attachments = AttachmentOptions.DEFAULT;
         List<FileSanitizer> sanitizers = List.of();
         @Nullable FileScanner scanner;
-        boolean dangerouslyFailOpenOnScanError;
         @Nullable ChallengeVerifier challenge;
         Duration notifyTimeout = Duration.ofSeconds(30);
         Clock clock = Clock.systemUTC();
@@ -108,12 +484,6 @@ public final class FeedbackService {
             return this;
         }
 
-        /** Keep files the scanner could not scan (never infected ones). Dangerous. */
-        public Builder dangerouslyFailOpenOnScanError(boolean value) {
-            this.dangerouslyFailOpenOnScanError = value;
-            return this;
-        }
-
         /** A human check; when set, every report needs a token it accepts. */
         public Builder challenge(ChallengeVerifier challenge) {
             this.challenge = challenge;
@@ -149,6 +519,19 @@ public final class FeedbackService {
          * @throws IllegalStateException for such a combination
          */
         public FeedbackService build() {
+            if (!sanitizers.isEmpty() && attachments.dangerouslyKeepOriginalFiles()) {
+                throw new IllegalStateException(
+                        "earful: sanitizers with dangerouslyKeepOriginalFiles would never run. Remove one of them.");
+            }
+            if (!sanitizers.isEmpty() && attachments.dangerouslySkipDimensionLimits()) {
+                throw new IllegalStateException(
+                        "earful: sanitizers with dangerouslySkipDimensionLimits risk decompression bombs. Remove one of them.");
+            }
+            if (attachments.dangerouslyFailOpenOnScanError() && scanner == null) {
+                throw new IllegalStateException(
+                        "earful: dangerouslyFailOpenOnScanError needs a scanner; none is configured.");
+            }
+
             return new FeedbackService(this);
         }
     }

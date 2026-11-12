@@ -80,6 +80,7 @@ class AttachmentPipelineTest {
                         allowVideo,
                         dangerouslyKeepOriginalFiles,
                         dangerouslySkipDimensionLimits,
+                        dangerouslyFailOpenOnScanError,
                         false);
         var svcBuilder =
                 FeedbackService.builder(store)
@@ -88,7 +89,6 @@ class AttachmentPipelineTest {
                         .dispatcher(NotificationDispatcher.INLINE)
                         .appName("Acme")
                         .attachments(att)
-                        .dangerouslyFailOpenOnScanError(dangerouslyFailOpenOnScanError)
                         .logger(log);
         if (limits != null) {
             svcBuilder.limits(limits);
@@ -362,7 +362,8 @@ class AttachmentPipelineTest {
                                         .notifiers(List.of(notifier))
                                         .dispatcher(NotificationDispatcher.INLINE)
                                         .attachments(
-                                                new AttachmentOptions(true, true, false, false))
+                                                new AttachmentOptions(
+                                                        true, true, false, false, false))
                                         .sanitizers(
                                                 List.of(
                                                         new TrackingSanitizer(
@@ -378,7 +379,7 @@ class AttachmentPipelineTest {
                                                 .dispatcher(NotificationDispatcher.INLINE)
                                                 .attachments(
                                                         new AttachmentOptions(
-                                                                true, true, false, false))
+                                                                true, true, false, false, false))
                                                 .sanitizers(
                                                         List.of(
                                                                 new TrackingSanitizer(
@@ -394,7 +395,8 @@ class AttachmentPipelineTest {
                                         .notifiers(List.of(notifier))
                                         .dispatcher(NotificationDispatcher.INLINE)
                                         .attachments(
-                                                new AttachmentOptions(true, false, true, false))
+                                                new AttachmentOptions(
+                                                        true, false, true, false, false))
                                         .sanitizers(
                                                 List.of(
                                                         new TrackingSanitizer(
@@ -410,7 +412,7 @@ class AttachmentPipelineTest {
                                                 .dispatcher(NotificationDispatcher.INLINE)
                                                 .attachments(
                                                         new AttachmentOptions(
-                                                                true, false, true, false))
+                                                                true, false, true, false, false))
                                                 .sanitizers(
                                                         List.of(
                                                                 new TrackingSanitizer(
@@ -426,7 +428,8 @@ class AttachmentPipelineTest {
                                         .notifiers(List.of(notifier))
                                         .dispatcher(NotificationDispatcher.INLINE)
                                         .attachments(
-                                                new AttachmentOptions(true, false, false, true))
+                                                new AttachmentOptions(
+                                                        true, false, false, true, false))
                                         .build())
                 .isInstanceOf(IllegalStateException.class);
         assertThat(
@@ -438,7 +441,7 @@ class AttachmentPipelineTest {
                                                 .dispatcher(NotificationDispatcher.INLINE)
                                                 .attachments(
                                                         new AttachmentOptions(
-                                                                true, false, false, true))
+                                                                true, false, false, true, false))
                                                 .build()))
                 .contains("needs a scanner");
     }

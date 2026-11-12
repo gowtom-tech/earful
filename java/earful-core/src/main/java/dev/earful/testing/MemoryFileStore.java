@@ -3,6 +3,7 @@ package dev.earful.testing;
 import dev.earful.AcceptedFile;
 import dev.earful.FileStore;
 import dev.earful.StoredFile;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -47,16 +48,29 @@ public final class MemoryFileStore implements FileStore {
 
     @Override
     public List<StoredFile> save(UUID reportId, List<AcceptedFile> accepted) {
-        throw new UnsupportedOperationException("not implemented yet");
+        List<StoredFile> stored = new ArrayList<>(accepted.size());
+        for (int i = 0; i < accepted.size(); i++) {
+            AcceptedFile af = accepted.get(i);
+            String key = String.format("%s/%d.%s", reportId.toString(), i + 1, af.extension());
+            files.put(key, new Stored(af.contentType(), af.bytes()));
+            stored.add(new StoredFile(key, af.contentType(), af.bytes().length));
+        }
+        return stored;
     }
 
     @Override
     public Optional<byte[]> read(String key) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Stored s = files.get(key);
+        if (s == null) {
+            return Optional.empty();
+        }
+        return Optional.of(s.bytes);
     }
 
     @Override
     public void delete(List<String> keys) {
-        throw new UnsupportedOperationException("not implemented yet");
+        for (String key : keys) {
+            files.remove(key);
+        }
     }
 }

@@ -56,6 +56,10 @@
     <exclude name="AvoidFieldNameMatchingMethodName"/>
     <exclude name="NullAssignment"/>
     <exclude name="AssignmentInOperand"/>
+    <!-- because: adapters are isolated by design. A sanitizer, scanner, notifier or human-check
+         verifier may throw anything (their interfaces declare Exception), and none may fail a
+         submission or another adapter; each catch logs what it caught. -->
+    <exclude name="AvoidCatchingGenericException"/>
   </rule>
   <rule ref="category/java/multithreading.xml">
     <exclude name="DoNotUseThreads"/>

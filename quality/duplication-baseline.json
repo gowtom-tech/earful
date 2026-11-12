@@ -33,6 +33,10 @@
       "count": 17,
       "because": "Java port, written before the gate: FeedbackLimits.Builder setters and the content-equality overrides of records holding byte[] are boilerplate Java requires, nothing to extract; the ImageParsers/VideoParsers clones are known debt, split with their complexity"
     },
+    "java/earful-core/src/main/java/dev/earful/FeedbackService.java <-> java/earful-core/src/main/java/dev/earful/FeedbackService.java": {
+      "count": 1,
+      "because": "a constructor copying its builder's fields is boilerplate Java requires, nothing to extract"
+    },
     "java/earful-core/src/main/java/dev/earful/ImageParsers.java <-> java/earful-core/src/main/java/dev/earful/ImageParsers.java": {
       "count": 1,
       "because": "Java port, written before the gate: FeedbackLimits.Builder setters and the content-equality overrides of records holding byte[] are boilerplate Java requires, nothing to extract; the ImageParsers/VideoParsers clones are known debt, split with their complexity"
