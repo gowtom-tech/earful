@@ -37,7 +37,7 @@ public final class StructuralSanitizer {
                         case GIF -> ImageParsers.gif(bytes);
                         case WEBP -> ImageParsers.webp(bytes);
                         case MP4 ->
-                                VideoParsers.mp4(
+                                Mp4Parser.parse(
                                         bytes, allowMetadataTracks, limits.maxVideoSamples());
                         case WEBM -> VideoParsers.webm(bytes);
                     };

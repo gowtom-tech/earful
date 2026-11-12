@@ -19,7 +19,7 @@ final class Samples {
             case GIF -> 26;
             case WEBP -> 30;
             case WEBM -> 61;
-            case MP4 -> 316;
+            case MP4 -> 339;
         };
     }
 
@@ -189,11 +189,11 @@ final class Samples {
             ascii(b, 8, "isom");
             writeBe32(b, 12, 0x200);
             ascii(b, 16, "isom");
-            // moov (287 bytes)
-            writeBe32(b, 20, 287);
+            // moov (310 bytes)
+            writeBe32(b, 20, 310);
             ascii(b, 24, "moov");
-            // trak (279 bytes)
-            writeBe32(b, 28, 279);
+            // trak (302 bytes)
+            writeBe32(b, 28, 302);
             ascii(b, 32, "trak");
             // tkhd (92 bytes)
             writeBe32(b, 36, 92);
@@ -209,25 +209,25 @@ final class Samples {
                     }) {
                 writeBe32(b, entry[0], entry[1]);
             }
-            // mdia (179 bytes)
-            writeBe32(b, 128, 179);
+            // mdia (202 bytes)
+            writeBe32(b, 128, 202);
             ascii(b, 132, "mdia");
             // hdlr (33 bytes)
             writeBe32(b, 136, 33);
             ascii(b, 140, "hdlr");
             ascii(b, 152, "vide");
-            // minf (138 bytes)
-            writeBe32(b, 169, 138);
+            // minf (161 bytes)
+            writeBe32(b, 169, 161);
             ascii(b, 173, "minf");
-            // stbl (130 bytes)
-            writeBe32(b, 177, 130);
+            // stbl (153 bytes)
+            writeBe32(b, 177, 153);
             ascii(b, 181, "stbl");
-            // stsd (102 bytes)
-            writeBe32(b, 185, 102);
+            // stsd (125 bytes)
+            writeBe32(b, 185, 125);
             ascii(b, 189, "stsd");
             writeBe32(b, 197, 1);
-            // avc1 (86 bytes)
-            writeBe32(b, 201, 86);
+            // avc1 (109 bytes)
+            writeBe32(b, 201, 109);
             ascii(b, 205, "avc1");
             // avc1 fields
             writeBe16(b, 215, 1);
@@ -238,15 +238,35 @@ final class Samples {
             writeBe16(b, 249, 1);
             writeBe16(b, 283, 0x18);
             writeBe16(b, 285, 0xFFFF);
+            // avcC: version 1, baseline level 5.2, 4-byte NAL lengths, one SPS (16x16), no PPS
+            writeBe32(b, 287, 23);
+            ascii(b, 291, "avcC");
+            byte[] avcC = {
+                1,
+                0x42,
+                (byte) 0xC0,
+                0x34,
+                (byte) 0xFF,
+                (byte) 0xE1,
+                0,
+                6,
+                0x67,
+                0x42,
+                (byte) 0xC0,
+                0x34,
+                (byte) 0xDA,
+                0x79,
+                0
+            };
+            System.arraycopy(avcC, 0, b, 295, avcC.length);
             // stco (20 bytes)
-            writeBe32(b, 287, 20);
-            ascii(b, 291, "stco");
-            writeBe32(b, 299, 1);
-            writeBe32(b, 303, 315);
-            // mdat (remaining)
-            writeBe32(b, 307, size - 307);
-            ascii(b, 311, "mdat");
-            fill(b, 315, size);
+            writeBe32(b, 310, 20);
+            ascii(b, 314, "stco");
+            writeBe32(b, 322, 1);
+            writeBe32(b, 326, 338);
+            // mdat (the rest): zeros, since it holds no samples and a sanitizer zeroes them
+            writeBe32(b, 330, size - 330);
+            ascii(b, 334, "mdat");
         }
 
         private static void ascii(byte[] b, int at, String text) {
