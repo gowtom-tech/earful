@@ -89,6 +89,38 @@ describe("earful", () => {
     expect(JSON.parse(out.join("\n")).message).toBe(evil);
   });
 
+  it("says in one line, and exits 1, when the server cannot be reached", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io: CliIo = {
+      env: { EARFUL_URL: BASE, EARFUL_TOKEN: "t" },
+      fetch: async () => {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), { code: "ECONNREFUSED" }),
+        });
+      },
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      writeFile: async () => {},
+    };
+    expect(await run(["list"], io)).toBe(1);
+    expect(err).toEqual([`cannot reach ${BASE}: ECONNREFUSED`]);
+    expect(out).toEqual([]);
+  });
+
+  it("still throws errors that are not about reaching the server", async () => {
+    const io: CliIo = {
+      env: { EARFUL_URL: BASE, EARFUL_TOKEN: "t" },
+      fetch: async () => {
+        throw new RangeError("a bug");
+      },
+      stdout: () => {},
+      stderr: () => {},
+      writeFile: async () => {},
+    };
+    await expect(run(["list"], io)).rejects.toThrow("a bug");
+  });
+
   it("prints JSON with --json", async () => {
     const { raw, cli, out } = await setup();
     const r = report();

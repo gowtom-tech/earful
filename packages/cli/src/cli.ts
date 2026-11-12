@@ -144,8 +144,19 @@ export async function run(argv: string[], rawIo: CliIo): Promise<number> {
       io.stderr(error.message);
       return usage(io);
     }
-    throw error;
+    const unreachable = unreachableReason(error);
+    if (unreachable === null) throw error;
+    io.stderr(`cannot reach ${rawIo.env.EARFUL_URL ?? "the server"}: ${unreachable}`);
+    return 1;
   }
+}
+
+/** Why fetch could not reach the server (DNS, refused, reset, TLS), or null for any other error. */
+function unreachableReason(error: unknown): string | null {
+  if (!(error instanceof TypeError) || !("cause" in error)) return null;
+  const cause = error.cause as { code?: unknown; message?: unknown } | undefined;
+  if (typeof cause?.code === "string") return cause.code;
+  return typeof cause?.message === "string" ? cause.message : error.message;
 }
 
 /**
