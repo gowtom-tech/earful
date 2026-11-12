@@ -1348,25 +1348,90 @@ public static class StructuralSanitizer
     }
 
     // --- WebM ---------------------------------------------------------------------------------
+    // Cut to the Segment's size, or, for an unknown-size Segment (what browsers record), after the
+    // last element that belongs to it; replace Tags, Attachments, Chapters and Cues, and any element
+    // a player does not need inside Info, Tracks, a TrackEntry, Video, Audio or a BlockGroup, with
+    // Void elements of the same length. Only DocType "webm" with VP8 or VP9 video and Opus or Vorbis
+    // audio: every video frame's own size is checked, because a decoder allocates what the frame
+    // declares, whatever the track says.
 
     private const long EbmlHeader = 0x1A45DFA3;
+    private const long DocType = 0x4282;
     private const long Segment = 0x18538067;
+    private const long SeekHead = 0x114D9B74;
     private const long Cluster = 0x1F43B675;
     private const long Tracks = 0x1654AE6B;
     private const long Tags = 0x1254C367;
     private const long Attachments = 0x1941A469;
+    private const long Chapters = 0x1043A770;
+    private const long Cues = 0x1C53BB6B;
     private const long Void = 0xEC;
     private const long Crc32 = 0xBF;
     private const long Info = 0x1549A966;
     private const long Title = 0x7BA9;
     private const long DateUtc = 0x4461;
+    private const long MuxingApp = 0x4D80;
+    private const long WritingApp = 0x5741;
     private const long TrackEntry = 0xAE;
+    private const long TrackNumber = 0xD7;
     private const long TrackType = 0x83;
+    private const long CodecId = 0x86;
+    private const long ContentEncodings = 0x6D80;
     private const long Video = 0xE0;
+    private const long Audio = 0xE1;
     private const long PixelWidth = 0xB0;
     private const long PixelHeight = 0xBA;
-    private static readonly HashSet<long> SegmentChildren = [0x114D9B74, Info, Tracks, Cluster, 0x1C53BB6B, Attachments, 0x1043A770, Tags, Void, Crc32];
-    private static readonly HashSet<long> ClusterChildren = [0xE7, 0xA7, 0xAB, 0xA3, 0xA0, 0xAF, 0x5854, Void, Crc32];
+    private const long Seek = 0x4DBB;
+    private const long SimpleBlock = 0xA3;
+    private const long BlockGroup = 0xA0;
+    private const long Block = 0xA1;
+    private const long EncryptedBlock = 0xAF;
+
+    /// <summary>EBMLVersion, EBMLReadVersion, EBMLMaxIDLength, EBMLMaxSizeLength, DocType, DocTypeVersion, DocTypeReadVersion, Void, CRC-32.</summary>
+    private static readonly HashSet<long> EbmlHeaderChildren = [0x4286, 0x42F7, 0x42F2, 0x42F3, DocType, 0x4287, 0x4285, Void, Crc32];
+    private static readonly HashSet<long> SegmentChildren = [SeekHead, Info, Tracks, Cluster, Cues, Attachments, Chapters, Tags, Void, Crc32];
+
+    /// <summary>Timestamp, Position, PrevSize, SimpleBlock, BlockGroup, EncryptedBlock, SilentTracks, Void, CRC-32.</summary>
+    private static readonly HashSet<long> ClusterChildren = [0xE7, 0xA7, 0xAB, SimpleBlock, BlockGroup, EncryptedBlock, 0x5854, Void, Crc32];
+
+    /// <summary>SeekID (an element id, at most 4 bytes) and SeekPosition (at most 8 bytes).</summary>
+    private static readonly Dictionary<long, long> SeekFields = new() { [0x53AB] = 4, [0x53AC] = 8 };
+
+    /// <summary>TimestampScale, Duration, MuxingApp, WritingApp, Title, DateUTC: the rest of Info is voided.</summary>
+    private static readonly HashSet<long> InfoChildren = [0x2AD7B1, 0x4489, MuxingApp, WritingApp, Title, DateUtc];
+
+    /// <summary>A muxer name is kept, so it may be no longer than a real one.</summary>
+    private const long MaxMuxerName = 64;
+
+    /// <summary>
+    /// What a player needs from a TrackEntry: number, UID, type, flags, caches, durations, languages,
+    /// codec, its private data, delay and pre-roll, Video, Audio, ContentEncodings (refused). The rest
+    /// (Name, CodecName, BlockAdditionMapping, TrackOperation...) is voided.
+    /// </summary>
+    private static readonly HashSet<long> TrackEntryChildren =
+    [
+        TrackNumber, 0x73C5, TrackType, 0xB9, 0x88, 0x55AA, 0x55AB, 0x55AC, 0x55AD, 0x55AE, 0x55AF, 0x9C, 0x6DE7, 0x6DF8,
+        0x23E383, 0x234E7A, 0x55EE, 0x22B59C, 0x22B59D, CodecId, 0x63A2, 0x56AA, 0x56BB, Video, Audio, ContentEncodings,
+    ];
+
+    /// <summary>Interlacing, stereo, alpha, pixel and display sizes, crop, colour, projection, frame rate.</summary>
+    private static readonly HashSet<long> VideoChildren =
+    [
+        0x9A, 0x9D, 0x53B8, 0x53C0, PixelWidth, PixelHeight, 0x54AA, 0x54BB, 0x54CC, 0x54DD, 0x54B0, 0x54BA, 0x54B2, 0x54B3,
+        0x2EB524, 0x2FB523, 0x2383E3, 0x55B0, 0x7670,
+    ];
+
+    /// <summary>Sampling frequencies, channels, bit depth, emphasis.</summary>
+    private static readonly HashSet<long> AudioChildren = [0xB5, 0x78B5, 0x9F, 0x6264, 0x52F1];
+
+    /// <summary>Block, BlockDuration, ReferencePriority, ReferenceBlock, DiscardPadding: BlockAdditions and the rest are voided.</summary>
+    private static readonly HashSet<long> BlockGroupChildren = [Block, 0x9B, 0xFA, 0xFB, 0x75A2];
+
+    /// <summary>Track numbers past this are refused, so every implementation reads them exactly.</summary>
+    private const long MaxTrackNumber = 0xFFFFFFFF;
+
+    private static readonly HashSet<string> VideoCodecs = ["V_VP8", "V_VP9"];
+    private static readonly HashSet<string> AudioCodecs = ["A_OPUS", "A_VORBIS"];
 
     /// <summary>An EBML element; <c>End</c> is null when its size is "unknown" (all ones).</summary>
     private readonly record struct Element(long Id, long Start, long Data, long? End);
@@ -1431,51 +1496,268 @@ public static class StructuralSanitizer
         return v > long.MaxValue ? long.MaxValue : (long)v;
     }
 
-    /// <summary>
-    /// Reads every video track's PixelWidth and PixelHeight (a video track has TrackType 1 or a Video
-    /// element, and must have both, non-zero) and collects Void elements to zero. Returns how many
-    /// video tracks there are.
-    /// </summary>
-    private static int WebmTracks(byte[] b, Element tracks, Sizes sizes, List<Element> zero)
+    /// <summary>A short EBML string (DocType, CodecID) without its zero padding; anything over 32 bytes is none we accept.</summary>
+    private static string WebmString(byte[] b, Element e)
     {
-        var videoTracks = 0;
-        Children(b, tracks, entry =>
+        var end = e.End!.Value;
+        if (end - e.Data > 32)
+            return "";
+        while (end > e.Data && b[end - 1] == 0)
+            end--;
+        return System.Text.Encoding.Latin1.GetString(b, (int)e.Data, (int)(end - e.Data));
+    }
+
+    /// <summary>A track a block may name: video frames are checked, audio frames are not.</summary>
+    private readonly record struct WebmTrack(bool Video, string Codec);
+
+    private sealed class WebmState
+    {
+        public Sizes Sizes { get; } = new();
+
+        /// <summary>Elements whose content is zeroed, length kept: Void, Info Title and DateUTC.</summary>
+        public List<Element> Zero { get; } = [];
+
+        /// <summary>Elements replaced with a Void of the same length.</summary>
+        public List<Element> Voided { get; } = [];
+
+        /// <summary>The tracks by TrackNumber, once Tracks has been read: a block before then is malformed.</summary>
+        public Dictionary<long, WebmTrack>? Tracks { get; set; }
+
+        public int VideoTracks { get; set; }
+    }
+
+    /// <summary>
+    /// Visits the children of <paramref name="parent"/> a player needs (<paramref name="known"/>);
+    /// zeroes Voids, keeps CRC-32s, and replaces anything else with a Void of the same length.
+    /// </summary>
+    private static void KnownChildren(byte[] b, Element parent, HashSet<long> known, WebmState s, Action<Element> visit)
+    {
+        Children(b, parent, c =>
         {
-            if (entry.Id == Void)
-                zero.Add(entry);
-            if (entry.Id != TrackEntry)
+            if (c.Id == Void)
+                s.Zero.Add(c);
+            else if (c.Id == Crc32)
                 return;
-            long type = 0;
-            Element? video = null;
-            Children(b, entry, c =>
-            {
-                if (c.Id == Void)
-                    zero.Add(c);
-                else if (c.Id == TrackType)
-                    type = Uint(b, c);
-                else if (c.Id == Video)
-                    video = c;
-            });
-            if (type != 1 && video is null)
-                return;
-            videoTracks++;
-            if (video is not { } v)
+            else if (known.Contains(c.Id))
+                visit(c);
+            else
+                s.Voided.Add(c);
+        });
+    }
+
+    /// <summary>The EBML header holds its known fields, each once, and says DocType "webm" (not Matroska).</summary>
+    private static void WebmHeader(byte[] b, Element header, List<Element> zero)
+    {
+        var docType = "";
+        var seen = new HashSet<long>();
+        Children(b, header, c =>
+        {
+            if (!EbmlHeaderChildren.Contains(c.Id))
                 throw Fail();
-            long w = 0, h = 0;
-            Children(b, v, field =>
+            if (c.Id == Void)
+            {
+                zero.Add(c);
+                return;
+            }
+            if (c.Id == Crc32)
+                return;
+            // Each field once: a second DocType must not override the first.
+            if (!seen.Add(c.Id))
+                throw Fail();
+            if (c.Id == DocType)
+                docType = WebmString(b, c);
+        });
+        if (docType != "webm")
+            throw Fail();
+    }
+
+    /// <summary>A SeekHead holds Seek entries of a SeekID and a SeekPosition, and nothing else.</summary>
+    private static void WebmSeekHead(byte[] b, Element seekHead, List<Element> zero)
+    {
+        Children(b, seekHead, seek =>
+        {
+            if (seek.Id == Void)
+                zero.Add(seek);
+            else if (seek.Id != Seek && seek.Id != Crc32)
+                throw Fail();
+            if (seek.Id != Seek)
+                return;
+            Children(b, seek, field =>
             {
                 if (field.Id == Void)
                     zero.Add(field);
-                else if (field.Id == PixelWidth)
-                    w = Uint(b, field);
-                else if (field.Id == PixelHeight)
-                    h = Uint(b, field);
+                else if (field.Id != Crc32 && !(SeekFields.TryGetValue(field.Id, out var max) && field.End!.Value - field.Data <= max))
+                    throw Fail();
             });
-            if (w == 0 || h == 0)
-                throw Fail();
-            sizes.Add(w, h);
         });
-        return videoTracks;
+    }
+
+    /// <summary>
+    /// Reads Tracks: every TrackEntry is a video track (TrackType 1 or a Video element) in VP8 or VP9,
+    /// with a non-zero PixelWidth and PixelHeight, or an audio track in Opus or Vorbis; none may have
+    /// ContentEncodings (compressed or encrypted frames would hide their headers).
+    /// </summary>
+    private static void WebmTracks(byte[] b, Element tracks, WebmState s)
+    {
+        if (s.Tracks is not null)
+            throw Fail();
+        var declared = new Dictionary<long, WebmTrack>();
+        KnownChildren(b, tracks, [TrackEntry], s, entry =>
+        {
+            var (number, track) = WebmTrackEntry(b, entry, s);
+            if (number == 0 || number > MaxTrackNumber || !declared.TryAdd(number, track))
+                throw Fail();
+        });
+        s.Tracks = declared;
+    }
+
+    private static (long Number, WebmTrack Track) WebmTrackEntry(byte[] b, Element entry, WebmState s)
+    {
+        long type = 0;
+        long number = 0;
+        var codec = "";
+        Element? video = null;
+        KnownChildren(b, entry, TrackEntryChildren, s, c =>
+        {
+            if (c.Id == TrackType)
+                type = Uint(b, c);
+            else if (c.Id == TrackNumber)
+                number = Uint(b, c);
+            else if (c.Id == CodecId)
+                codec = WebmString(b, c);
+            else if (c.Id == Video)
+                video = c;
+            else if (c.Id == ContentEncodings)
+                throw Fail();
+            else if (c.Id == Audio)
+                KnownChildren(b, c, AudioChildren, s, _ => { });
+        });
+        var isVideo = type == 1 || video is not null;
+        if (!(isVideo ? VideoCodecs : AudioCodecs).Contains(codec))
+            throw Fail();
+        if (isVideo)
+        {
+            s.VideoTracks++;
+            if (video is not { } v)
+                throw Fail();
+            WebmVideoSize(b, v, s);
+        }
+        return (number, new WebmTrack(isVideo, codec));
+    }
+
+    private static void WebmVideoSize(byte[] b, Element video, WebmState s)
+    {
+        long w = 0, h = 0;
+        KnownChildren(b, video, VideoChildren, s, field =>
+        {
+            if (field.Id == PixelWidth)
+                w = Uint(b, field);
+            else if (field.Id == PixelHeight)
+                h = Uint(b, field);
+        });
+        if (w == 0 || h == 0)
+            throw Fail();
+        s.Sizes.Add(w, h);
+    }
+
+    /// <summary>A block's track number: an EBML variable-size integer, marker bit removed, and its length in bytes.</summary>
+    private static (long Number, int Length) WebmTrackNumber(byte[] b, long at, long end)
+    {
+        if (at >= end || b[at] == 0)
+            throw Fail();
+        int lead = b[at];
+        var length = 1;
+        while ((lead & (0x80 >> (length - 1))) == 0)
+            length++;
+        if (at + length > end)
+            throw Fail();
+        long value = lead & (0xFF >> length);
+        for (var i = 1; i < length; i++)
+            value = (value * 256) + b[at + i];
+        return (value, length);
+    }
+
+    /// <summary>
+    /// A SimpleBlock or a BlockGroup's Block: track number, 2-byte timecode, flags, then the frame. The
+    /// track must be declared; a video frame is never laced, and the size it declares is checked.
+    /// </summary>
+    private static void WebmBlock(byte[] b, Element block, WebmState s)
+    {
+        if (s.Tracks is null)
+            throw Fail();
+        var end = block.End!.Value;
+        var (number, length) = WebmTrackNumber(b, block.Data, end);
+        var flags = block.Data + length + 2;
+        if (flags >= end)
+            throw Fail();
+        if (!s.Tracks.TryGetValue(number, out var track))
+            throw Fail();
+        if (!track.Video)
+            return;
+        if (((b[flags] >> 1) & 3) != 0)
+            throw Fail();
+        var frame = b.AsSpan((int)flags + 1, (int)(end - flags - 1));
+        try
+        {
+            if (track.Codec == "V_VP8")
+            {
+                if (Codecs.Vp8FrameSize(frame) is { } size)
+                    s.Sizes.Add(size);
+            }
+            else
+            {
+                foreach (var size in Codecs.Vp9FrameSizes(frame))
+                    s.Sizes.Add(size);
+            }
+        }
+        catch (MalformedStreamException)
+        {
+            throw Fail();
+        }
+    }
+
+    private static void WebmClusterChild(byte[] b, Element c, WebmState s)
+    {
+        if (c.Id == Void)
+            s.Zero.Add(c);
+        else if (c.Id == SimpleBlock)
+            WebmBlock(b, c, s);
+        else if (c.Id == EncryptedBlock)
+            throw Fail();
+        else if (c.Id == BlockGroup)
+            KnownChildren(b, c, BlockGroupChildren, s, g =>
+            {
+                if (g.Id == Block)
+                    WebmBlock(b, g, s);
+            });
+    }
+
+    /// <summary>Info: Title and DateUTC zeroed, muxer names kept but short, everything a player does not need voided.</summary>
+    private static void WebmInfo(byte[] b, Element info, WebmState s)
+    {
+        KnownChildren(b, info, InfoChildren, s, c =>
+        {
+            if (c.Id is Title or DateUtc)
+                s.Zero.Add(c);
+            else if (c.Id is MuxingApp or WritingApp && c.End!.Value - c.Data > MaxMuxerName)
+                throw Fail();
+        });
+    }
+
+    private static void WebmSegmentChild(byte[] b, Element e, WebmState s)
+    {
+        if (e.Id is Tags or Attachments or Chapters or Cues)
+            s.Voided.Add(e);
+        else if (e.Id == Void)
+            s.Zero.Add(e);
+        else if (e.Id == Tracks)
+            WebmTracks(b, e, s);
+        else if (e.Id == SeekHead)
+            WebmSeekHead(b, e, s.Zero);
+        else if (e.Id == Info)
+            WebmInfo(b, e, s);
+        else if (e.Id == Cluster)
+            Children(b, e, c => WebmClusterChild(b, c, s));
     }
 
     private static byte[] VoidElement(int length)
@@ -1499,6 +1781,8 @@ public static class StructuralSanitizer
         var h = ReadElement(b, 0, b.Length);
         if (h is not { Id: EbmlHeader, End: { } headerEnd } || headerEnd > b.Length)
             throw Fail();
+        var s = new WebmState();
+        WebmHeader(b, h.Value, s.Zero);
         var segment = ReadElement(b, headerEnd, b.Length);
         if (segment is not { Id: Segment } seg)
             throw Fail();
@@ -1506,12 +1790,6 @@ public static class StructuralSanitizer
         if (known && seg.End!.Value > b.Length)
             throw Fail();
         var limit = known ? seg.End!.Value : b.Length;
-        var sizes = new Sizes();
-        var voided = new List<Element>();
-
-        // Elements whose content is zeroed, length kept: Void, Info Title and DateUTC.
-        var zero = new List<Element>();
-        var videoTracks = 0;
         var pos = seg.Data;
         var cut = limit;
         var stopped = false;
@@ -1549,8 +1827,7 @@ public static class StructuralSanitizer
                         break;
                     if (c.End is not { } childEnd || childEnd > limit)
                         throw Fail();
-                    if (c.Id == Void)
-                        zero.Add(c);
+                    WebmClusterChild(b, c, s);
                     q = childEnd;
                 }
 
@@ -1561,47 +1838,19 @@ public static class StructuralSanitizer
 
             if (e.End.Value > limit)
                 throw Fail();
-            if (e.Id is Tags or Attachments)
-            {
-                voided.Add(e);
-            }
-            else if (e.Id == Void)
-            {
-                zero.Add(e);
-            }
-            else if (e.Id == Tracks)
-            {
-                videoTracks += WebmTracks(b, e, sizes, zero);
-            }
-            else if (e.Id == Info)
-            {
-                Children(b, e, c =>
-                {
-                    if (c.Id is Title or DateUtc or Void)
-                        zero.Add(c);
-                });
-            }
-            else if (e.Id == Cluster)
-            {
-                Children(b, e, c =>
-                {
-                    if (c.Id == Void)
-                        zero.Add(c);
-                });
-            }
-
+            WebmSegmentChild(b, e, s);
             pos = e.End.Value;
         }
 
         if (pos >= limit)
             cut = limit;
-        if (videoTracks == 0)
+        if (s.VideoTracks == 0)
             throw new NoVideoException();
         var output = b.AsSpan(0, (int)cut).ToArray();
-        foreach (var e in zero)
+        foreach (var e in s.Zero)
             output.AsSpan((int)e.Data, (int)(e.End!.Value - e.Data)).Clear();
-        foreach (var e in voided)
+        foreach (var e in s.Voided)
             VoidElement((int)(e.End!.Value - e.Start)).CopyTo(output, (int)e.Start);
-        return new Parsed(output, sizes, 1);
+        return new Parsed(output, s.Sizes, 1);
     }
 }

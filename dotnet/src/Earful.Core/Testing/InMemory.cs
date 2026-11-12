@@ -387,7 +387,7 @@ public static class SampleFiles
         FileKind.Jpeg => 45,
         FileKind.Gif => 26,
         FileKind.Webp => 30,
-        FileKind.Webm => 51,
+        FileKind.Webm => 61,
         FileKind.Mp4 => 316,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -468,16 +468,16 @@ public static class SampleFiles
             .Bytes(20, 0x10, 0x02, 0x00, 0x9D, 0x01, 0x2A, 1, 0, 1, 0)
             .Fill(30, size);
 
-    // EBML header, Segment, Tracks with one 1x1 video track, then a zeroed Void as padding.
+    // EBML header, Segment, Tracks with one 1x1 video track (number 1, V_VP8), then a zeroed Void as padding.
     private static void BuildWebm(Writer w, int size) =>
         w
             .Bytes(0, 0x1A, 0x45, 0xDF, 0xA3, 0x87, 0x42, 0x82, 0x84)
             .Ascii("webm", 8)
             .Bytes(12, 0x18, 0x53, 0x80, 0x67, 0x01)
             .Be32(20, size - 24)
-            .Bytes(24, 0x16, 0x54, 0xAE, 0x6B, 0x8D, 0xAE, 0x8B, 0x83, 0x81, 0x01, 0xE0, 0x86, 0xB0, 0x81, 0x01, 0xBA, 0x81, 0x01)
-            .Be32(47, size - 51)
-            .With(w => { w.Data[42] = 0xEC; w.Data[43] = 0x01; });
+            .Bytes(24, 0x16, 0x54, 0xAE, 0x6B, 0x97, 0xAE, 0x95, 0xD7, 0x81, 0x01, 0x83, 0x81, 0x01, 0x86, 0x85, 0x56, 0x5F, 0x56, 0x50, 0x38, 0xE0, 0x86, 0xB0, 0x81, 0x01, 0xBA, 0x81, 0x01)
+            .Be32(57, size - 61)
+            .With(w => { w.Data[52] = 0xEC; w.Data[53] = 0x01; });
 
     private static void BuildMp4(Writer w, int size)
     {
