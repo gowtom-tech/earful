@@ -432,3 +432,43 @@ describe("an owner raising maxVideoSamples", () => {
     expect(sanitizeStructure("mp4", overflowingSampleTable(), limits)).toEqual({ ok: false, error: "file.metadataTrack" });
   });
 });
+
+describe("payloads inside structures that used to be kept byte for byte", () => {
+  it("drops a truecolor picture's PLTE, and the ZIP in it", () => {
+    const out = text(sanitized("png-plte-truecolor-zip").bytes);
+    expect(out).not.toContain("PLTE");
+    expect(out).not.toContain("PK");
+  });
+
+  it("keeps an indexed picture's palette", () => {
+    expect(text(sanitized("png-plte-indexed").bytes)).toContain("PLTE");
+  });
+
+  it("rewrites a graphic control extension as its one 4-byte block", () => {
+    const out = sanitized("gif-gce-extra-blocks").bytes;
+    expect(text(out)).not.toContain("PK");
+    expect(text(out)).toContain("\x21\xf9\x04\x04\x0a\x00\x00\x00\x2c");
+  });
+
+  it("drops a graphic control extension that no image follows", () => {
+    const out = text(sanitized("gif-trailing-gce").bytes);
+    expect(out).not.toContain("GPS");
+    expect(out.endsWith("\x00\x3b")).toBe(true);
+    expect(out.split("\x21\xf9").length - 1).toBe(1);
+  });
+
+  it("rewrites the looping extension as its one 3-byte block", () => {
+    const out = text(sanitized("gif-netscape-extra-blocks").bytes);
+    expect(out).not.toContain("PK");
+    expect(out).toContain("NETSCAPE2.0\x03\x01\x00\x00\x00\x21\xf9");
+  });
+
+  it("rebuilds an animation frame from its ALPH and VP8 or VP8L alone", () => {
+    const result = sanitized("webp-anmf-nested-exif");
+    const out = text(result.bytes);
+    expect(out).not.toContain("EXIF");
+    expect(out).not.toContain("Phone");
+    const riffSize = new DataView(result.bytes.buffer, result.bytes.byteOffset).getUint32(4, true);
+    expect(riffSize).toBe(result.bytes.length - 8);
+  });
+});

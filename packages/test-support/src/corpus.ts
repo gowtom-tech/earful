@@ -1364,6 +1364,114 @@ export function corpus(): CorpusCase[] {
     });
   }
 
+  // Payloads inside structures the sanitizer used to keep byte for byte (security review, L9).
+  {
+    const indexedIhdr = (w: number, h: number, depth: number, type: number) =>
+      chunk("IHDR", [...be32(w), ...be32(h), depth, type, 0, 0, 0]);
+    const indexedIdat = (w: number, h: number) =>
+      chunk("IDAT", deflateSync(Uint8Array.from({ length: h * (w + 1) }, (_, i) => (i % (w + 1) === 0 ? 0 : i % 2))));
+    const zipPalette = cat(ZIP, new Array((3 - (ZIP.length % 3)) % 3).fill(0));
+    add({
+      name: "png-plte-truecolor-zip",
+      kind: "png",
+      expect: "ok",
+      note: "A truecolor picture's PLTE is only a suggestion: it is dropped, and the ZIP it held with it.",
+      input: png(ihdr(4, 3), chunk("PLTE", zipPalette), idat(4, 3), chunk("IEND")),
+    });
+    add({
+      name: "png-plte-indexed",
+      kind: "png",
+      expect: "ok",
+      note: "An indexed picture keeps its palette of 2 entries.",
+      input: png(indexedIhdr(4, 3, 8, 3), chunk("PLTE", [0, 0, 0, 255, 255, 255]), indexedIdat(4, 3), chunk("IEND")),
+    });
+    add({
+      name: "png-plte-too-many-entries",
+      kind: "png",
+      expect: "file.malformed",
+      note: "A 1-bit indexed picture can use 2 colours; a PLTE of 4 is refused.",
+      input: png(
+        indexedIhdr(8, 1, 1, 3),
+        chunk("PLTE", filler(12, 3)),
+        chunk("IDAT", deflateSync(Uint8Array.from([0, 0x55]))),
+        chunk("IEND"),
+      ),
+    });
+    add({
+      name: "png-plte-not-whole-entries",
+      kind: "png",
+      expect: "file.malformed",
+      note: "A PLTE that is not a whole number of RGB entries is refused.",
+      input: png(indexedIhdr(4, 3, 8, 3), chunk("PLTE", [0, 0, 0, 255]), indexedIdat(4, 3), chunk("IEND")),
+    });
+    add({
+      name: "png-plte-grayscale",
+      kind: "png",
+      expect: "file.malformed",
+      note: "A grayscale picture may not have a PLTE.",
+      input: png(indexedIhdr(4, 3, 8, 0), chunk("PLTE", [0, 0, 0]), chunk("IDAT", deflateSync(new Uint8Array(15))), chunk("IEND")),
+    });
+
+    const subBlocks = (data: Uint8Array) => {
+      const out: number[] = [];
+      for (let i = 0; i < data.length; i += 255) {
+        const part = data.subarray(i, i + 255);
+        out.push(part.length, ...part);
+      }
+      return out;
+    };
+    add({
+      name: "gif-gce-extra-blocks",
+      kind: "gif",
+      expect: "ok",
+      note: "A graphic control extension is exactly one 4-byte block: sub-blocks after it (a ZIP) are dropped.",
+      input: cat(gifHeader(2, 2), [0x21, 0xf9, 4, 0x04, 10, 0, 0], subBlocks(ZIP), [0], gifImage(), [0x3b]),
+    });
+    add({
+      name: "gif-trailing-gce",
+      kind: "gif",
+      expect: "ok",
+      note: "A graphic control extension that no image follows controls nothing: it is dropped (with the XMP it held).",
+      input: cat(
+        gifHeader(2, 2),
+        GCE,
+        gifImage(),
+        [0x21, 0xf9, 4, 0x04, 10, 0, 0],
+        subBlocks(enc("<x:xmpmeta GPS 53.3498/>")),
+        [0],
+        [0x3b],
+      ),
+    });
+    add({
+      name: "gif-gce-wrong-size",
+      kind: "gif",
+      expect: "file.malformed",
+      note: "A graphic control extension whose block is not 4 bytes is refused.",
+      input: cat(gifHeader(2, 2), [0x21, 0xf9, 5, 0x04, 10, 0, 0, 0, 0], gifImage(), [0x3b]),
+    });
+    add({
+      name: "gif-netscape-extra-blocks",
+      kind: "gif",
+      expect: "ok",
+      note: "The looping extension keeps its one 3-byte block; sub-blocks after it (a ZIP) are dropped.",
+      input: cat(gifHeader(2, 2), [0x21, 0xff, 11], enc("NETSCAPE2.0"), [3, 1, 0, 0], subBlocks(ZIP), [0], GCE, gifImage(), [0x3b]),
+    });
+
+    const exifChunk = riffChunk("EXIF", exif(1).subarray(10));
+    add({
+      name: "webp-anmf-nested-exif",
+      kind: "webp",
+      expect: "ok",
+      note: "A frame holds an optional ALPH and its VP8 or VP8L: an EXIF (with GPS) nested in it is dropped.",
+      input: riff(
+        vp8x(0x02, 16, 8),
+        riffChunk("ANIM", [0, 0, 0, 0, 0, 0]),
+        riffChunk("ANMF", cat([0, 0, 0, 0, 0, 0, ...le24(15), ...le24(7), 100, 0, 0, 0], vp8(16, 8, 10), exifChunk)),
+        anmf(16, 8),
+      ),
+    });
+  }
+
   return cases;
 }
 
