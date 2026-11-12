@@ -377,6 +377,20 @@ test("400: a JSON body that is not an object, or a field that is not a string", 
   }
 });
 
+test("400: a multipart body of more than 1024 parts, however small", async (c) => {
+  const fields = Object.fromEntries(Array.from({ length: 1100 }, (_, i) => [`f${i}`, "x"]));
+  equal(await validationErrors(await c.postForm({ message: "x", ...fields })), { request: [messages["request.malformed"]] }, "fields");
+  const files = Array.from({ length: 1100 }, () => ({ bytes: new Uint8Array([1]) }));
+  equal(await validationErrors(await c.postForm({ message: "x" }, files)), { request: [messages["request.malformed"]] }, "files");
+  await accepted(await c.postForm({ message: "x", ...Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`f${i}`, "x"])) }));
+});
+
+test("400: JSON that is not valid UTF-8", async (c) => {
+  const body = new Uint8Array([...new TextEncoder().encode('{"message":"a'), 0xff, 0xfe, ...new TextEncoder().encode('"}')]);
+  const res = await fetch(c.url("/feedback"), { method: "POST", headers: { "content-type": "application/json" }, body });
+  equal(await validationErrors(res), { request: [messages["request.malformed"]] }, "errors");
+});
+
 test("413: request body over 10 MiB", async (c) => {
   const body = await problem(await c.postForm({ message: "x" }, [{ bytes: sample("mp4", 11 * MiB) }]), 413);
   equal(body.errors, { request: [messages["request.tooLarge"]] }, "errors");
