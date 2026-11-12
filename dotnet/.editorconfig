@@ -21,19 +21,7 @@ dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA2000.severity = none
 
 # Known complexity debt (docs/code-quality.md): CA1502 is only reported in these files until each is split.
-[src/Earful.Amqp/AmqpPublisher.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
-[src/Earful.AspNetCore/FeedbackEndpoint.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
-[src/Earful.AspNetCore/TriageEndpoint.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
-[src/Earful.Core/EventRelay.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
-[src/Earful.Core/FeedbackService.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
 [src/Earful.Core/StructuralSanitizer.cs]
-dotnet_diagnostic.CA1502.severity = suggestion
-[src/Earful.Core/Testing/InMemory.cs]
 dotnet_diagnostic.CA1502.severity = suggestion
 [tests/Earful.Tests/StructuralSanitizerFuzzTests.cs]
 dotnet_diagnostic.CA1502.severity = suggestion

@@ -142,56 +142,25 @@ public sealed class FeedbackService
 
         // 1. The honeypot: a field people never see or fill. Filled, it is a bot: it gets the usual
         // answer (so it learns nothing), and nothing is stored, notified or published.
-        if (!string.IsNullOrWhiteSpace(raw.Website))
-        {
-            var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
-            span?.SetTag("earful.report.outcome", "spam");
-            EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "spam"));
+        if (IsHoneypot(raw, span))
             return new SubmitResult.Accepted(Guid.NewGuid());
-        }
 
         var outcome = FeedbackValidator.Validate(raw, _options.Limits, _messages, _options.Attachments);
         if (outcome.Value is not { } checkedValue)
-        {
-            var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
-            span?.SetTag("earful.report.outcome", "refused");
-            EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "refused"));
-            return new SubmitResult.Invalid(outcome.Errors);
-        }
+            return Refuse(span, raw, outcome.Errors);
 
         // 3. The human check, when configured: after validation, so only an otherwise acceptable
         // report costs a call to the verifier. A failing verifier counts as a refusal.
         if (_challenge is not null)
         {
-            var token = raw.ChallengeToken?.Trim();
-            var verified = false;
-            if (!string.IsNullOrEmpty(token))
-            {
-                try
-                {
-                    verified = await _challenge.VerifyAsync(token, context.RemoteIp, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    _logger.LogWarning(ex, "The human-check verifier failed; refusing the report");
-                }
-            }
-
-            if (!verified)
-            {
-                span?.SetTag("earful.report.outcome", "refused");
-                EarfulTelemetry.Reports.Add(1, new("earful.report.category", checkedValue.Category), new("earful.report.outcome", "refused"));
+            var challengeRefused = await CheckChallengeAsync(raw, checkedValue, span, context, cancellationToken).ConfigureAwait(false);
+            if (challengeRefused)
                 return new SubmitResult.Invalid(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["challenge"] = [Say(MessageKeys.ChallengeFailed)] });
-            }
         }
 
         var id = Guid.NewGuid();
         var shortRef = id.ToString("N")[..8];
-        span?.SetTag("earful.report.id", id.ToString("D"));
-        span?.SetTag("earful.report.short_ref", shortRef);
-        span?.SetTag("earful.report.category", checkedValue.Category);
-        if (checkedValue.Page is not null)
-            span?.SetTag("url.path", checkedValue.Page);
+        SetReportTelemetry(span, checkedValue, id, shortRef);
 
         // Sanitizers and the scanner: a file that fails them is withheld, never stored or forwarded.
         IReadOnlyList<AcceptedFile> kept;
@@ -202,6 +171,77 @@ public sealed class FeedbackService
             step?.SetTag("earful.attachments.kept", kept.Count);
         }
 
+        var result = await SaveReportAsync(id, checkedValue, context, kept, span, cancellationToken).ConfigureAwait(false);
+        var filesLost = result.FilesLost;
+        var stored = result.Stored;
+        var savedReport = result.Report;
+
+        span?.SetTag("earful.report.outcome", "accepted");
+        EarfulTelemetry.Reports.Add(1, new("earful.report.category", savedReport.Category), new("earful.report.outcome", "accepted"));
+        ReportReceived(_logger, id, shortRef, savedReport.Category, savedReport.Page, stored.Count, savedReport.ContactEmail is not null, null);
+
+        if (_notifiers.Count > 0)
+            await NotifyAsync(id, checkedValue, kept, filesLost, withheld, context, cancellationToken).ConfigureAwait(false);
+
+        return new SubmitResult.Accepted(id);
+    }
+
+    private static bool IsHoneypot(RawSubmission raw, Activity? span)
+    {
+        if (string.IsNullOrWhiteSpace(raw.Website))
+            return false;
+        var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
+        span?.SetTag("earful.report.outcome", "spam");
+        EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "spam"));
+        return true;
+    }
+
+    private static SubmitResult.Invalid Refuse(Activity? span, RawSubmission raw, IReadOnlyDictionary<string, string[]> errors)
+    {
+        var category = raw.Category is { } c && KnownCategories.Contains(c) ? c : "unknown";
+        span?.SetTag("earful.report.outcome", "refused");
+        EarfulTelemetry.Reports.Add(1, new("earful.report.category", category), new("earful.report.outcome", "refused"));
+        return new SubmitResult.Invalid(errors);
+    }
+
+    /// <returns>True when the challenge failed and the report should be refused.</returns>
+    private async Task<bool> CheckChallengeAsync(RawSubmission raw, ValidSubmission checkedValue, Activity? span, SubmissionContext context, CancellationToken cancellationToken)
+    {
+        var token = raw.ChallengeToken?.Trim();
+        var verified = false;
+        if (!string.IsNullOrEmpty(token))
+        {
+            try
+            {
+                verified = await _challenge!.VerifyAsync(token, context.RemoteIp, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "The human-check verifier failed; refusing the report");
+            }
+        }
+
+        if (!verified)
+        {
+            span?.SetTag("earful.report.outcome", "refused");
+            EarfulTelemetry.Reports.Add(1, new("earful.report.category", checkedValue.Category), new("earful.report.outcome", "refused"));
+            return true;
+        }
+        return false;
+    }
+
+    private static void SetReportTelemetry(Activity? span, ValidSubmission checkedValue, Guid id, string shortRef)
+    {
+        span?.SetTag("earful.report.id", id.ToString("D"));
+        span?.SetTag("earful.report.short_ref", shortRef);
+        span?.SetTag("earful.report.category", checkedValue.Category);
+        if (checkedValue.Page is not null)
+            span?.SetTag("url.path", checkedValue.Page);
+    }
+
+    private async Task<(FeedbackReport Report, bool FilesLost, IReadOnlyList<StoredFile> Stored)> SaveReportAsync(
+        Guid id, ValidSubmission checkedValue, SubmissionContext context, IReadOnlyList<AcceptedFile> kept, Activity? span, CancellationToken cancellationToken)
+    {
         var valid = checkedValue with { Files = kept };
         span?.SetTag("earful.report.files", valid.Files.Count);
         IReadOnlyList<StoredFile> stored = [];
@@ -264,42 +304,41 @@ public sealed class FeedbackService
             }
         }
 
-        span?.SetTag("earful.report.outcome", "accepted");
-        EarfulTelemetry.Reports.Add(1, new("earful.report.category", report.Category), new("earful.report.outcome", "accepted"));
-        ReportReceived(_logger, id, shortRef, report.Category, report.Page, valid.Files.Count, report.ContactEmail is not null, null);
+        return (report, filesLost, stored);
+    }
 
-        if (_notifiers.Count > 0)
+    private async Task NotifyAsync(
+        Guid id, ValidSubmission checkedValue, IReadOnlyList<AcceptedFile> kept, bool filesLost, Withheld withheld, SubmissionContext context, CancellationToken cancellationToken)
+    {
+        var notification = new FeedbackNotification
         {
-            var notification = new FeedbackNotification
-            {
-                ReportId = id,
-                Title = $"{(string.IsNullOrEmpty(_options.AppName) ? "Feedback" : $"{_options.AppName} feedback")}: {report.Category}",
-                Category = report.Category,
-                Message = report.Message,
-                Page = report.Page,
-                ReplyPossible = report.ContactEmail is not null,
-                ReporterLabel = context.ReporterLabel,
-                CreatedAt = report.CreatedAt,
-                // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed:
-                // the bytes are in hand, and the notification is then their only copy.
-                Files = [.. valid.Files.Select((f, i) => new NotificationFile($"{i + 1}.{f.Extension}", f.ContentType, f.Bytes, f.IsImage))],
-                FilesNote = Join(
-                    filesLost ? $"{valid.Files.Count} could not be stored; shown here only" : valid.Files.Count > 0 ? Describe(valid.Files) : null,
-                    withheld.Note()),
-            };
-            try
-            {
-                // A queue delivers later, on its own: each notifier's span keeps this report's span as its parent.
-                var parent = Activity.Current?.Context ?? default;
-                await _dispatcher.DispatchAsync(notification, (n, ct) => DeliverAsync(n, parent, ct), cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex, "Feedback notification could not be dispatched ({ReportId})", id);
-            }
+            ReportId = id,
+            Title = $"{(string.IsNullOrEmpty(_options.AppName) ? "Feedback" : $"{_options.AppName} feedback")}: {checkedValue.Category}",
+            Category = checkedValue.Category,
+            Message = checkedValue.Message,
+            Page = checkedValue.Page,
+            ReplyPossible = checkedValue.ContactEmail is not null,
+            ReporterLabel = context.ReporterLabel,
+            CreatedAt = _time.GetUtcNow(),
+            // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed:
+            // the bytes are in hand, and the notification is then their only copy.
+            // Our own names (1.png, 2.webm), never the visitor's. Sent even when storing failed:
+            // the bytes are in hand, and the notification is then their only copy.
+            Files = [.. kept.Select((f, i) => new NotificationFile($"{i + 1}.{f.Extension}", f.ContentType, f.Bytes, f.IsImage))],
+            FilesNote = Join(
+                filesLost ? $"{kept.Count} could not be stored; shown here only" : kept.Count > 0 ? Describe(kept) : null,
+                withheld.Note()),
+        };
+        try
+        {
+            // A queue delivers later, on its own: each notifier's span keeps this report's span as its parent.
+            var parent = Activity.Current?.Context ?? default;
+            await _dispatcher.DispatchAsync(notification, (n, ct) => DeliverAsync(n, parent, ct), cancellationToken).ConfigureAwait(false);
         }
-
-        return new SubmitResult.Accepted(id);
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Feedback notification could not be dispatched ({ReportId})", id);
+        }
     }
 
     /// <summary>

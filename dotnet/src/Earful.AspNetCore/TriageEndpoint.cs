@@ -193,6 +193,27 @@ public static partial class TriageEndpointRouteBuilderExtensions
         return text;
     }
 
+    private static bool TryParseLink(JsonElement link, out string? rel, out string? href)
+    {
+        rel = null; href = null;
+        if (link.ValueKind != JsonValueKind.Object)
+            return false;
+        if (!link.TryGetProperty("rel", out var r) || r.ValueKind != JsonValueKind.String)
+            return false;
+        var relText = r.GetString()!;
+        if (relText.Length < 1 || relText.Length > 50)
+            return false;
+        if (!link.TryGetProperty("href", out var h) || h.ValueKind != JsonValueKind.String)
+            return false;
+        var hrefText = h.GetString()!;
+        if (hrefText.Length < 1 || hrefText.Length > 2000)
+            return false;
+        if (!Uri.TryCreate(hrefText, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0)
+            return false;
+        rel = relText; href = hrefText;
+        return true;
+    }
+
 #pragma warning disable EARFUL001 // because: EventLink is part of the experimental events API the decision is published on
     private static List<EventLink>? Links(JsonElement body, Dictionary<string, string[]> errors)
     {
@@ -207,15 +228,10 @@ public static partial class TriageEndpointRouteBuilderExtensions
         var i = 0;
         foreach (var link in value.EnumerateArray())
         {
-            string? rel = null, href = null;
-            var valid = link.ValueKind == JsonValueKind.Object
-                && link.TryGetProperty("rel", out var r) && r.ValueKind == JsonValueKind.String && (rel = r.GetString()!).Length is >= 1 and <= 50
-                && link.TryGetProperty("href", out var h) && h.ValueKind == JsonValueKind.String && (href = h.GetString()!).Length is >= 1 and <= 2000
-                && Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.Host.Length > 0;
-            if (valid)
-                links.Add(new EventLink(rel!, href!));
-            else
+            if (!TryParseLink(link, out var rel, out var href))
                 errors[$"links[{i}]"] = ["Each link needs a rel of 1 to 50 characters and an absolute http(s) href of up to 2000."];
+            else if (rel is not null && href is not null)
+                links.Add(new EventLink(rel, href));
             i++;
         }
         return links.Count > 0 ? links : null;

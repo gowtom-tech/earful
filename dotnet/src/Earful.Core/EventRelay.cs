@@ -316,88 +316,122 @@ public sealed partial class EventRelay : IDisposable
                 continue;
             }
 
-            Exception? failure = null;
-            // One PRODUCER span per delivery, a child of the trace the event carries (its traceparent):
-            // the delivery sits in the visitor's trace, however much later the relay sends it.
-            using (var span = EarfulTelemetry.Source.StartActivity("earful.event.deliver", ActivityKind.Producer, TraceOf(entry.Payload)))
-            using (var timeout = new CancellationTokenSource(_options.PublishTimeout, _time))
+            var publishResult = await PublishOneAsync(publisher, delivery, entry, tag).ConfigureAwait(false);
+            switch (publishResult)
             {
-                span?.SetTag("messaging.system", "earful");
-                span?.SetTag("messaging.operation.type", "send");
-                span?.SetTag("messaging.destination.name", publisher.Name);
-                span?.SetTag("messaging.message.id", entry.EventId);
-                span?.SetTag("earful.event.type", entry.Type);
-                span?.SetTag("earful.report.id", entry.ReportId.ToString("D"));
-                try
-                {
-                    await publisher.PublishAsync(new OutboxEvent(entry.EventId, entry.Type, entry.ReportId, entry.Payload), timeout.Token).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                    span?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                }
-            }
-
-            if (failure is null)
-            {
-                try
-                {
-                    if (await _store.MarkDeliveredAsync(entry.EventId, publisher.Name, delivery.Lease, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
-                    {
-                        delivered++;
-                        _delivered.Add(1, tag);
-                    }
-                    else
-                    {
-                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
-                    LogRecordFailed(_logger, ex, publisher.Name, entry.EventId);
-                }
-
-                continue;
-            }
-
-            var message = failure is OperationCanceledException ? $"timed out after {_options.PublishTimeout.TotalSeconds:0.#} s" : failure.Message;
-            try
-            {
-                if (delivery.Attempts >= _options.MaxAttempts)
-                {
-                    if (!await _store.MarkDeadAsync(entry.EventId, publisher.Name, delivery.Lease, message, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
-                    {
-                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
-                        continue;
-                    }
-
+                case PublishResult.Success:
+                    delivered++;
+                    break;
+                case PublishResult.Dead:
                     dead++;
-                    _deadLettered.Add(1, tag);
-                    LogDead(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts);
-                }
-                else
-                {
-                    var next = _time.GetUtcNow() + BackoffDelay(delivery.Attempts, _options.BackoffBase, _options.BackoffMax, _random());
-                    if (!await _store.MarkFailedAsync(entry.EventId, publisher.Name, delivery.Lease, message, next, CancellationToken.None).ConfigureAwait(false))
-                    {
-                        LogLeaseLost(_logger, publisher.Name, entry.EventId);
-                        continue;
-                    }
-
+                    break;
+                case PublishResult.Retry:
                     failed++;
-                    _failed.Add(1, tag);
-                    LogRetry(_logger, failure, publisher.Name, entry.EventId, delivery.Attempts, next);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogRecordFailed(_logger, ex, publisher.Name, entry.EventId);
+                    break;
+                case PublishResult.Released:
+                    released++;
+                    break;
+                case PublishResult.None:
+                    break;
             }
         }
 
         return new PublisherPass(claimed.Count, delivered, failed, dead, released);
+    }
+
+    private enum PublishResult { Success, Dead, Retry, Released, None }
+
+    private async Task<PublishResult> PublishOneAsync(IEventPublisher publisher, ClaimedDelivery delivery, OutboxEntry entry, KeyValuePair<string, object?> tag)
+    {
+        Exception? failure = null;
+        // One PRODUCER span per delivery, a child of the trace the event carries (its traceparent):
+        // the delivery sits in the visitor's trace, however much later the relay sends it.
+        using (var span = EarfulTelemetry.Source.StartActivity("earful.event.deliver", ActivityKind.Producer, TraceOf(entry.Payload)))
+        using (var timeout = new CancellationTokenSource(_options.PublishTimeout, _time))
+        {
+            span?.SetTag("messaging.system", "earful");
+            span?.SetTag("messaging.operation.type", "send");
+            span?.SetTag("messaging.destination.name", publisher.Name);
+            span?.SetTag("messaging.message.id", entry.EventId);
+            span?.SetTag("earful.event.type", entry.Type);
+            span?.SetTag("earful.report.id", entry.ReportId.ToString("D"));
+            try
+            {
+                await publisher.PublishAsync(new OutboxEvent(entry.EventId, entry.Type, entry.ReportId, entry.Payload), timeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                span?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            }
+        }
+
+        if (failure is null)
+            return await RecordSuccessAsync(entry, delivery, publisher.Name, tag).ConfigureAwait(false);
+
+        var message = failure is OperationCanceledException ? $"timed out after {_options.PublishTimeout.TotalSeconds:0.#} s" : failure.Message;
+        return await RecordFailureAsync(entry, delivery, publisher.Name, failure, message, tag).ConfigureAwait(false);
+    }
+
+    private async Task<PublishResult> RecordSuccessAsync(OutboxEntry entry, ClaimedDelivery delivery, string publisherName, KeyValuePair<string, object?> tag)
+    {
+        try
+        {
+            if (await _store.MarkDeliveredAsync(entry.EventId, publisherName, delivery.Lease, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+            {
+                _delivered.Add(1, tag);
+                return PublishResult.Success;
+            }
+            LogLeaseLost(_logger, publisherName, entry.EventId);
+            return PublishResult.Released;
+        }
+        catch (Exception ex)
+        {
+            // Sent but not recorded: it will be sent again. Consumers deduplicate by id.
+            LogRecordFailed(_logger, ex, publisherName, entry.EventId);
+            return PublishResult.None;
+        }
+    }
+
+    private async Task<PublishResult> RecordFailureAsync(OutboxEntry entry, ClaimedDelivery delivery, string publisherName, Exception failure, string message, KeyValuePair<string, object?> tag)
+    {
+        try
+        {
+            if (delivery.Attempts >= _options.MaxAttempts)
+                return await HandleDeadAsync(entry, delivery, publisherName, failure, message, tag).ConfigureAwait(false);
+
+            return await HandleRetryAsync(entry, delivery, publisherName, failure, message, tag).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogRecordFailed(_logger, ex, publisherName, entry.EventId);
+            return PublishResult.Retry;
+        }
+    }
+
+    private async Task<PublishResult> HandleDeadAsync(OutboxEntry entry, ClaimedDelivery delivery, string publisherName, Exception failure, string message, KeyValuePair<string, object?> tag)
+    {
+        if (!await _store.MarkDeadAsync(entry.EventId, publisherName, delivery.Lease, message, _time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+        {
+            LogLeaseLost(_logger, publisherName, entry.EventId);
+            return PublishResult.Released;
+        }
+        _deadLettered.Add(1, tag);
+        LogDead(_logger, failure, publisherName, entry.EventId, delivery.Attempts);
+        return PublishResult.Dead;
+    }
+
+    private async Task<PublishResult> HandleRetryAsync(OutboxEntry entry, ClaimedDelivery delivery, string publisherName, Exception failure, string message, KeyValuePair<string, object?> tag)
+    {
+        var next = _time.GetUtcNow() + BackoffDelay(delivery.Attempts, _options.BackoffBase, _options.BackoffMax, _random());
+        if (!await _store.MarkFailedAsync(entry.EventId, publisherName, delivery.Lease, message, next, CancellationToken.None).ConfigureAwait(false))
+        {
+            LogLeaseLost(_logger, publisherName, entry.EventId);
+            return PublishResult.Released;
+        }
+        _failed.Add(1, tag);
+        LogRetry(_logger, failure, publisherName, entry.EventId, delivery.Attempts, next);
+        return PublishResult.Retry;
     }
 
     /// <summary>The trace an event carries (its CloudEvents traceparent/tracestate), or none.</summary>

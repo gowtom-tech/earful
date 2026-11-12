@@ -61,22 +61,33 @@ public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposab
         _options = options;
         _time = timeProvider ?? TimeProvider.System;
         if (options.ServiceBusConnectionString is { Length: > 0 } connectionString)
-        {
             _serviceBus = ServiceBusSettings.Parse(connectionString);
-            var tls = !_serviceBus.Emulator;
-            _address = new Address(_serviceBus.Host, _serviceBus.Port ?? (tls ? 5671 : 5672), null, null, "/", tls ? "AMQPS" : "AMQP");
-        }
-        else
-        {
-            var url = options.Url!;
-            if (!url.IsAbsoluteUri || (url.Scheme != "amqp" && url.Scheme != "amqps"))
-                throw new ArgumentException("The AMQP url must start with amqp:// or amqps://.", nameof(options));
-            var tls = url.Scheme == "amqps";
-            var userInfo = url.UserInfo.Split(':', 2);
-            var user = userInfo[0].Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : null;
-            var password = user is not null && userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null;
-            _address = new Address(url.Host, url.IsDefaultPort || url.Port <= 0 ? (tls ? 5671 : 5672) : url.Port, user, password, "/", tls ? "AMQPS" : "AMQP");
-        }
+        _address = BuildAddress(options);
+    }
+
+    private static Address BuildAddress(AmqpPublisherOptions options)
+    {
+        if (options.ServiceBusConnectionString is { Length: > 0 } connectionString)
+            return BuildServiceBusAddress(connectionString);
+        return BuildUrlAddress(options.Url!);
+    }
+
+    private static Address BuildServiceBusAddress(string connectionString)
+    {
+        var settings = ServiceBusSettings.Parse(connectionString);
+        var tls = !settings.Emulator;
+        return new Address(settings.Host, settings.Port ?? (tls ? 5671 : 5672), null, null, "/", tls ? "AMQPS" : "AMQP");
+    }
+
+    private static Address BuildUrlAddress(Uri url)
+    {
+        if (!url.IsAbsoluteUri || (url.Scheme != "amqp" && url.Scheme != "amqps"))
+            throw new ArgumentException("The AMQP url must start with amqp:// or amqps://.", nameof(url));
+        var tls = url.Scheme == "amqps";
+        var userInfo = url.UserInfo.Split(':', 2);
+        var user = userInfo[0].Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : null;
+        var password = user is not null && userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null;
+        return new Address(url.Host, url.IsDefaultPort || url.Port <= 0 ? (tls ? 5671 : 5672) : url.Port, user, password, "/", tls ? "AMQPS" : "AMQP");
     }
 
     /// <inheritdoc />

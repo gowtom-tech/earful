@@ -118,44 +118,23 @@ public static class FeedbackEndpointRouteBuilderExtensions
         var services = context.RequestServices;
         var service = options.Service ?? services.GetRequiredService<FeedbackService>();
         var logger = (ILogger?)services.GetService<ILoggerFactory>()?.CreateLogger("Earful.Endpoint") ?? NullLogger.Instance;
-        var limits = service.Limits;
         var cancellationToken = context.RequestAborted;
         context.Response.Headers.XContentTypeOptions = "nosniff";
 
-        // Off when the endpoint says so, or when AddEarful turned the built-in limiter off for every endpoint.
-        if (!options.DisableRateLimit && services.GetService<EarfulOptions>()?.RateLimitEnabled != false)
-        {
-            var limiter = options.RateLimiter ?? services.GetRequiredService<IFeedbackRateLimiter>();
-            var key = options.ClientKey?.Invoke(context) ?? "all";
-            var decision = await limiter.TakeAsync(key, cancellationToken).ConfigureAwait(false);
-            if (!decision.Allowed)
-            {
-                context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Problem(429, "Too many requests.", Errors("request", service.Say(MessageKeys.RequestRateLimited)));
-            }
-        }
-
-        var mediaType = (context.Request.ContentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
-        if (mediaType is not ("application/json" or "multipart/form-data"))
-            return Problem(415, "Unsupported media type.", Errors("request", service.Say(MessageKeys.RequestUnsupportedMediaType)));
-
-        // A multipart header the form reader cannot use (no boundary, an unterminated quote) is refused
-        // before the body is read, not discovered as an exception after buffering up to 10 MiB.
-        if (mediaType == "multipart/form-data" && !HasUsableBoundary(context.Request))
-            return Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
+        var rateResult = await CheckRateLimitAsync(context, service, options, cancellationToken).ConfigureAwait(false);
+        if (rateResult is { } rateProblem)
+            return rateProblem;
 
         // The limit is enforced here, on the bytes actually read, whatever the server's own limit is.
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } sizeFeature)
-            sizeFeature.MaxRequestBodySize = null;
-        var body = await ReadLimitedAsync(context.Request, limits.MaxRequestBytes, cancellationToken).ConfigureAwait(false);
+        var body = await ReadLimitedAsync(context.Request, service.Limits.MaxRequestBytes, cancellationToken).ConfigureAwait(false);
         if (body is null)
             return Problem(413, "Content too large.", Errors("request", service.Say(MessageKeys.RequestTooLarge)));
 
-        var raw = mediaType == "application/json"
-            ? ParseJson(body.Value)
-            : await ParseMultipartAsync(context, body.Value, cancellationToken).ConfigureAwait(false);
+        var (status, raw) = await ReadBodyAsync(context, body.Value, cancellationToken).ConfigureAwait(false);
         if (raw is null)
-            return Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
+            return status == 415
+            ? Problem(415, "Unsupported media type.", Errors("request", service.Say(MessageKeys.RequestUnsupportedMediaType)))
+            : Problem(400, "One or more validation errors occurred.", Errors("request", service.Say(MessageKeys.RequestMalformed)));
 
         var identity = options.Identify is null ? null : await options.Identify(context).ConfigureAwait(false);
         var remoteIp = context.Connection.RemoteIpAddress?.ToString();
@@ -165,22 +144,45 @@ public static class FeedbackEndpointRouteBuilderExtensions
             RemoteIp = remoteIp,
         };
 
-        try
+        return await SubmitAsync(service, raw, submission, logger, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult?> CheckRateLimitAsync(
+        HttpContext context, FeedbackService service, FeedbackEndpointOptions options, CancellationToken cancellationToken)
+    {
+        var services = context.RequestServices;
+        // Off when the endpoint says so, or when AddEarful turned the built-in limiter off for every endpoint.
+        if (options.DisableRateLimit || services.GetService<EarfulOptions>()?.RateLimitEnabled == false)
+            return null;
+        var limiter = options.RateLimiter ?? services.GetRequiredService<IFeedbackRateLimiter>();
+        var key = options.ClientKey?.Invoke(context) ?? "all";
+        var decision = await limiter.TakeAsync(key, cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
         {
-            var result = await service.SubmitAsync(raw, submission, cancellationToken).ConfigureAwait(false);
-            return result switch
-            {
-                SubmitResult.Accepted accepted => Results.Content(
-                    JsonSerializer.Serialize(new FeedbackAccepted(accepted.Id), Json), "application/json; charset=utf-8", Encoding.UTF8, 202),
-                SubmitResult.Invalid invalid => Problem(400, "One or more validation errors occurred.", invalid.Errors),
-                _ => throw new InvalidOperationException("Unknown submit result."),
-            };
+            context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Problem(429, "Too many requests.", Errors("request", service.Say(MessageKeys.RequestRateLimited)));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(ex, "Feedback report could not be stored");
-            return Problem(500, "The report could not be stored. Please try again.", null);
-        }
+        return null;
+    }
+
+    private static async Task<(int Status, RawSubmission? Submission)> ReadBodyAsync(
+        HttpContext context, ArraySegment<byte> body, CancellationToken cancellationToken)
+    {
+        var mediaType = (context.Request.ContentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        if (mediaType is not ("application/json" or "multipart/form-data"))
+            return (415, null);
+
+        // A multipart header the form reader cannot use (no boundary, an unterminated quote) is refused
+        // before the body is read, not discovered as an exception after buffering up to 10 MiB.
+        if (mediaType == "multipart/form-data" && !HasUsableBoundary(context.Request))
+            return (400, null);
+
+        var submission = mediaType == "application/json"
+            ? ParseJson(body)
+            : await ParseMultipartAsync(context, body, cancellationToken).ConfigureAwait(false);
+        return submission is not null
+            ? (200, submission)
+            : (400, null);
     }
 
     private static Dictionary<string, string[]> Errors(string key, string message) => new(StringComparer.Ordinal) { [key] = [message] };
@@ -274,6 +276,27 @@ public static class FeedbackEndpointRouteBuilderExtensions
         catch (Exception ex) when (ex is InvalidDataException or IOException or BadHttpRequestException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    private static async Task<IResult> SubmitAsync(
+        FeedbackService service, RawSubmission raw, SubmissionContext submission, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await service.SubmitAsync(raw, submission, cancellationToken).ConfigureAwait(false);
+            return result switch
+            {
+                SubmitResult.Accepted accepted => Results.Content(
+                    JsonSerializer.Serialize(new FeedbackAccepted(accepted.Id), Json), "application/json; charset=utf-8", Encoding.UTF8, 202),
+                SubmitResult.Invalid invalid => Problem(400, "One or more validation errors occurred.", invalid.Errors),
+                _ => throw new InvalidOperationException("Unknown submit result."),
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Feedback report could not be stored");
+            return Problem(500, "The report could not be stored. Please try again.", null);
         }
     }
 }
