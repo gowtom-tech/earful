@@ -6,7 +6,7 @@ Gradle, no framework required; Spring Boot 4 support is one module.
 
 | Module | What it is |
 |---|---|
-| `earful-core` | The rules with no framework: validation, byte sniffing, the structural sanitizer, the submission service and its order, notifications, the notification queue, the rate limiter, report events (the outbox, `EventingStore`, `EventRelay`), and the adapter interfaces. In-memory adapters in `dev.earful.testing`. Depends only on JSpecify annotations. |
+| `earful-core` | The rules with no framework: validation, byte sniffing, the structural sanitizer, the submission service and its order, notifications, the notification queue, the rate limiter, report events (the outbox, `EventingStore`, `EventRelay`), and the adapter interfaces. In-memory adapters in `dev.earful.testing`. Depends only on JSpecify annotations and the OpenTelemetry API. |
 | `earful-servlet` | `FeedbackServlet` (the endpoint) and `TriageServlet` (the triage API) for any Jakarta Servlet 6 container. Reads and bounds the body itself; its own multipart parser, no dependency. |
 | `earful-spring-boot` | Spring Boot 4 auto-configuration: add it and a `FeedbackStore` bean, get `POST /api/feedback` (`earful.*` properties). On an older Spring Boot, register `FeedbackServlet` with a `ServletRegistrationBean` yourself. |
 | `earful-postgres` | `PostgresFeedbackStore` over plain JDBC: the tables of `@earful/postgres` and `Earful.PostgreSql`, the event outbox included, so the three can share one database. `schemaSql()` for your Flyway or Liquibase migrations. |
@@ -66,6 +66,11 @@ relay.start(); // relay.close() on shutdown
 
 Other notifiers, a scanner, sanitizers and a human-check verifier are picked up when you define them as
 beans. Define your own `FeedbackService` bean to take full control.
+
+Telemetry: Earful's spans and metrics (the same names as TypeScript and .NET,
+[docs/telemetry.md](../docs/telemetry.md)) go to your `OpenTelemetry` bean when there is one, else to
+`GlobalOpenTelemetry` (the Java agent's, for example); without either they cost nothing. Without
+Spring, each builder takes `.openTelemetry(...)`.
 
 ## Build and test
 

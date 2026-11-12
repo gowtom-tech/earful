@@ -1,10 +1,11 @@
 # Telemetry (OpenTelemetry)
 
 Earful reports on itself through the standard OpenTelemetry signals, so a report shows up next to
-the rest of your app's traces, metrics and logs. Both languages emit the same names. .NET uses
-`System.Diagnostics` (`ActivitySource`, `Meter`) and `ILogger`; TypeScript uses `@opentelemetry/api`
-only, a peer dependency that does nothing until your app registers an SDK. An app without
-OpenTelemetry pays nothing for it.
+the rest of your app's traces, metrics and logs. TypeScript, .NET and Java emit the same names. .NET
+uses `System.Diagnostics` (`ActivitySource`, `Meter`) and `ILogger`; TypeScript uses
+`@opentelemetry/api` only, a peer dependency that does nothing until your app registers an SDK; Java
+uses `io.opentelemetry:opentelemetry-api` only, which does nothing until your app registers an SDK
+or runs the OpenTelemetry Java agent. An app without OpenTelemetry pays nothing for it.
 
 **Never in any signal:** the reply email, the visitor's message, or file contents. Reports carry their
 id, short reference, category, page path and counts.
@@ -28,8 +29,29 @@ name, both looked up on every report, so registering the SDK after importing Ear
 `@opentelemetry/api` (`^1.9.0`) is a peer dependency: install it if nothing else has.
 
 The TypeScript event relay reports through `relay.stats()` and `onStats` rather than metrics
-([events.md](events.md#operating-it)); its `earful.events.*` instruments below are .NET only for now.
-TypeScript writes no `earful.report.received` log record either: logging stays with your `logger`.
+([events.md](events.md#operating-it)); its `earful.events.*` instruments below are .NET and Java only
+for now. TypeScript writes no `earful.report.received` log record either: logging stays with your `logger`.
+
+## Turning it on (Java)
+
+With the OpenTelemetry Java agent, or an SDK registered as `GlobalOpenTelemetry`, there is nothing to
+do: the spans come from the tracer `"Earful"` (`EarfulTelemetry.NAME`) and the instruments from the
+meter of the same name. Spring Boot uses your application's `OpenTelemetry` bean when there is one
+(Spring Boot's own OpenTelemetry support defines it). Without Spring, hand your instance to each
+builder:
+
+```java
+FeedbackService service = FeedbackService.builder(store).openTelemetry(openTelemetry).build();
+TriageServlet triage = TriageServlet.builder(store).token(token).openTelemetry(openTelemetry).build();
+EventRelay relay = EventRelay.builder(store, publishers, options).openTelemetry(openTelemetry).build();
+```
+
+Without one, Earful reads `GlobalOpenTelemetry` each time it emits (with `getOrNoop`, so it never
+pins the global to the no-op before your SDK registers); the relay registers its gauges once, when
+it is built. Report events carry the trace they were written in: `EventingStore.wrap(store,
+publishers, options)` and Spring Boot read it from the current span, and the longer `wrap` takes
+`EarfulTelemetry::currentTraceContext` (or your own supplier). Java writes no
+`earful.report.received` log record: logging stays with `System.Logger` (`dev.earful`).
 
 ## Spans
 
@@ -61,8 +83,8 @@ so whatever consumes them can continue the same trace.
 | `earful.reports` | counter | `earful.report.category` (`bug`, `idea`, `other`; `unknown` for a refused report with any other value, so a stranger cannot mint series), `earful.report.outcome` (`accepted`, `refused`, `spam`: a filled honeypot) |
 | `earful.notifications` | counter | `earful.notifier`, `earful.notification.outcome` (`sent`, `failed`) |
 | `earful.decisions` | counter | one per decision recorded through the triage API: `earful.report.status` (the status set; `other` for one Earful does not know), `earful.actor.kind` (the part before `:` in the actor, e.g. `agent` for `agent:devbox`, `person`, `release`; `other` for a name without one, `unknown` for no actor) |
-| `earful.events.delivered`, `.failed`, `.dead_lettered` | counters | `publisher` (report events, [events.md](events.md)); .NET |
-| `earful.events.pending`, `.dead`, `.oldest_pending_age` (s) | gauges | `publisher`; .NET |
+| `earful.events.delivered`, `.failed`, `.dead_lettered` | counters | `publisher` (report events, [events.md](events.md)); .NET and Java |
+| `earful.events.pending`, `.dead`, `.oldest_pending_age` (s) | gauges | `publisher`; .NET and Java, as of the relay's last stats read |
 
 Alert on `earful.events.dead > 0` and on `earful.events.oldest_pending_age` growing: either means a
 consumer is not getting your reports.
@@ -70,15 +92,16 @@ consumer is not getting your reports.
 ## Logs
 
 .NET writes one record per stored report: event `earful.report.received` (event id 1001), level Information, with
-`ReportId`, `ShortRef`, `Category`, `Page`, `Files` and `ReplyPossible`. Failures (a file store, a
-notifier, a dispatch) are warnings with the report id, as before.
+`ReportId`, `ShortRef`, `Category`, `Page`, `Files` and `ReplyPossible`; TypeScript and Java write none.
+Failures (a file store, a notifier, a dispatch) are warnings with the report id, as before.
 
 ## Contributing
 
 Names follow OpenTelemetry's conventions: lowercase, dot-separated, `earful.` for Earful's own
 attributes, standard ones (`url.path`) where they exist. A new span or instrument needs a test in
-both languages, `dotnet/tests/Earful.Tests/TelemetryTests.cs` (an `ActivityListener` and a
-`MeterListener` see everything Earful emits) and `packages/core/test/telemetry.test.ts` (in-memory
-span and metric exporters), and a row here. In TypeScript, wrap a step in `inSpan` from
+every language, `dotnet/tests/Earful.Tests/TelemetryTests.cs` (an `ActivityListener` and a
+`MeterListener` see everything Earful emits), `packages/core/test/telemetry.test.ts` (in-memory
+span and metric exporters) and the Java `*TelemetryTest` classes (`TelemetryCapture`, an SDK of the
+test's own with in-memory exporters), and a row here. In TypeScript, wrap a step in `inSpan` from
 `packages/core/src/telemetry.ts`, which ends the span however the step finishes. Keep anything a visitor typed out of attributes, and keep
 attribute values from a fixed set wherever they become metric dimensions.
