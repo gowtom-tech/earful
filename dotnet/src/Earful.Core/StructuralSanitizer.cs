@@ -872,31 +872,76 @@ public static class StructuralSanitizer
     }
 
     // --- MP4 ----------------------------------------------------------------------------------
+    // Cut after the last top-level box; turn location, metadata and side boxes (udta, meta, uuid,
+    // XMP_, ©xyz, wide, emsg, pdin, sidx, prft), unknown boxes in the movie and fragment structure,
+    // and any mdat no chunk offset points into, into free boxes of the same size with zeroed content,
+    // and zero existing free/skip boxes, so every chunk offset stays valid. Video is H.264 or HEVC:
+    // every SPS, in the sample entry or in a sample, is read for the size a decoder allocates, and
+    // every video sample must be well-formed NAL units. Every byte of a kept mdat that no sample
+    // covers is zeroed. Timed metadata and text tracks (GPS, sensors, subtitles) are zeroed, or the
+    // file refused when that cannot be done safely, unless allowed.
 
     private static readonly HashSet<string> Mp4Top =
         ["ftyp", "moov", "mdat", "free", "skip", "wide", "moof", "mfra", "styp", "sidx", "ssix", "prft", "pdin", "emsg", "uuid", "meta", "udta"];
 
-    private static readonly HashSet<string> Mp4Neutralise = ["udta", "meta", "uuid", "XMP_", "©xyz", "wide", "emsg", "pdin", "sidx"];
+    private static readonly HashSet<string> Mp4Neutralise = ["udta", "meta", "uuid", "XMP_", "©xyz", "wide", "emsg", "pdin", "sidx", "prft"];
     private static readonly HashSet<string> Mp4Containers = ["moov", "trak", "mdia", "minf", "dinf", "stbl", "edts", "mvex", "moof", "traf", "mfra"];
+
+    /// <summary>Containers whose children must be known boxes: anything else becomes a zeroed free box.</summary>
+    private static readonly HashSet<string> Mp4StrictContainers = ["moov", "trak", "mdia", "minf", "stbl", "mvex", "moof", "traf"];
+
+    /// <summary>The boxes the movie and fragment structure may hold (ISO 14496-12); the rest are neutralised.</summary>
+    private static readonly HashSet<string> Mp4KnownChildren =
+    [
+        .. Mp4Containers, .. Mp4Neutralise,
+        "free", "skip", "mvhd", "tkhd", "tref", "elst", "mdhd", "hdlr", "vmhd", "smhd", "nmhd", "sthd", "hmhd", "dref", "stsd", "stts",
+        "ctts", "cslg", "stss", "stps", "sdtp", "sbgp", "sgpd", "stsz", "stz2", "stsc", "stco", "co64", "subs", "saiz", "saio", "mehd",
+        "trex", "leva", "mfhd", "tfhd", "tfdt", "trun", "senc", "iods",
+    ];
+
+    /// <summary>ftyp and styp hold a major brand, a minor version and compatible brands: 14 of them at most.</summary>
+    private const int MaxBrandsPayload = 64;
 
     /// <summary>Containers nested deeper than this below the top level are refused (moov's children are level 1).</summary>
     private const int MaxMp4Depth = 16;
 
-    /// <summary>Track handlers and sample entries that carry timed metadata: GoPro GPMF, Android camm, QuickTime mebx...</summary>
-    private static readonly HashSet<string> Mp4MetadataHandlers = ["meta", "camm"];
+    /// <summary>
+    /// Track handlers and sample entries that carry timed metadata or text: GoPro GPMF, Android camm,
+    /// QuickTime mebx, subtitles and captions (which can hold anything, the location included).
+    /// </summary>
+    private static readonly HashSet<string> Mp4MetadataHandlers = ["meta", "camm", "text", "sbtl", "subt"];
 
-    private static readonly HashSet<string> Mp4MetadataEntries = ["gpmd", "camm", "mebx", "mett", "metx", "urim"];
+    private static readonly HashSet<string> Mp4MetadataEntries = ["gpmd", "camm", "mebx", "mett", "metx", "urim", "tx3g", "wvtt", "stpp", "c608", "c708"];
+
+    /// <summary>The only video an MP4 may carry: H.264 or HEVC, whose parameter sets say what a decoder allocates.</summary>
+    private static readonly HashSet<string> Mp4AvcEntries = ["avc1", "avc3"];
+
+    private static readonly HashSet<string> Mp4HevcEntries = ["hvc1", "hev1"];
+
+    /// <summary>A VisualSampleEntry's fixed fields (ISO 14496-12 12.1.3), before its child boxes.</summary>
+    private const int VisualEntryFields = 78;
 
     private readonly record struct Box(string Type, int Start, int Header, int End);
 
+    private readonly record struct SampleEntry(Box Box, long W, long H)
+    {
+        public string Type => Box.Type;
+    }
+
+    /// <summary>How a video track's samples are read: NAL units behind big-endian lengths of <c>LengthSize</c> bytes.</summary>
+    private readonly record struct VideoStream(bool Hevc, int LengthSize);
+
     private sealed class Track
     {
+        /// <summary>track_ID from tkhd, which fragments refer to.</summary>
+        public long Id { get; set; }
+
         /// <summary>From the hdlr directly under mdia (QuickTime puts a second, dhlr, hdlr under minf).</summary>
         public string Handler { get; set; } = "";
 
         public (long W, long H)? Tkhd { get; set; }
 
-        public List<(string Type, long W, long H)> Entries { get; } = [];
+        public List<SampleEntry> Entries { get; } = [];
 
         /// <summary>Sample sizes: stsz (constant or listed, Field 32) or stz2 (packed fields of 4, 8 or 16 bits).</summary>
         public (long Count, long Constant, int At, int Field)? SampleSizes { get; set; }
@@ -906,6 +951,11 @@ public static class StructuralSanitizer
 
         /// <summary>This track's chunk offsets, from stco or co64.</summary>
         public List<long> Chunks { get; } = [];
+
+        /// <summary>Set for a track with checked picture entries.</summary>
+        public VideoStream? Video { get; set; }
+
+        public bool Metadata { get; set; }
     }
 
     private sealed class Mp4State
@@ -915,12 +965,15 @@ public static class StructuralSanitizer
         /// <summary>Every chunk offset from stco and co64.</summary>
         public List<long> Offsets { get; } = [];
 
-        /// <summary>Samples and chunks the tables declare, all tracks together, against MaxVideoSamples.</summary>
+        /// <summary>Samples and chunks the tables and fragments declare, all tracks together, against MaxVideoSamples.</summary>
         public long Samples { get; set; }
 
         public long Chunks { get; set; }
 
         public long MaxSamples { get; init; }
+
+        /// <summary>trex default_sample_size by track_ID, for fragments whose tfhd gives none.</summary>
+        public Dictionary<long, long> TrexSizes { get; } = [];
     }
 
     /// <summary>Sample entries that are pictures: their width and height are checked on every track.</summary>
@@ -930,6 +983,13 @@ public static class StructuralSanitizer
         "mp4v", "s263", "h263", "encv", "jpeg", "mjpa", "mjpb", "mjp2", "png ", "apch", "apcn", "apcs", "apco", "ap4h", "ap4x",
         "raw ", "2vuy", "yuv2", "cvid", "SVQ3", "dvc ", "dvcp", "vc-1", "avs3",
     ];
+
+    /// <summary>A 64-bit big-endian number; anything past 2^53 becomes 2^53 - 1, which fits nowhere (as in TypeScript).</summary>
+    private static long U64Be(byte[] b, int at)
+    {
+        long high = U32Be(b, at);
+        return high > 0x1FFFFF ? 9007199254740991L : (high * 0x100000000L) + U32Be(b, at + 4);
+    }
 
     private static Box? ReadBox(byte[] b, long pos, long limit)
     {
@@ -942,9 +1002,7 @@ public static class StructuralSanitizer
         {
             if (pos + 16 > limit)
                 return null;
-            long high = U32Be(b, (int)pos + 8);
-            long low = U32Be(b, (int)pos + 12);
-            size = high > 0x1FFFFF ? long.MaxValue / 2 : (high * 0x100000000L) + low;
+            size = U64Be(b, (int)pos + 8);
             header = 16;
         }
         else if (size == 0)
@@ -955,6 +1013,17 @@ public static class StructuralSanitizer
         if (size < header || pos + size > limit)
             return null;
         return new Box(type, (int)pos, header, (int)(pos + size));
+    }
+
+    /// <summary>Visits each child box of [start, end); a child that does not fit is malformed.</summary>
+    private static void Mp4Children(byte[] b, int start, int end, Action<Box> visit)
+    {
+        for (var pos = start; pos < end;)
+        {
+            var box = ReadBox(b, pos, end) ?? throw Fail();
+            visit(box);
+            pos = box.End;
+        }
     }
 
     private static void Neutralise(byte[] output, Box box, bool rename)
@@ -976,24 +1045,27 @@ public static class StructuralSanitizer
         return (p + 8, count);
     }
 
+    /// <summary>Side boxes, free space and boxes unknown to a strict container: zeroed (renamed free). True when it was one.</summary>
+    private static bool Neutralised(byte[] output, Box box, string parent)
+    {
+        var unknown = Mp4StrictContainers.Contains(parent) && !Mp4KnownChildren.Contains(box.Type);
+        var free = box.Type is "free" or "skip";
+        if (!free && !unknown && !Mp4Neutralise.Contains(box.Type))
+            return false;
+        Neutralise(output, box, !free);
+        return true;
+    }
+
     private static void WalkMp4Container(byte[] output, int start, int end, int level, Mp4State state, Track? track, string parent)
     {
         if (level > MaxMp4Depth)
             throw Fail();
-        var pos = start;
-        while (pos < end)
+        Mp4Children(output, start, end, box =>
         {
-            var box = ReadBox(output, pos, end) ?? throw Fail();
             var p = box.Start + box.Header;
-            if (Mp4Neutralise.Contains(box.Type))
-            {
-                Neutralise(output, box, true);
-            }
-            else if (box.Type is "free" or "skip")
-            {
-                Neutralise(output, box, false);
-            }
-            else if (box.Type == "trak")
+            if (Neutralised(output, box, parent))
+                return;
+            if (box.Type == "trak")
             {
                 var t = new Track();
                 state.Tracks.Add(t);
@@ -1003,119 +1075,286 @@ public static class StructuralSanitizer
             {
                 WalkMp4Container(output, p, box.End, level + 1, state, track, box.Type);
             }
-            else if (box.Type == "tkhd" && track is not null)
+            else if (box.Type is "stco" or "co64")
             {
-                if (p + 1 > box.End)
-                    throw Fail();
-                var at = output[p] == 1 ? p + 88 : p + 76;
-                if (at + 8 > box.End)
-                    throw Fail();
-                track.Tkhd = (U32Be(output, at) >> 16, U32Be(output, at + 4) >> 16);
+                Mp4ChunkOffsets(output, box, state, track);
             }
-            else if (box.Type == "hdlr" && track is not null && parent == "mdia")
+            else if (box.Type == "trex")
             {
-                if (p + 12 > box.End)
-                    throw Fail();
-                track.Handler = FourCc(output, p + 8);
+                Mp4Trex(output, box, state);
             }
-            else if (box.Type == "stsd" && track is not null)
+            else if (track is not null)
             {
-                var (first, count) = FullBoxEntries(output, box, 8);
-                var q = first;
-                for (long i = 0; i < count; i++)
-                {
-                    var entry = ReadBox(output, q, box.End) ?? throw Fail();
+                Mp4TrackBox(output, box, state, track, parent);
+            }
+        });
+    }
 
-                    // VisualSampleEntry: width and height at offset 24 of the payload (0 when too short to say).
-                    var visual = entry.End - entry.Start >= entry.Header + 28;
-                    track.Entries.Add((entry.Type,
-                        visual ? U16Be(output, entry.Start + entry.Header + 24) : 0,
-                        visual ? U16Be(output, entry.Start + entry.Header + 26) : 0));
-                    q = entry.End;
-                }
-            }
-            else if (box.Type == "stsz" && track is not null)
-            {
-                if (p + 12 > box.End)
-                    throw Fail();
-                long constant = U32Be(output, p + 4), count = U32Be(output, p + 8);
-                if (constant == 0 && count * 4 > box.End - p - 12)
-                    throw Fail();
-                state.Samples += count;
-                if (state.Samples > state.MaxSamples)
-                    throw Fail();
-                track.SampleSizes = (count, constant, p + 12, 32);
-            }
-            else if (box.Type == "stz2" && track is not null)
-            {
-                if (p + 12 > box.End)
-                    throw Fail();
-                int field = output[p + 7];
-                long count = U32Be(output, p + 8);
-                if (field is not (4 or 8 or 16) || ((count * field) + 7) / 8 > box.End - p - 12)
-                    throw Fail();
-                state.Samples += count;
-                if (state.Samples > state.MaxSamples)
-                    throw Fail();
-                track.SampleSizes = (count, 0, p + 12, field);
-            }
-            else if (box.Type == "stsc" && track is not null)
-            {
-                var (first, count) = FullBoxEntries(output, box, 12);
-                track.Stsc = (count, first);
-            }
-            else if (box.Type == "stco")
-            {
-                var (first, count) = FullBoxEntries(output, box, 4);
-                state.Chunks += count;
-                if (state.Chunks > state.MaxSamples)
-                    throw Fail();
-                for (long i = 0; i < count; i++)
-                {
-                    long offset = U32Be(output, first + (int)(i * 4));
-                    state.Offsets.Add(offset);
-                    track?.Chunks.Add(offset);
-                }
-            }
-            else if (box.Type == "co64")
-            {
-                var (first, count) = FullBoxEntries(output, box, 8);
-                state.Chunks += count;
-                if (state.Chunks > state.MaxSamples)
-                    throw Fail();
-                for (long i = 0; i < count; i++)
-                {
-                    long high = U32Be(output, first + (int)(i * 8));
-                    var offset = high > 0x1FFFFF ? 9007199254740991L : (high * 0x100000000L) + U32Be(output, first + (int)(i * 8) + 4);
-                    state.Offsets.Add(offset);
-                    track?.Chunks.Add(offset);
-                }
-            }
-
-            pos = box.End;
+    /// <summary>tkhd, hdlr, stsd and the sample tables of one track.</summary>
+    private static void Mp4TrackBox(byte[] output, Box box, Mp4State state, Track track, string parent)
+    {
+        var p = box.Start + box.Header;
+        if (box.Type == "tkhd")
+        {
+            Mp4Tkhd(output, box, track);
+        }
+        else if (box.Type == "hdlr" && parent == "mdia")
+        {
+            if (p + 12 > box.End)
+                throw Fail();
+            track.Handler = FourCc(output, p + 8);
+        }
+        else if (box.Type == "stsd")
+        {
+            Mp4Stsd(output, box, track);
+        }
+        else if (box.Type is "stsz" or "stz2")
+        {
+            Mp4SampleSizes(output, box, state, track);
+        }
+        else if (box.Type == "stsc")
+        {
+            var (first, count) = FullBoxEntries(output, box, 12);
+            track.Stsc = (count, first);
         }
     }
 
+    private static void Mp4Stsd(byte[] output, Box box, Track track)
+    {
+        var (first, count) = FullBoxEntries(output, box, 8);
+        var q = first;
+        for (long i = 0; i < count; i++)
+        {
+            var entry = ReadBox(output, q, box.End) ?? throw Fail();
+
+            // VisualSampleEntry: width and height at offset 24 of the payload (0 when too short to say).
+            var visual = entry.End - entry.Start >= entry.Header + 28;
+            var at = entry.Start + entry.Header;
+            track.Entries.Add(new SampleEntry(entry, visual ? U16Be(output, at + 24) : 0, visual ? U16Be(output, at + 26) : 0));
+            q = entry.End;
+        }
+    }
+
+    /// <summary>stsz (a constant size, or one 32-bit size per sample) or stz2 (packed 4, 8 or 16-bit sizes).</summary>
+    private static void Mp4SampleSizes(byte[] output, Box box, Mp4State state, Track track)
+    {
+        var p = box.Start + box.Header;
+        if (p + 12 > box.End)
+            throw Fail();
+        long count = U32Be(output, p + 8);
+        long room = box.End - p - 12;
+        if (box.Type == "stsz")
+        {
+            long constant = U32Be(output, p + 4);
+            if (constant == 0 && count * 4 > room)
+                throw Fail();
+            track.SampleSizes = (count, constant, p + 12, 32);
+        }
+        else
+        {
+            int field = output[p + 7];
+            if (field is not (4 or 8 or 16) || ((count * field) + 7) / 8 > room)
+                throw Fail();
+            track.SampleSizes = (count, 0, p + 12, field);
+        }
+
+        CountSamples(state, count);
+    }
+
+    private static void CountSamples(Mp4State state, long count)
+    {
+        state.Samples += count;
+        if (state.Samples > state.MaxSamples)
+            throw Fail();
+    }
+
+    /// <summary>tkhd: track_ID, and the width and height in 16.16 fixed point at the end.</summary>
+    private static void Mp4Tkhd(byte[] output, Box box, Track track)
+    {
+        var p = box.Start + box.Header;
+        if (p + 1 > box.End)
+            throw Fail();
+        var v1 = output[p] == 1;
+        var at = v1 ? p + 88 : p + 76;
+        if (at + 8 > box.End)
+            throw Fail();
+        track.Id = U32Be(output, v1 ? p + 20 : p + 12);
+        track.Tkhd = (U32Be(output, at) >> 16, U32Be(output, at + 4) >> 16);
+    }
+
+    private static void Mp4ChunkOffsets(byte[] output, Box box, Mp4State state, Track? track)
+    {
+        var wide = box.Type == "co64";
+        var (first, count) = FullBoxEntries(output, box, wide ? 8 : 4);
+        state.Chunks += count;
+        if (state.Chunks > state.MaxSamples)
+            throw Fail();
+        for (long i = 0; i < count; i++)
+        {
+            var offset = wide ? U64Be(output, first + (int)(i * 8)) : U32Be(output, first + (int)(i * 4));
+            state.Offsets.Add(offset);
+            track?.Chunks.Add(offset);
+        }
+    }
+
+    /// <summary>trex: a track's defaults for fragments; only default_sample_size is needed to locate samples.</summary>
+    private static void Mp4Trex(byte[] output, Box box, Mp4State state)
+    {
+        var p = box.Start + box.Header;
+        if (p + 24 > box.End)
+            throw Fail();
+        state.TrexSizes[U32Be(output, p + 4)] = U32Be(output, p + 16);
+    }
+
+    // --- Video streams: the sample entry's configuration, and every sample's NAL units -----------
+
+    /// <summary>Reads one SPS for its size; a stream that cannot be read is a damaged file.</summary>
+    private static void ReadSps(ReadOnlySpan<byte> nal, bool hevc, Sizes sizes)
+    {
+        try
+        {
+            sizes.Add(hevc ? Codecs.HevcSpsSize(nal) : Codecs.H264SpsSize(nal));
+        }
+        catch (MalformedStreamException)
+        {
+            throw Fail();
+        }
+    }
+
+    private static bool IsSps(byte header, bool hevc) => hevc ? ((header >> 1) & 0x3F) == 33 : (header & 0x1F) == 7;
+
+    /// <summary>One parameter set behind a 16-bit length at <paramref name="at"/>, within <paramref name="end"/>: returns where the next starts.</summary>
+    private static int ConfigUnit(byte[] output, int at, int end, bool hevc, Sizes? sizes)
+    {
+        if (at + 2 > end)
+            throw Fail();
+        var length = U16Be(output, at);
+        if (at + 2 + length > end)
+            throw Fail();
+        if (sizes is not null)
+            ReadSps(output.AsSpan(at + 2, length), hevc, sizes);
+        return at + 2 + length;
+    }
+
+    /// <summary>avcC (ISO 14496-15 5.3.3.1): NAL length size, then each SPS. Returns the length size and the SPS count.</summary>
+    private static (int LengthSize, int SpsCount) AvcConfig(byte[] output, Box box, Sizes sizes)
+    {
+        var p = box.Start + box.Header;
+        if (p + 6 > box.End)
+            throw Fail();
+        var count = output[p + 5] & 0x1F;
+        var q = p + 6;
+        for (var i = 0; i < count; i++)
+            q = ConfigUnit(output, q, box.End, false, sizes);
+        return ((output[p + 4] & 3) + 1, count);
+    }
+
+    /// <summary>hvcC (ISO 14496-15 8.3.3.1): NAL length size, then arrays of parameter sets by NAL type.</summary>
+    private static (int LengthSize, int SpsCount) HevcConfig(byte[] output, Box box, Sizes sizes)
+    {
+        var p = box.Start + box.Header;
+        if (p + 23 > box.End)
+            throw Fail();
+        var q = p + 23;
+        var spsCount = 0;
+        for (var a = 0; a < output[p + 22]; a++)
+        {
+            if (q + 3 > box.End)
+                throw Fail();
+            var sps = (output[q] & 0x3F) == 33;
+            var count = U16Be(output, q + 1);
+            q += 3;
+            for (var i = 0; i < count; i++)
+                q = ConfigUnit(output, q, box.End, true, sps ? sizes : null);
+            if (sps)
+                spsCount += count;
+        }
+
+        return ((output[p + 21] & 3) + 1, spsCount);
+    }
+
+    /// <summary>
+    /// A video sample entry must be avc1 or avc3 with an avcC, or hvc1 or hev1 with an hvcC; every SPS in
+    /// it is read for its size. avc1 and hvc1 keep their parameter sets there, so need one SPS at least.
+    /// </summary>
+    private static VideoStream VideoEntry(byte[] output, SampleEntry entry, Sizes sizes)
+    {
+        var hevc = Mp4HevcEntries.Contains(entry.Type);
+        if (!hevc && !Mp4AvcEntries.Contains(entry.Type))
+            throw Fail();
+        Box? config = null;
+        Mp4Children(output, entry.Box.Start + entry.Box.Header + VisualEntryFields, entry.Box.End, child =>
+        {
+            if (child.Type == (hevc ? "hvcC" : "avcC"))
+                config = child;
+        });
+        if (config is not { } c)
+            throw Fail();
+        var (lengthSize, spsCount) = hevc ? HevcConfig(output, c, sizes) : AvcConfig(output, c, sizes);
+        if (spsCount == 0 && entry.Type is "avc1" or "hvc1")
+            throw Fail();
+        return new VideoStream(hevc, lengthSize);
+    }
+
+    /// <summary>A video stream: every one of its entries checked, and all of them read the same way.</summary>
+    private static VideoStream VideoStreamOf(byte[] output, IEnumerable<SampleEntry> entries, Sizes sizes)
+    {
+        VideoStream? stream = null;
+        foreach (var entry in entries)
+        {
+            var s = VideoEntry(output, entry, sizes);
+            if (stream is { } previous && previous != s)
+                throw Fail();
+            stream = s;
+        }
+
+        return stream ?? throw Fail();
+    }
+
+    /// <summary>A video sample is a run of NAL units behind their lengths: none may overrun it, and every SPS is read.</summary>
+    private static void VideoSample(byte[] output, long start, long end, VideoStream stream, Sizes sizes)
+    {
+        var q = start;
+        while (q < end)
+        {
+            if (q + stream.LengthSize > end)
+                throw Fail();
+            long length = 0;
+            for (var i = 0; i < stream.LengthSize; i++)
+                length = (length * 256) + output[q + i];
+            q += stream.LengthSize;
+            if (length > end - q)
+                throw Fail();
+            if (length > 0 && IsSps(output[q], stream.Hevc))
+                ReadSps(output.AsSpan((int)q, (int)length), stream.Hevc, sizes);
+            q += length;
+        }
+    }
+
+    // --- Where the samples are: sample tables and fragments --------------------------------------
+
+    /// <summary>Sample <paramref name="i"/>'s size from stsz or stz2.</summary>
+    private static long SampleSize(byte[] output, (long Count, long Constant, int At, int Field) sizes, long i) => sizes.Field switch
+    {
+        32 => sizes.Constant != 0 ? sizes.Constant : U32Be(output, sizes.At + (int)(i * 4)),
+        16 => U16Be(output, sizes.At + (int)(i * 2)),
+        8 => output[sizes.At + (int)i],
+        _ => i % 2 == 0 ? output[sizes.At + (int)(i >> 1)] >> 4 : output[sizes.At + (int)(i >> 1)] & 0x0F,
+    };
+
     /// <summary>
     /// Where a track's samples lie, one run per chunk (a chunk's samples are contiguous): its offset and
-    /// the sum of its samples' sizes, which is one multiplication for fixed-size samples. Null when the
-    /// tables do not agree, or declare more sample bytes than the kept mdats hold. Work and memory grow
-    /// with the chunks the file contains, never with the samples it declares.
+    /// the sum of its samples' sizes, with the first sample's index. Null when the tables do not agree,
+    /// or declare more sample bytes than the kept mdats hold. Work grows with the chunks and samples
+    /// the tables hold, never with what they declare beyond the file.
     /// </summary>
-    private static List<(long Start, long End)>? TrackRuns(byte[] output, Track t, long mdatBytes)
+    private static List<(long Start, long End, long First)>? TrackRuns(byte[] output, Track t, long mdatBytes)
     {
         if (t.SampleSizes is not { } sizes || sizes.Count == 0)
             return [];
         if (t.Stsc is not { Count: > 0 } stsc || t.Chunks.Count == 0)
             return null;
-        long SizeOf(long i) => sizes.Field switch
-        {
-            32 => U32Be(output, sizes.At + (int)(i * 4)),
-            16 => U16Be(output, sizes.At + (int)(i * 2)),
-            8 => output[sizes.At + (int)i],
-            _ => i % 2 == 0 ? output[sizes.At + (int)(i >> 1)] >> 4 : output[sizes.At + (int)(i >> 1)] & 0x0F,
-        };
-        var runs = new List<(long Start, long End)>();
+        var runs = new List<(long Start, long End, long First)>();
         long sample = 0, total = 0;
         for (var e = 0; e < stsc.Count; e++)
         {
@@ -1128,40 +1367,43 @@ public static class StructuralSanitizer
             {
                 if (perChunk > sizes.Count - sample)
                     return null;
-                long length = 0, end;
-                try
-                {
-                    // Checked: with MaxVideoSamples raised, size x count can pass long.MaxValue, and a
-                    // wrapped (negative) length would slip past the bounds checks below.
-                    checked
-                    {
-                        if (sizes.Field == 32 && sizes.Constant != 0)
-                        {
-                            length = sizes.Constant * perChunk;
-                        }
-                        else
-                        {
-                            for (long k = 0; k < perChunk; k++)
-                                length += SizeOf(sample + k);
-                        }
-
-                        total += length;
-                        end = t.Chunks[(int)(c - 1)] + length;
-                    }
-                }
-                catch (OverflowException)
-                {
-                    return null; // more bytes than any mdat holds: the samples cannot be placed
-                }
-
-                sample += perChunk;
+                if (ChunkLength(output, sizes, sample, perChunk) is not { } length)
+                    return null;
+                total += length;
                 if (total > mdatBytes)
                     return null;
-                runs.Add((t.Chunks[(int)(c - 1)], end));
+                var start = t.Chunks[(int)(c - 1)];
+                runs.Add((start, start + length, sample));
+                sample += perChunk;
             }
         }
 
         return sample == sizes.Count ? runs : null;
+    }
+
+    /// <summary>
+    /// The sum of <paramref name="perChunk"/> sample sizes from <paramref name="first"/>; null on
+    /// overflow (with MaxVideoSamples raised, size x count can pass long.MaxValue, and a wrapped length
+    /// would slip past the bounds checks).
+    /// </summary>
+    private static long? ChunkLength(byte[] output, (long Count, long Constant, int At, int Field) sizes, long first, long perChunk)
+    {
+        try
+        {
+            checked
+            {
+                if (sizes.Field == 32 && sizes.Constant != 0)
+                    return sizes.Constant * perChunk;
+                long length = 0;
+                for (long k = 0; k < perChunk; k++)
+                    length += SampleSize(output, sizes, first + k);
+                return length;
+            }
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The index of the last run (sorted by start) starting at or before <paramref name="at"/>, or -1.</summary>
@@ -1180,44 +1422,12 @@ public static class StructuralSanitizer
         return lo - 1;
     }
 
-    /// <summary>
-    /// Zeroes the samples of timed-metadata tracks in place. Returns false, changing nothing, unless
-    /// every video, audio and metadata run lies inside a kept mdat, no track declares more bytes than
-    /// the mdats hold, and no metadata run overlaps a video or audio run.
-    /// </summary>
-    private static bool ZeroMetadataSamples(byte[] output, List<Box> boxes, bool[] kept, List<Track> tracks, List<Track> metadata)
+    /// <summary>Sorts runs and merges those that touch or overlap.</summary>
+    private static List<(long Start, long End)> MergeRuns(IEnumerable<(long Start, long End)> runs)
     {
-        if (boxes.Any(x => x.Type == "moof"))
-            return false; // samples in fragments are not located
-        var regions = boxes.Where((x, i) => x.Type == "mdat" && kept[i]).Select(x => ((long)x.Start + x.Header, (long)x.End)).ToList();
-        var mdatBytes = regions.Sum(r => r.Item2 - r.Item1);
-        bool Inside((long Start, long End) run)
-        {
-            var i = LastStartingAtOrBefore(regions, run.Start);
-            return i >= 0 && run.End <= regions[i].Item2;
-        }
-
-        var media = new List<(long Start, long End)>();
-        foreach (var t in tracks)
-        {
-            if (t.Handler is not ("vide" or "soun"))
-                continue;
-            if (TrackRuns(output, t, mdatBytes) is not { } runs)
-                return false;
-            foreach (var r in runs)
-            {
-                if (r.End <= r.Start)
-                    continue;
-                if (!Inside(r))
-                    return false;
-                media.Add(r);
-            }
-        }
-
-        // Merge the media runs, so one binary search answers whether a range touches any of them.
-        media.Sort((x, y) => x.Start.CompareTo(y.Start));
+        var sorted = runs.OrderBy(r => r.Start).ToList();
         var merged = new List<(long Start, long End)>();
-        foreach (var (s, e) in media)
+        foreach (var (s, e) in sorted)
         {
             if (merged.Count > 0 && s <= merged[^1].End)
                 merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, e));
@@ -1225,30 +1435,226 @@ public static class StructuralSanitizer
                 merged.Add((s, e));
         }
 
-        var toZero = new List<(long Start, long End)>();
-        foreach (var t in metadata)
-        {
-            if (TrackRuns(output, t, mdatBytes) is not { } runs)
-                return false;
-            foreach (var r in runs)
-            {
-                if (r.End <= r.Start)
-                    continue;
-                if (!Inside(r))
-                    return false;
-                var before = LastStartingAtOrBefore(merged, r.End - 1);
-                if (before >= 0 && merged[before].End > r.Start)
-                    return false;
-                toZero.Add(r);
-            }
-        }
-
-        foreach (var (s, e) in toZero)
-            output.AsSpan((int)s, (int)(e - s)).Clear();
-        return true;
+        return merged;
     }
 
-    private static Parsed ParseMp4(byte[] b, bool allowMetadataTracks, long maxSamples)
+    /// <summary>Everything one pass over the samples needs.</summary>
+    private sealed class SampleScan
+    {
+        public required byte[] Output { get; init; }
+
+        public required Sizes Sizes { get; init; }
+
+        /// <summary>The data of every kept mdat, in file order.</summary>
+        public required List<(long Start, long End)> Regions { get; init; }
+
+        /// <summary>Runs of samples that are kept: video, audio and other media, and metadata when allowed.</summary>
+        public List<(long Start, long End)> Kept { get; } = [];
+
+        /// <summary>Runs of metadata samples to zero (empty when metadata tracks are allowed).</summary>
+        public List<(long Start, long End)> Metadata { get; } = [];
+
+        public bool AllowMetadata { get; init; }
+
+        public bool InsideRegion((long Start, long End) run)
+        {
+            var i = LastStartingAtOrBefore(Regions, run.Start);
+            return i >= 0 && run.End <= Regions[i].End;
+        }
+    }
+
+    /// <summary>
+    /// One track's samples from its tables: media must lie in a kept mdat; metadata samples are zeroed
+    /// unless allowed; every kept video sample is read.
+    /// </summary>
+    private static void TableSamples(SampleScan scan, Track t, long mdatBytes)
+    {
+        var runs = TrackRuns(scan.Output, t, mdatBytes) ?? throw Fail();
+        foreach (var (start, end, first) in runs)
+        {
+            if (end <= start)
+                continue;
+            if (t.Metadata && !scan.AllowMetadata)
+            {
+                scan.Metadata.Add((start, end));
+                continue;
+            }
+
+            if (!scan.InsideRegion((start, end)) && (!t.Metadata || t.Video is not null))
+                throw Fail();
+            scan.Kept.Add((start, end));
+            if (t.Video is { } video && t.SampleSizes is { } sizes)
+                VideoChunk(scan, video, sizes, start, end, first);
+        }
+    }
+
+    /// <summary>The samples of one chunk of a video track, from sample <paramref name="first"/> on, each read as NAL units.</summary>
+    private static void VideoChunk(SampleScan scan, VideoStream video, (long Count, long Constant, int At, int Field) sizes, long start, long end, long first)
+    {
+        for (long at = start, i = first; at < end; i++)
+        {
+            var length = SampleSize(scan.Output, sizes, i);
+            VideoSample(scan.Output, at, at + length, video, scan.Sizes);
+            at += length;
+        }
+    }
+
+    /// <summary>What a traf's tfhd says: the track, where its data starts, and the default sample size.</summary>
+    private readonly record struct FragmentTrack(Track Track, long Base, long? DefaultSize);
+
+    /// <summary>tfhd (ISO 14496-12 8.8.7): track_ID, then the fields its flags announce.</summary>
+    private static FragmentTrack ReadTfhd(byte[] output, Box box, Box moof, Mp4State state)
+    {
+        var p = box.Start + box.Header;
+        if (p + 8 > box.End)
+            throw Fail();
+        var flags = U32Be(output, p) & 0xFFFFFF;
+        long id = U32Be(output, p + 4);
+
+        // track_ID 0 is no track's (one without a tkhd has id 0 here).
+        var track = (id != 0 ? state.Tracks.Find(t => t.Id == id) : null) ?? throw Fail();
+        var q = p + 8;
+        int Field(int bytes)
+        {
+            if (q + bytes > box.End)
+                throw Fail();
+            q += bytes;
+            return q - bytes;
+        }
+
+        var dataBase = (flags & 0x1) != 0 ? U64Be(output, Field(8)) : moof.Start;
+        if ((flags & 0x2) != 0)
+            Field(4); // sample_description_index
+        if ((flags & 0x8) != 0)
+            Field(4); // default_sample_duration
+        long? defaultSize = (flags & 0x10) != 0 ? U32Be(output, Field(4)) : state.TrexSizes.TryGetValue(id, out var trex) ? trex : null;
+        return new FragmentTrack(track, dataBase, defaultSize);
+    }
+
+    /// <summary>
+    /// trun (ISO 14496-12 8.8.8): samples from data_offset past the base, or right after the previous
+    /// trun's. Every sample must lie inside the mdat after the moof. Returns where the next trun starts.
+    /// </summary>
+    private static long ReadTrun(SampleScan scan, Mp4State state, Box box, FragmentTrack f, long from, (long Start, long End)? mdat)
+    {
+        var output = scan.Output;
+        var p = box.Start + box.Header;
+        if (p + 8 > box.End)
+            throw Fail();
+        var flags = U32Be(output, p) & 0xFFFFFF;
+        long count = U32Be(output, p + 4);
+        var q = p + 8;
+        var at = from;
+        if ((flags & 0x1) != 0)
+        {
+            if (q + 4 > box.End)
+                throw Fail();
+            at = f.Base + unchecked((int)U32Be(output, q)); // data_offset is signed
+            q += 4;
+        }
+
+        if ((flags & 0x4) != 0)
+            q += 4; // first_sample_flags
+        var sizeAt = (flags & 0x100) != 0 ? 4 : 0;
+        var width = 4 * System.Numerics.BitOperations.PopCount(flags & 0xF00); // duration, size, flags, composition offset
+        if (q > box.End || count * width > box.End - q)
+            throw Fail();
+        CountSamples(state, count);
+        for (long i = 0; i < count; i++)
+        {
+            long length = (flags & 0x200) != 0 ? U32Be(output, q + (int)(i * width) + sizeAt) : f.DefaultSize ?? throw Fail();
+            if (mdat is not { } m || at < m.Start || at + length > m.End)
+                throw Fail();
+            FragmentSample(scan, f.Track, at, at + length);
+            at += length;
+        }
+
+        return at;
+    }
+
+    private static void FragmentSample(SampleScan scan, Track track, long start, long end)
+    {
+        if (end <= start)
+            return;
+        var runs = track.Metadata && !scan.AllowMetadata ? scan.Metadata : scan.Kept;
+        if (runs.Count > 0 && runs[^1].End == start)
+            runs[^1] = (runs[^1].Start, end);
+        else
+            runs.Add((start, end));
+        if (track.Video is { } video)
+            VideoSample(scan.Output, start, end, video, scan.Sizes);
+    }
+
+    /// <summary>A moof's trafs, whose samples must lie in <paramref name="mdat"/>, the box right after it.</summary>
+    private static void FragmentSamples(SampleScan scan, Mp4State state, Box moof, (long Start, long End)? mdat)
+    {
+        Mp4Children(scan.Output, moof.Start + moof.Header, moof.End, traf =>
+        {
+            if (traf.Type != "traf")
+                return;
+            FragmentTrack? tfhd = null;
+            long next = 0;
+            Mp4Children(scan.Output, traf.Start + traf.Header, traf.End, box =>
+            {
+                if (box.Type == "tfhd")
+                {
+                    tfhd = ReadTfhd(scan.Output, box, moof, state);
+                    next = tfhd.Value.Base;
+                }
+                else if (box.Type == "trun")
+                {
+                    next = ReadTrun(scan, state, box, tfhd ?? throw Fail(), next, mdat);
+                }
+            });
+        });
+    }
+
+    /// <summary>
+    /// Zeroes every byte of the kept mdats that no kept sample covers: whatever was hidden between or
+    /// after the samples (a ZIP, a dashcam's GPS records), and the metadata samples.
+    /// </summary>
+    private static void ZeroUncovered(byte[] output, List<(long Start, long End)> regions, List<(long Start, long End)> kept)
+    {
+        var covered = MergeRuns(kept);
+        var i = 0;
+        foreach (var (s, e) in regions)
+        {
+            var at = s;
+            while (i < covered.Count && covered[i].Start < e)
+            {
+                var (cs, ce) = covered[i];
+                if (cs > at)
+                    output.AsSpan((int)at, (int)(cs - at)).Clear();
+                at = Math.Max(at, ce);
+                if (ce > e)
+                    break; // it runs on into the next region
+                i++;
+            }
+
+            if (at < e)
+                output.AsSpan((int)at, (int)(e - at)).Clear();
+        }
+    }
+
+    /// <summary>
+    /// Metadata samples can be zeroed when every one lies inside a kept mdat and none overlaps a kept
+    /// sample (zeroing it would damage the video, keeping it would keep the GPS).
+    /// </summary>
+    private static bool MetadataZeroable(SampleScan scan, bool fragmented)
+    {
+        if (fragmented && scan.Metadata.Count > 0)
+            return false; // fragment samples are not checked against each other
+        var kept = MergeRuns(scan.Kept);
+        return scan.Metadata.All(r =>
+        {
+            if (!scan.InsideRegion(r))
+                return false;
+            var before = LastStartingAtOrBefore(kept, r.End - 1);
+            return before < 0 || kept[before].End <= r.Start;
+        });
+    }
+
+    private static (List<Box> Boxes, int End) Mp4TopLevel(byte[] b)
     {
         var boxes = new List<Box>();
         var pos = 0;
@@ -1258,13 +1664,109 @@ public static class StructuralSanitizer
             if (!Mp4Top.Contains(FourCc(b, pos + 4)))
                 break;
             var box = ReadBox(b, pos, b.Length) ?? throw Fail();
+
+            // ftyp and styp hold brands, and nothing else can ride in them.
+            if (box.Type is "ftyp" or "styp" && box.End - box.Start - box.Header > MaxBrandsPayload)
+                throw Fail();
             boxes.Add(box);
             pos = box.End;
         }
 
         if (boxes.Count == 0 || boxes[0].Type != "ftyp" || !boxes.Any(x => x.Type == "moov"))
             throw Fail();
-        var output = b.AsSpan(0, pos).ToArray();
+        return (boxes, pos);
+    }
+
+    /// <summary>An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof; others become free.</summary>
+    private static List<(long Start, long End)> KeptMdats(byte[] output, List<Box> boxes, List<long> offsets)
+    {
+        offsets.Sort();
+        var regions = new List<(long Start, long End)>();
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            if (box.Type != "mdat")
+                continue;
+            var data = box.Start + box.Header;
+            int lo = 0, hi = offsets.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) >>> 1;
+                if (offsets[mid] < data)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+
+            var referenced = (i > 0 && boxes[i - 1].Type == "moof") || (lo < offsets.Count && offsets[lo] < box.End);
+            if (referenced)
+                regions.Add((data, box.End));
+            else
+                Neutralise(output, box, true);
+        }
+
+        return regions;
+    }
+
+    /// <summary>A video track must say how big it is, in tkhd and in its sample entry (what decoders use), and be H.264 or HEVC.</summary>
+    private static VideoStream VideoTrack(byte[] output, Track t, Sizes sizes)
+    {
+        if (t.Tkhd is not { W: > 0, H: > 0 } || t.Entries.Count == 0)
+            throw Fail();
+        foreach (var e in t.Entries)
+        {
+            if (e.W == 0 || e.H == 0)
+                throw Fail();
+            if (!Mp4VisualEntries.Contains(e.Type))
+                sizes.Add(e.W, e.H);
+        }
+
+        return VideoStreamOf(output, t.Entries, sizes);
+    }
+
+    /// <summary>
+    /// A vide track's stream; for any other track, the stream its picture sample entries describe, if
+    /// any: a decoder takes the codec from the entry, whatever the handler (ffmpeg makes any non-audio
+    /// track with an avc1 entry a video stream), so those are checked the same.
+    /// </summary>
+    private static VideoStream? TrackVideo(byte[] output, Track t, Sizes sizes)
+    {
+        if (t.Handler == "vide")
+            return VideoTrack(output, t, sizes);
+        var pictures = t.Entries.Where(e => Mp4VisualEntries.Contains(e.Type)).ToList();
+        return pictures.Count > 0 ? VideoStreamOf(output, pictures, sizes) : null;
+    }
+
+    /// <summary>Sizes from tkhd and every picture sample entry; a video track must state both, and its stream is checked.</summary>
+    private static void Mp4Tracks(byte[] output, List<Track> tracks, Sizes sizes)
+    {
+        var videoTracks = 0;
+        foreach (var t in tracks)
+        {
+            t.Metadata = Mp4MetadataHandlers.Contains(t.Handler) || t.Entries.Any(e => Mp4MetadataEntries.Contains(e.Type));
+            if (t.Tkhd is { W: > 0, H: > 0 } tkhd)
+                sizes.Add(tkhd);
+
+            // Every picture sample entry is checked, whatever the track's handler says.
+            foreach (var e in t.Entries)
+            {
+                if (Mp4VisualEntries.Contains(e.Type) && e.W > 0 && e.H > 0)
+                    sizes.Add(e.W, e.H);
+            }
+
+            if (t.Handler == "vide")
+                videoTracks++;
+            t.Video = TrackVideo(output, t, sizes);
+        }
+
+        if (videoTracks == 0)
+            throw new NoVideoException();
+    }
+
+    private static Parsed ParseMp4(byte[] b, bool allowMetadataTracks, long maxSamples)
+    {
+        var (boxes, end) = Mp4TopLevel(b);
+        var output = b.AsSpan(0, end).ToArray();
         var state = new Mp4State { MaxSamples = maxSamples };
         foreach (var box in boxes)
         {
@@ -1276,74 +1778,27 @@ public static class StructuralSanitizer
                 WalkMp4Container(output, box.Start + box.Header, box.End, 1, state, null, box.Type);
         }
 
-        // An mdat is kept when a chunk offset points into it, or when it follows a fragment's moof.
-        state.Offsets.Sort();
-        var kept = new bool[boxes.Count];
+        var regions = KeptMdats(output, boxes, state.Offsets);
+        var sizes = new Sizes();
+        Mp4Tracks(output, state.Tracks, sizes);
+        var scan = new SampleScan { Output = output, Sizes = sizes, Regions = regions, AllowMetadata = allowMetadataTracks };
+        var mdatBytes = regions.Sum(r => r.End - r.Start);
+        foreach (var t in state.Tracks)
+            TableSamples(scan, t, mdatBytes);
         for (var i = 0; i < boxes.Count; i++)
         {
-            var box = boxes[i];
-            if (box.Type != "mdat")
+            if (boxes[i].Type != "moof")
                 continue;
-            if (i > 0 && boxes[i - 1].Type == "moof")
-            {
-                kept[i] = true;
-                continue;
-            }
-
-            var dataStart = box.Start + box.Header;
-            int lo = 0, hi = state.Offsets.Count;
-            while (lo < hi)
-            {
-                var mid = (lo + hi) >>> 1;
-                if (state.Offsets[mid] < dataStart)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-
-            kept[i] = lo < state.Offsets.Count && state.Offsets[lo] < box.End;
-            if (!kept[i])
-                Neutralise(output, box, true);
+            (long, long)? mdat = i + 1 < boxes.Count && boxes[i + 1].Type == "mdat" ? (boxes[i + 1].Start + boxes[i + 1].Header, boxes[i + 1].End) : null;
+            FragmentSamples(scan, state, boxes[i], mdat);
         }
-
-        var sizes = new Sizes();
-        var videoTracks = 0;
-        var metadata = new List<Track>();
-        foreach (var t in state.Tracks)
-        {
-            if (Mp4MetadataHandlers.Contains(t.Handler) || t.Entries.Any(e => Mp4MetadataEntries.Contains(e.Type)))
-                metadata.Add(t);
-            if (t.Tkhd is { W: > 0, H: > 0 } tkhd)
-                sizes.Add(tkhd);
-
-            // Every picture sample entry is checked, whatever the track's handler says.
-            foreach (var e in t.Entries)
-            {
-                if (Mp4VisualEntries.Contains(e.Type) && e.W > 0 && e.H > 0)
-                    sizes.Add(e.W, e.H);
-            }
-
-            if (t.Handler != "vide")
-                continue;
-
-            // A video track must say how big it is, in tkhd and in its sample entry (what decoders use).
-            videoTracks++;
-            if (t.Tkhd is not { W: > 0, H: > 0 } || t.Entries.Count == 0)
-                throw Fail();
-            foreach (var e in t.Entries)
-            {
-                if (e.W == 0 || e.H == 0)
-                    throw Fail();
-                if (!Mp4VisualEntries.Contains(e.Type))
-                    sizes.Add(e.W, e.H);
-            }
-        }
-
-        if (videoTracks == 0)
-            throw new NoVideoException();
 
         // GPS and sensor readings live in the metadata tracks' samples: zero them, or refuse the file.
-        var metadataTrack = metadata.Count > 0 && !allowMetadataTracks && !ZeroMetadataSamples(output, boxes, kept, state.Tracks, metadata);
+        var hasMetadata = state.Tracks.Any(t => t.Metadata);
+        var fragmented = boxes.Any(x => x.Type == "moof");
+        var metadataTrack = hasMetadata && !allowMetadataTracks && !MetadataZeroable(scan, fragmented);
+        if (!metadataTrack)
+            ZeroUncovered(output, regions, scan.Kept);
         return new Parsed(output, sizes, 1, metadataTrack);
     }
 

@@ -388,7 +388,7 @@ public static class SampleFiles
         FileKind.Gif => 26,
         FileKind.Webp => 30,
         FileKind.Webm => 61,
-        FileKind.Mp4 => 316,
+        FileKind.Mp4 => 339,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -482,31 +482,35 @@ public static class SampleFiles
     private static void BuildMp4(Writer w, int size)
     {
         void Box(int at, int length, string type) { w.Be32(at, length); w.Ascii(type, at + 4); }
-        // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1, stco -> mdat), mdat.
+        // ftyp, moov > trak (tkhd 1x1, mdia > hdlr vide, minf > stbl > stsd avc1 1x1 with an avcC
+        // holding a 16x16 SPS, stco -> mdat), then an mdat of zeros: it holds no samples, and the
+        // sanitizer zeroes the bytes no sample covers.
         Box(0, 20, "ftyp");
         w.Ascii("isom", 8).Be32(12, 0x200).Ascii("isom", 16);
-        Box(20, 287, "moov");
-        Box(28, 279, "trak");
+        Box(20, 310, "moov");
+        Box(28, 302, "trak");
         Box(36, 92, "tkhd");
         w.Data[47] = 3;
         foreach (var (at, v) in new[] { (84, 0x10000), (100, 0x10000), (116, 0x40000000), (120, 0x10000), (124, 0x10000) })
             w.Be32(at, v);
-        Box(128, 179, "mdia");
+        Box(128, 202, "mdia");
         Box(136, 33, "hdlr");
         w.Ascii("vide", 152);
-        Box(169, 138, "minf");
-        Box(177, 130, "stbl");
-        Box(185, 102, "stsd");
+        Box(169, 161, "minf");
+        Box(177, 153, "stbl");
+        Box(185, 125, "stsd");
         w.Be32(197, 1);
         // avc1 sample entry: data reference index, width, height, frame count, depth, pre_defined.
-        Box(201, 86, "avc1");
+        Box(201, 109, "avc1");
         foreach (var (at, v) in new[] { (215, 1), (233, 1), (235, 1), (249, 1), (283, 0x18), (285, 0xFFFF) })
             w.Be16(at, (ushort)v);
         w.Be32(237, 0x480000).Be32(241, 0x480000);
-        Box(287, 20, "stco");
-        w.Be32(299, 1).Be32(303, 315);
-        Box(307, size - 307, "mdat");
-        w.Fill(315, size);
+        // avcC: version 1, baseline level 5.2, 4-byte NAL lengths, one SPS (16x16), no PPS.
+        Box(287, 23, "avcC");
+        w.Bytes(295, 1, 0x42, 0xC0, 0x34, 0xFF, 0xE1, 0, 6, 0x67, 0x42, 0xC0, 0x34, 0xDA, 0x79, 0);
+        Box(310, 20, "stco");
+        w.Be32(322, 1).Be32(326, 338);
+        Box(330, size - 330, "mdat");
     }
 
     private readonly struct Writer
