@@ -45,6 +45,10 @@
       "count": 2,
       "because": "Java port, written before the gate: FeedbackLimits.Builder setters and the content-equality overrides of records holding byte[] are boilerplate Java requires, nothing to extract; the ImageParsers/VideoParsers clones are known debt, split with their complexity"
     },
+    "java/earful-core/src/main/java/dev/earful/ReportEvents.java <-> java/earful-core/src/main/java/dev/earful/ReportEvents.java": {
+      "count": 1,
+      "because": "ReportEvents: the created and status_changed payloads are different fields put in the contract's order; with identifiers ignored, two runs of map puts look alike. Their shared start (reportId, shortRef) is already one function."
+    },
     "java/earful-core/src/main/java/dev/earful/VideoParsers.java <-> java/earful-core/src/main/java/dev/earful/VideoParsers.java": {
       "count": 2,
       "because": "Java port, written before the gate: FeedbackLimits.Builder setters and the content-equality overrides of records holding byte[] are boilerplate Java requires, nothing to extract; the ImageParsers/VideoParsers clones are known debt, split with their complexity"
