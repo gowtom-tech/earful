@@ -26,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
     private static final long serialVersionUID = 1L;
 
+    private static final System.Logger LOG = System.getLogger(FeedbackServlet.class.getName());
+
     private static final String NOSNIFF = "nosniff";
     private static final String JSON = "application/json";
     private static final String MULTIPART = "multipart/form-data";
@@ -119,8 +121,9 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
                 return;
             }
         } catch (RuntimeException e) {
-            response.setStatus(500);
-            return;
+            // The report was not stored (the visitor can retry): logged, never silent.
+            LOG.log(System.Logger.Level.ERROR, "Feedback report could not be stored", e);
+            writeProblem(response, 500, null);
         }
     }
 
@@ -145,14 +148,12 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
     private byte[] readBoundedBody(jakarta.servlet.http.HttpServletRequest request)
             throws IOException {
         long maxBytes = service.limits().maxRequestBytes();
-        @org.jspecify.annotations.Nullable
-        Integer cl =
-                request.getContentLengthLong() >= 0 ? (int) request.getContentLengthLong() : null;
-        if (cl != null && cl > maxBytes) {
+        long cl = request.getContentLengthLong(); // -1 when unknown (chunked)
+        if (cl > maxBytes) {
             throw new BodyTooLargeException();
         }
         long total = 0;
-        int bufSize = Math.min(cl != null ? cl : 8192, (int) Math.min(maxBytes, 65536));
+        int bufSize = (int) Math.min(cl >= 0 ? cl : 8192, Math.min(maxBytes, 65536));
         java.io.ByteArrayOutputStream out =
                 new java.io.ByteArrayOutputStream(Math.max(bufSize, 256));
         byte[] buf = new byte[8192];
@@ -258,7 +259,7 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
     private static void writeProblem(
             jakarta.servlet.http.HttpServletResponse response,
             int status,
-            Map<String, List<String>> errors)
+            @Nullable Map<String, List<String>> errors)
             throws IOException {
         ProblemWriter.write(response, status, PROBLEM_TITLES.getOrDefault(status, ""), errors);
     }

@@ -3,6 +3,7 @@ package dev.earful.servlet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -52,60 +53,16 @@ public final class MultipartForm {
         if (contentType == null) {
             return null;
         }
-        int idx = indexOfIgnoreCase(contentType, "boundary=");
-        if (idx < 0) {
+        String value;
+        try {
+            value = HeaderParameters.of(contentType).get("boundary");
+        } catch (MalformedRequestException e) {
             return null;
         }
-        String value = parseBoundaryValue(contentType, idx + 9);
         if (value == null || value.isEmpty() || value.length() > 70) {
             return null;
         }
         return value;
-    }
-
-    private static @Nullable String parseBoundaryValue(String ct, int valueStart) {
-        if (valueStart >= ct.length()) {
-            return null;
-        }
-        if (ct.charAt(valueStart) == '"') {
-            int close = ct.indexOf('"', valueStart + 1);
-            if (close < 0) {
-                return null;
-            }
-            return ct.substring(valueStart + 1, close);
-        }
-        int end = valueStart;
-        while (end < ct.length()) {
-            char c = ct.charAt(end);
-            if (c == ';' || c == ',') {
-                break;
-            }
-            end++;
-        }
-        return ct.substring(valueStart, end);
-    }
-
-    private static int indexOfIgnoreCase(String s, String sub) {
-        return indexOfIgnoreCase(s, sub, 0);
-    }
-
-    private static int indexOfIgnoreCase(String s, String sub, int from) {
-        int slen = s.length();
-        int clen = sub.length();
-        for (int i = from; i <= slen - clen; i++) {
-            boolean match = true;
-            for (int j = 0; j < clen; j++) {
-                if (Character.toLowerCase(s.charAt(i + j))
-                        != Character.toLowerCase(sub.charAt(j))) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     // -----------------------------------------------------------------------
@@ -160,6 +117,8 @@ public final class MultipartForm {
 
         int headerStart = initialHeaderStart;
         int scanPos = headerStart;
+        // Every part counts, named or not: nameless parts cost parsing too.
+        int seen = 0;
 
         while (scanPos < len) {
             int nextDelim = scanDelimiter(body, scanPos, len, prefix, delimBytes);
@@ -172,6 +131,7 @@ public final class MultipartForm {
                 if (!hasCrlfAt(body, dataEnd)) {
                     dataEnd = nextDelim;
                 }
+                countPart(++seen);
                 parseOnePart(body, parts, headerStart, dataEnd);
                 break;
             }
@@ -179,6 +139,7 @@ public final class MultipartForm {
                 scanPos = nextDelim + delimBytes.length;
                 continue;
             }
+            countPart(++seen);
             parseOnePart(body, parts, headerStart, nextDelim - 2);
             headerStart = afterD + 2;
             scanPos = headerStart;
@@ -233,9 +194,12 @@ public final class MultipartForm {
         Part parsed = parseHeadersAndData(body, headerStart, headerEnd, headerEnd, dataEnd);
         if (parsed != null) {
             parts.add(parsed);
-            if (parts.size() > MAX_PARTS) {
-                throw new MalformedRequestException("too many parts");
-            }
+        }
+    }
+
+    private static void countPart(int seen) {
+        if (seen > MAX_PARTS) {
+            throw new MalformedRequestException("too many parts");
         }
     }
 
@@ -280,23 +244,17 @@ public final class MultipartForm {
         if (header == null) {
             return null;
         }
-        String value = header.trim();
-        int semi = value.indexOf(';');
-        String typePart;
-        if (semi >= 0) {
-            typePart = value.substring(0, semi).trim();
-        } else {
-            typePart = value;
-        }
-        if (!"form-data".equalsIgnoreCase(typePart)) {
+        if (!"form-data".equalsIgnoreCase(HeaderParameters.value(header))) {
             return null;
         }
-        String params = semi >= 0 ? value.substring(semi + 1) : "";
-        @Nullable String name = parseParam(params, "name");
-        if (name == null) {
+        Map<String, String> params = HeaderParameters.of(header);
+        String name = params.get("name");
+        if (name == null || name.isEmpty()) {
             return null;
         }
-        @Nullable String filename = parseParam(params, "filename");
+        // filename* (RFC 5987) also makes it a file; its name is never used.
+        String filename =
+                params.containsKey("filename") ? params.get("filename") : params.get("filename*");
         return new ContentDisposition(name, filename);
     }
 
@@ -309,46 +267,6 @@ public final class MultipartForm {
             this.name = name;
             this.filename = filename;
         }
-    }
-
-    private static @Nullable String parseParam(String params, String paramName) {
-        String search = paramName + "=";
-        int idx = 0;
-        @Nullable String found = null;
-        boolean done = false;
-        while (!done && idx < params.length()) {
-            int searchIdx = indexOfIgnoreCase(params, search, idx);
-            if (searchIdx < 0) {
-                done = true;
-            } else {
-                int valueStart = searchIdx + search.length();
-                if (valueStart >= params.length()) {
-                    done = true;
-                } else {
-                    String value = extractParamValue(params, valueStart);
-                    if (!("name".equals(paramName) && value.isEmpty())) {
-                        found = value;
-                    }
-                    done = true;
-                }
-            }
-        }
-        return found;
-    }
-
-    private static String extractParamValue(String params, int valueStart) {
-        if (params.charAt(valueStart) == '"') {
-            int closeQuote = params.indexOf('"', valueStart + 1);
-            if (closeQuote < 0) {
-                throw new MalformedRequestException("unterminated quote");
-            }
-            return params.substring(valueStart + 1, closeQuote);
-        }
-        int end = params.indexOf(';', valueStart);
-        if (end < 0) {
-            return params.substring(valueStart).trim();
-        }
-        return params.substring(valueStart, end).trim();
     }
 
     private static @Nullable String parseContentType(byte[] body, int headerStart, int headerEnd) {

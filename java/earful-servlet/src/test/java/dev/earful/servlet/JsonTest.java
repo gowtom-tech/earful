@@ -2,7 +2,6 @@ package dev.earful.servlet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -22,8 +21,8 @@ class JsonTest {
                         Map.of(
                                 "a",
                                 List.of(
-                                        new BigDecimal("1"),
-                                        new BigDecimal("-2.5e3"),
+                                        new Json.Num("1"),
+                                        new Json.Num("-2.5e3"),
                                         true,
                                         false,
                                         Json.NULL,
@@ -31,7 +30,7 @@ class JsonTest {
                                         Map.of(),
                                         List.of())));
         assertThat(parsed("\"top\"")).isEqualTo("top");
-        assertThat(parsed("0")).isEqualTo(BigDecimal.ZERO);
+        assertThat(parsed("0")).isEqualTo(new Json.Num("0"));
     }
 
     @Test
@@ -45,7 +44,7 @@ class JsonTest {
         Object value = parsed("{\"b\":1,\"a\":2,\"b\":3}");
         assertThat(value).isInstanceOf(LinkedHashMap.class);
         assertThat(new ArrayList<Object>(((Map<?, ?>) value).keySet())).containsExactly("b", "a");
-        assertThat(((Map<?, ?>) value).get("b")).isEqualTo(new BigDecimal("3"));
+        assertThat(((Map<?, ?>) value).get("b")).isEqualTo(new Json.Num("3"));
     }
 
     @Test
@@ -68,7 +67,6 @@ class JsonTest {
                         ".5",
                         "+1",
                         "1e",
-                        "1e99999999999",
                         "tru",
                         "nul",
                         "True",
@@ -89,6 +87,20 @@ class JsonTest {
         assertThat(Json.parse("[".repeat(Json.MAX_DEPTH + 2) + "]".repeat(Json.MAX_DEPTH + 2)))
                 .isEmpty();
         assertThat(Json.parse("[".repeat(100_000))).isEmpty();
+    }
+
+    /**
+     * The review's CPU file: a number of a million digits took 28 s as a BigDecimal (and grows with
+     * the square of its length); read as text it is linear.
+     */
+    @Test
+    void reads_a_huge_number_in_linear_time() {
+        String body = "{\"message\":\"hi\",\"n\":1" + "7".repeat(2_000_000) + "e99999999999}";
+        Object value =
+                org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                        java.time.Duration.ofSeconds(2), () -> parsed(body));
+        assertThat(((Map<?, ?>) value).get("message")).isEqualTo("hi");
+        assertThat(Json.write(parsed("[1e99999999999]"))).isEqualTo("[1e99999999999]");
     }
 
     @Test

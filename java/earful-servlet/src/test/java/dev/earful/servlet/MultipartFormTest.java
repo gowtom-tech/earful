@@ -68,6 +68,8 @@ class MultipartFormTest {
                 "multipart/form-data; boundary=abc|abc",
                 "multipart/form-data; boundary=\"a b;c\"|a b;c",
                 "Multipart/Form-Data; charset=utf-8; BOUNDARY=xyz|xyz",
+                "multipart/form-data; xboundary=no; boundary=yes|yes",
+                "multipart/form-data;boundary=tight|tight",
                 "multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW|----WebKitFormBoundary7MA4YWxkTrZu0gW",
             })
     void reads_the_boundary(String contentType, String expected) {
@@ -82,10 +84,58 @@ class MultipartFormTest {
                 "multipart/form-data; boundary=",
                 "multipart/form-data; boundary=\"\"",
                 "multipart/form-data; boundary=\"unterminated",
+                "multipart/form-data; xboundary=abc",
                 "multipart/form-data; boundary=12345678901234567890123456789012345678901234567890123456789012345678901",
             })
     void refuses_a_missing_or_unusable_boundary(@Nullable String contentType) {
         assertThat(MultipartForm.boundary(contentType)).isNull();
+    }
+
+    private static byte[] part(String disposition, String data) {
+        return concat(
+                ascii("--" + B + "\r\nContent-Disposition: " + disposition + "\r\n\r\n"),
+                ascii(data),
+                ascii("\r\n"));
+    }
+
+    private static MultipartForm.Part only(String disposition) {
+        List<MultipartForm.Part> parts =
+                MultipartForm.parse(concat(part(disposition, "x"), end()), B);
+        assertThat(parts).hasSize(1);
+        return parts.get(0);
+    }
+
+    @Test
+    void counts_nameless_parts_against_the_limit() {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (int i = 0; i <= MultipartForm.MAX_PARTS; i++) {
+            body.writeBytes(ascii("--" + B + "\r\nX-Nothing: here\r\n\r\nx\r\n"));
+        }
+        body.writeBytes(end());
+        assertThatThrownBy(() -> MultipartForm.parse(body.toByteArray(), B))
+                .isInstanceOf(MalformedRequestException.class);
+    }
+
+    @Test
+    void reads_parameters_by_their_exact_name_in_any_order() {
+        // The review's cases: name= inside filename= or xname= is not the name.
+        MultipartForm.Part file = only("form-data; filename=\"s.png\"; name=\"files\"");
+        assertThat(file.name()).isEqualTo("files");
+        assertThat(file.filename()).isEqualTo("s.png");
+        MultipartForm.Part note = only("form-data; xname=\"message\"; name=\"note\"");
+        assertThat(note.name()).isEqualTo("note");
+        assertThat(note.isFile()).isFalse();
+        assertThat(only("form-data; NAME=\"files\"; FileName=\"a.png\"").isFile()).isTrue();
+        assertThat(only("form-data; name=files; filename=a.png").filename()).isEqualTo("a.png");
+    }
+
+    @Test
+    void reads_quoted_values_with_semicolons_and_escapes() {
+        MultipartForm.Part p = only("form-data; name=\"a;b\"; filename=\"q\\\"x.png\"");
+        assertThat(p.name()).isEqualTo("a;b");
+        assertThat(p.filename()).isEqualTo("q\"x.png");
+        assertThat(only("form-data; name=\"files\"; filename*=UTF-8''%C3%A9.png").isFile())
+                .isTrue();
     }
 
     @Test

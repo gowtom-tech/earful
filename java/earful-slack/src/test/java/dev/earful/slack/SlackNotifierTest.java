@@ -143,16 +143,22 @@ class SlackNotifierTest {
     }
 
     @Test
-    void throws_on_a_malformed_url_without_the_url() {
-        String malformed = "https://hooks.slack.test/services/SECRET TOKEN";
-        assertThatThrownBy(
-                        () ->
-                                SlackNotifier.builder(malformed)
-                                        .build()
-                                        .send(SlackPayloadTest.notification()))
-                .isInstanceOf(IOException.class)
-                .hasNoCause()
-                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("SECRET", "/services/"));
+    void refuses_a_malformed_url_when_built_without_showing_it() {
+        for (String malformed :
+                new String[] {
+                    "https://hooks.slack.test/services/SECRET TOKEN",
+                    "https://hooks_slack.test/services/SECRET-TOKEN",
+                    "https:/services/SECRET-TOKEN",
+                    "ftp://hooks.slack.test/services/SECRET-TOKEN",
+                    "hooks.slack.test/services/SECRET-TOKEN"
+                }) {
+            assertThatThrownBy(() -> SlackNotifier.builder(malformed).build())
+                    .as(malformed)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasNoCause()
+                    .satisfies(
+                            e -> assertThat(e.getMessage()).doesNotContain("SECRET", "/services/"));
+        }
     }
 
     @Test

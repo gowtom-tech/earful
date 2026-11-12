@@ -1,6 +1,5 @@
 package dev.earful.servlet;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,8 +11,8 @@ import org.jspecify.annotations.Nullable;
  * Strict JSON (RFC 8259) for the servlets' small request and response bodies, so the module needs
  * no JSON library and cannot clash with the application's Jackson version. {@link #parse} gives
  * {@code Map<String, Object>} (insertion order, the last of duplicate keys wins), {@code
- * List<Object>}, {@code String}, {@link BigDecimal}, {@code Boolean} and {@link #NULL}; {@link
- * #write} writes the same kinds, plus any {@link Number} and Java {@code null}.
+ * List<Object>}, {@code String}, {@link Num}, {@code Boolean} and {@link #NULL}; {@link #write}
+ * writes the same kinds, plus any {@link Number} and Java {@code null}.
  */
 final class Json {
     /** JSON {@code null} inside a parsed value. */
@@ -23,6 +22,14 @@ final class Json {
 
     /** JSON {@code null} inside a parsed value. */
     static final Null NULL = Null.NULL;
+
+    /**
+     * A JSON number, as its text. Never converted: the servlets use no numbers, and converting a
+     * number of a million digits (BigDecimal) takes the CPU minutes.
+     *
+     * @param text the number exactly as written, e.g. {@code -2.5e3}
+     */
+    record Num(String text) {}
 
     /**
      * Deeper nesting than any real body; bounds the recursion so input cannot exhaust the stack.
@@ -58,6 +65,8 @@ final class Json {
             string(out, s);
         } else if (value instanceof Boolean || value instanceof Number) {
             out.append(value);
+        } else if (value instanceof Num number) {
+            out.append(number.text());
         } else if (value instanceof Map<?, ?> map) {
             object(out, map);
         } else if (value instanceof List<?> list) {
@@ -122,11 +131,7 @@ final class Json {
         private static final long serialVersionUID = 1L;
 
         Malformed() {
-            this(null);
-        }
-
-        Malformed(@Nullable Throwable cause) {
-            super(null, cause, false, false);
+            super(null, null, false, false);
         }
     }
 
@@ -285,7 +290,8 @@ final class Json {
             return (char) value;
         }
 
-        private BigDecimal number() throws Malformed {
+        /** A number's syntax, checked in one pass over its text. */
+        private Num number() throws Malformed {
             int start = pos;
             skip('-');
             if (!skip('0')) {
@@ -300,11 +306,7 @@ final class Json {
                 }
                 digits();
             }
-            try {
-                return new BigDecimal(s.substring(start, pos));
-            } catch (NumberFormatException e) { // an exponent beyond an int
-                throw new Malformed(e);
-            }
+            return new Num(s.substring(start, pos));
         }
 
         private boolean skip(char c) {

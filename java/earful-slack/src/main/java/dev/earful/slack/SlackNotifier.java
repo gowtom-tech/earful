@@ -4,6 +4,7 @@ import dev.earful.FeedbackNotification;
 import dev.earful.Notifier;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -15,19 +16,19 @@ import org.jspecify.annotations.Nullable;
  * webhook post; the message says how many were not shown. An unset webhook URL skips the post (and
  * logs that it did); a refused or failed post throws, and the service logs and counts it without
  * affecting the visitor, because the report is already stored. The webhook URL is the credential,
- * so it never appears in an exception or a log line.
+ * so it never appears in an exception or a log line; it is checked when the notifier is built.
  */
 public final class SlackNotifier implements Notifier {
     private static final System.Logger LOG = System.getLogger(SlackNotifier.class.getName());
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
 
     private final HttpClient httpClient;
-    private final @Nullable String webhookUrl;
+    private final @Nullable URI webhook;
     private final Duration timeout;
 
-    private SlackNotifier(HttpClient httpClient, @Nullable String webhookUrl, Duration timeout) {
+    private SlackNotifier(HttpClient httpClient, @Nullable URI webhook, Duration timeout) {
         this.httpClient = httpClient;
-        this.webhookUrl = webhookUrl;
+        this.webhook = webhook;
         this.timeout = timeout;
     }
 
@@ -58,33 +59,25 @@ public final class SlackNotifier implements Notifier {
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Override
     public void send(FeedbackNotification notification) throws Exception {
-        String url = webhookUrl == null ? null : webhookUrl.trim();
-        if (url == null || url.isEmpty()) {
+        URI uri = webhook;
+        if (uri == null) {
             LOG.log(
                     System.Logger.Level.INFO,
                     "Slack notification skipped (no webhook URL) for {0}",
                     notification.reportId());
             return;
         }
-
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (IllegalArgumentException e) {
-            throw new IOException(
-                    "Slack notification could not be sent (the webhook URL is malformed)");
-        }
-        String body = SlackPayload.build(notification);
-        HttpRequest request =
-                HttpRequest.newBuilder()
-                        .uri(uri)
-                        .timeout(timeout)
-                        .header("Content-Type", "application/json; charset=utf-8")
-                        .POST(HttpRequest.BodyPublishers.ofString(body))
-                        .build();
-
         HttpResponse<String> response;
         try {
+            HttpRequest request =
+                    HttpRequest.newBuilder()
+                            .uri(uri)
+                            .timeout(timeout)
+                            .header("Content-Type", "application/json; charset=utf-8")
+                            .POST(
+                                    HttpRequest.BodyPublishers.ofString(
+                                            SlackPayload.build(notification)))
+                            .build();
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException | IllegalArgumentException e) {
             throw new IOException(
@@ -121,12 +114,41 @@ public final class SlackNotifier implements Notifier {
             return this;
         }
 
-        /** The notifier. */
+        /**
+         * The notifier.
+         *
+         * @throws IllegalArgumentException when the URL is set but is not an absolute http(s) URL
+         *     with a host; the message never contains the URL
+         */
         public SlackNotifier build() {
             return new SlackNotifier(
                     httpClient == null ? HttpClient.newHttpClient() : httpClient,
-                    webhookUrl,
+                    webhook(webhookUrl),
                     timeout);
+        }
+
+        /** The URL checked once, here: null when unset. */
+        private static @Nullable URI webhook(@Nullable String url) {
+            String trimmed = url == null ? "" : url.trim();
+            if (trimmed.isEmpty()) {
+                return null;
+            }
+            URI uri;
+            try {
+                uri = new URI(trimmed);
+            } catch (URISyntaxException e) {
+                uri = null;
+            }
+            String scheme = uri == null || uri.getScheme() == null ? "" : uri.getScheme();
+            if (uri == null
+                    || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null
+                    || uri.getHost().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "The Slack webhook URL must be an absolute https URL with a host (not shown"
+                                + " here: it is a secret)");
+            }
+            return uri;
         }
     }
 }
