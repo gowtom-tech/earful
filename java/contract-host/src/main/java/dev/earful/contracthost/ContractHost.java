@@ -14,6 +14,7 @@ import dev.earful.RateLimiter;
 import dev.earful.StoredFile;
 import dev.earful.TokenBucketRateLimiter;
 import dev.earful.servlet.FeedbackServlet;
+import dev.earful.servlet.TriageServlet;
 import dev.earful.testing.MemoryFeedbackStore;
 import dev.earful.testing.MemoryFileStore;
 import dev.earful.testing.RecordingNotifier;
@@ -144,6 +145,17 @@ public class ContractHost {
                 "/feedback-challenged",
                 b -> b.challenge((token, ip) -> "pass".equals(token)),
                 null);
+    }
+
+    /** The triage API over the same store and files, with the one token the suite uses. */
+    @Bean
+    ServletRegistrationBean<TriageServlet> triage() {
+        TriageServlet servlet =
+                TriageServlet.builder(store).files(files).token("contract-token").build();
+        ServletRegistrationBean<TriageServlet> bean =
+                new ServletRegistrationBean<>(servlet, "/triage/*");
+        bean.setName("triage");
+        return bean;
     }
 
     /** Forgets everything and resets the rate limits. */
