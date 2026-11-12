@@ -4,5 +4,6 @@ rootProject.name = "earful-java"
 include("earful-core")
 include("earful-servlet")
 include("earful-postgres")
+include("earful-s3")
 include("earful-spring-boot")
 include("contract-host")
