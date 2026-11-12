@@ -508,6 +508,67 @@ class AttachmentPipelineTest {
         }
     }
 
+    /** A scanner that never answers until the test ends, like a stalled ClamAV. */
+    private static final class HangingScanner implements FileScanner {
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+
+        @Override
+        public String name() {
+            return "hanging";
+        }
+
+        @Override
+        public Verdict scan(AcceptedFile file) throws InterruptedException {
+            release.await();
+            return new Verdict(Status.CLEAN, null);
+        }
+    }
+
+    private FeedbackReport submitPastAHangingScanner(boolean failOpen) {
+        var store = new MemoryFeedbackStore();
+        var scanner = new HangingScanner();
+        var service =
+                FeedbackService.builder(store)
+                        .files(new MemoryFileStore())
+                        .dispatcher(NotificationDispatcher.INLINE)
+                        .attachments(
+                                new AttachmentOptions(true, false, false, failOpen, false)
+                                        .withScanTimeout(java.time.Duration.ofMillis(200)))
+                        .scanner(scanner)
+                        .logger(log)
+                        .build();
+        try {
+            return org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    java.time.Duration.ofSeconds(5),
+                    () -> submit(service, store, Samples.of(FileKind.PNG)));
+        } finally {
+            scanner.release.countDown();
+        }
+    }
+
+    @Test
+    void a_scanner_that_never_answers_withholds_the_file_after_the_timeout() {
+        FeedbackReport report = submitPastAHangingScanner(false);
+        assertThat(report.files()).isEmpty();
+        assertThat(log.lines).anyMatch(l -> l.getValue().contains("timed out"));
+    }
+
+    @Test
+    void a_scanner_that_never_answers_keeps_the_file_only_when_failing_open() {
+        assertThat(submitPastAHangingScanner(true).files()).hasSize(1);
+    }
+
+    @Test
+    void scans_time_out_after_30_seconds_by_default_and_never_after_zero() {
+        assertThat(AttachmentOptions.DEFAULT.scanTimeout())
+                .isEqualTo(java.time.Duration.ofSeconds(30));
+        assertThat(new AttachmentOptions(true, false, false, false, false).scanTimeout())
+                .isEqualTo(java.time.Duration.ofSeconds(30));
+        assertThatThrownBy(() -> AttachmentOptions.DEFAULT.withScanTimeout(java.time.Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static class FixedScanner implements FileScanner {
         private final Verdict verdict;
         final List<AcceptedFile> scanned = new ArrayList<>();

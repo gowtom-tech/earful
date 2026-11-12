@@ -167,6 +167,30 @@ public final class FeedbackService {
     }
 
     /**
+     * The scanner's verdict, or an error when it throws or takes longer than the scan timeout. The
+     * scan runs on its own virtual thread so that a stalled scanner (a ClamAV that never answers)
+     * cannot hold the request; it is interrupted and abandoned at the timeout.
+     */
+    private FileScanner.Verdict scanWithin(FileScanner current, AcceptedFile file) {
+        FutureTask<FileScanner.Verdict> scan = new FutureTask<>(() -> current.scan(file));
+        Thread.ofVirtual().name("earful-scan").start(scan);
+        Duration timeout = attachments.scanTimeout();
+        try {
+            return scan.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            scan.cancel(true);
+            return new FileScanner.Verdict(
+                    FileScanner.Status.ERROR, "timed out after " + timeout.toMillis() + " ms");
+        } catch (ExecutionException e) {
+            return new FileScanner.Verdict(FileScanner.Status.ERROR, String.valueOf(e.getCause()));
+        } catch (InterruptedException e) {
+            scan.cancel(true);
+            Thread.currentThread().interrupt();
+            return new FileScanner.Verdict(FileScanner.Status.ERROR, "interrupted");
+        }
+    }
+
+    /**
      * Whether the scanner lets the file through; one it cannot scan is withheld unless failing
      * open.
      */
@@ -175,12 +199,7 @@ public final class FeedbackService {
         if (current == null) {
             return true;
         }
-        FileScanner.Verdict verdict;
-        try {
-            verdict = current.scan(file);
-        } catch (Exception e) {
-            verdict = new FileScanner.Verdict(FileScanner.Status.ERROR, String.valueOf(e));
-        }
+        FileScanner.Verdict verdict = scanWithin(current, file);
         String where = "report " + id + ", file " + (file.index() + 1);
         return switch (verdict.status()) {
             case CLEAN -> true;
