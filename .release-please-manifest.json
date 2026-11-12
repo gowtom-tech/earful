@@ -15,5 +15,6 @@
   "packages/webhook": "0.2.6",
   "packages/amqp": "0.2.6",
   "packages/aws": "0.2.6",
-  "dotnet": "0.2.6"
+  "dotnet": "0.2.6",
+  "java": "0.2.6"
 }
