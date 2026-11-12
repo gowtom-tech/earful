@@ -1,8 +1,11 @@
 package dev.earful;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -547,39 +550,73 @@ final class VideoParsers {
     }
 
     // ---------- WebM helpers ----------
+    // WebM (EBML): cut to the Segment's size, or, for an unknown-size Segment (what browsers
+    // record), after the last element that belongs to it; replace Tags, Attachments and Chapters
+    // with Void elements of the same length. Only DocType "webm" with VP8 or VP9 video and Opus or
+    // Vorbis audio: every video frame's own size is checked, because a decoder allocates what the
+    // frame declares, whatever the track says.
 
     private static final long EBML_HEADER = 0x1A45DFA3L;
+    private static final long DOC_TYPE = 0x4282L;
     private static final long SEGMENT = 0x18538067L;
+    private static final long SEEK_HEAD = 0x114D9B74L;
     private static final long CLUSTER = 0x1F43B675L;
     private static final long TRACKS = 0x1654AE6BL;
     private static final long TAGS = 0x1254C367L;
     private static final long ATTACHMENTS = 0x1941A469L;
+    private static final long CHAPTERS = 0x1043A770L;
     private static final long VOID_ID = 0xEC;
     private static final long CRC32 = 0xBF;
     private static final long INFO = 0x1549A966L;
     private static final long TITLE = 0x7BA9L;
     private static final long DATE_UTC = 0x4461L;
     private static final long TRACK_ENTRY = 0xAEL;
+    private static final long TRACK_NUMBER = 0xD7L;
     private static final long TRACK_TYPE = 0x83L;
+    private static final long CODEC_ID = 0x86L;
+    private static final long CONTENT_ENCODINGS = 0x6D80L;
     private static final long VIDEO_ID = 0xE0L;
     private static final long PIXEL_WIDTH = 0xB0L;
     private static final long PIXEL_HEIGHT = 0xBAL;
+    private static final long SEEK = 0x4DBBL;
+    private static final long SIMPLE_BLOCK = 0xA3L;
+    private static final long BLOCK_GROUP = 0xA0L;
+    private static final long BLOCK = 0xA1L;
+    private static final long ENCRYPTED_BLOCK = 0xAFL;
+    private static final String VP8 = "V_VP8";
+
+    /**
+     * EBMLVersion, EBMLReadVersion, EBMLMaxIDLength, EBMLMaxSizeLength, DocType, DocTypeVersion,
+     * DocTypeReadVersion, Void, CRC-32.
+     */
+    private static final Set<Long> EBML_HEADER_CHILDREN =
+            Set.of(0x4286L, 0x42F7L, 0x42F2L, 0x42F3L, DOC_TYPE, 0x4287L, 0x4285L, VOID_ID, CRC32);
 
     private static final Set<Long> SEGMENT_CHILDREN =
             Set.of(
-                    0x114D9B74L,
+                    SEEK_HEAD,
                     INFO,
                     TRACKS,
                     CLUSTER,
                     0x1C53BB6BL,
                     ATTACHMENTS,
-                    0x1043A770L,
+                    CHAPTERS,
                     TAGS,
                     VOID_ID,
                     CRC32);
 
+    /**
+     * Timestamp, Position, PrevSize, SimpleBlock, BlockGroup, EncryptedBlock, SilentTracks, Void,
+     * CRC-32.
+     */
     private static final Set<Long> CLUSTER_CHILDREN =
             Set.of(0xE7L, 0xA7L, 0xABL, 0xA3L, 0xA0L, 0xAFL, 0x5854L, VOID_ID, CRC32);
+
+    /** SeekID (an element id, at most 4 bytes) and SeekPosition (at most 8 bytes). */
+    private static final Map<Long, Long> SEEK_FIELDS = Map.of(0x53ABL, 4L, 0x53ACL, 8L);
+
+    private static final Set<String> VIDEO_CODECS = Set.of(VP8, "V_VP9");
+    private static final Set<String> AUDIO_CODECS = Set.of("A_OPUS", "A_VORBIS");
 
     /** An EBML element. end == 0 means unknown size. */
     private static final class WebmElement {
@@ -670,47 +707,224 @@ final class VideoParsers {
         return v;
     }
 
-    /** Read video tracks. Returns count. */
-    private static int webmTracks(
-            byte[] b, WebmElement tracks, Sizes sizes, List<WebmElement> zero) {
-        int[] videoTracks = {0};
+    /**
+     * A short EBML string (DocType, CodecID) without its zero padding; anything over 32 bytes is
+     * none we accept.
+     */
+    private static String webmString(byte[] b, WebmElement e) {
+        if (e.end - e.data > 32) return "";
+        int start = (int) e.data;
+        int end = (int) e.end;
+        while (end > start && b[end - 1] == 0) end--;
+        return new String(b, start, end - start, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * A track a block may name: video frames are checked, audio frames are not.
+     *
+     * @param video whether it is a video track
+     * @param codec its CodecID
+     */
+    private record WebmTrack(boolean video, String codec) {}
+
+    private static final class WebmState {
+        final Sizes sizes = new Sizes();
+
+        /** Elements whose content is zeroed, length kept: Void, Info Title and DateUTC. */
+        final List<WebmElement> zero = new ArrayList<>();
+
+        /** Elements replaced with a Void of the same length: Tags, Attachments and Chapters. */
+        final List<WebmElement> voided = new ArrayList<>();
+
+        /**
+         * The tracks by TrackNumber, once Tracks has been read: a block before then is malformed.
+         */
+        @Nullable Map<Long, WebmTrack> tracks;
+
+        int videoTracks;
+    }
+
+    /**
+     * The EBML header holds its known fields and nothing else, and says DocType "webm" (not
+     * Matroska).
+     */
+    private static void webmHeader(byte[] b, WebmElement header, List<WebmElement> zero) {
+        String[] docType = {""};
+        children(
+                b,
+                header,
+                c -> {
+                    if (!EBML_HEADER_CHILDREN.contains(c.id)) throw fail();
+                    if (c.id == VOID_ID) zero.add(c);
+                    else if (c.id == DOC_TYPE) docType[0] = webmString(b, c);
+                });
+        if (!"webm".equals(docType[0])) throw fail();
+    }
+
+    /** A SeekHead holds Seek entries of a SeekID and a SeekPosition, and nothing else. */
+    private static void webmSeekHead(byte[] b, WebmElement seekHead, List<WebmElement> zero) {
+        children(
+                b,
+                seekHead,
+                seek -> {
+                    if (seek.id == VOID_ID) zero.add(seek);
+                    else if (seek.id != SEEK && seek.id != CRC32) throw fail();
+                    if (seek.id == SEEK) children(b, seek, field -> webmSeekField(field, zero));
+                });
+    }
+
+    private static void webmSeekField(WebmElement field, List<WebmElement> zero) {
+        if (field.id == VOID_ID) {
+            zero.add(field);
+        } else if (field.id != CRC32
+                && field.end - field.data > SEEK_FIELDS.getOrDefault(field.id, -1L)) {
+            throw fail();
+        }
+    }
+
+    /**
+     * Reads Tracks: every TrackEntry is a video track (TrackType 1 or a Video element) in VP8 or
+     * VP9, with a non-zero PixelWidth and PixelHeight, or an audio track in Opus or Vorbis; none
+     * may have ContentEncodings (compressed or encrypted frames would hide their headers).
+     */
+    private static void webmTracks(byte[] b, WebmElement tracks, WebmState s) {
+        if (s.tracks != null) throw fail();
+        Map<Long, WebmTrack> declared = new HashMap<>();
         children(
                 b,
                 tracks,
                 entry -> {
-                    if (entry.id == VOID_ID) zero.add(entry);
-                    if (entry.id != TRACK_ENTRY) return;
-
-                    long[] type = {0};
-                    WebmElement[] video = {null};
-                    children(
-                            b,
-                            entry,
-                            c -> {
-                                if (c.id == VOID_ID) zero.add(c);
-                                else if (c.id == TRACK_TYPE) type[0] = uint(b, c);
-                                else if (c.id == VIDEO_ID) video[0] = c;
-                            });
-
-                    if (type[0] != 1 && video[0] == null) return;
-                    videoTracks[0]++;
-                    WebmElement v = video[0];
-                    if (v == null) throw fail();
-
-                    long[] w = {0};
-                    long[] h = {0};
-                    children(
-                            b,
-                            v,
-                            field -> {
-                                if (field.id == VOID_ID) zero.add(field);
-                                else if (field.id == PIXEL_WIDTH) w[0] = uint(b, field);
-                                else if (field.id == PIXEL_HEIGHT) h[0] = uint(b, field);
-                            });
-                    if (w[0] == 0 || h[0] == 0) throw fail();
-                    sizes.add(w[0], h[0]);
+                    if (entry.id == VOID_ID) s.zero.add(entry);
+                    if (entry.id == TRACK_ENTRY) webmTrackEntry(b, entry, s, declared);
                 });
-        return videoTracks[0];
+        s.tracks = declared;
+    }
+
+    /** One TrackEntry, added to {@code declared} under its TrackNumber (non-zero, unique). */
+    private static void webmTrackEntry(
+            byte[] b, WebmElement entry, WebmState s, Map<Long, WebmTrack> declared) {
+        long[] type = {0};
+        long[] number = {0};
+        String[] codec = {""};
+        WebmElement[] video = {null};
+        children(
+                b,
+                entry,
+                c -> {
+                    if (c.id == VOID_ID) s.zero.add(c);
+                    else if (c.id == TRACK_TYPE) type[0] = uint(b, c);
+                    else if (c.id == TRACK_NUMBER) number[0] = uint(b, c);
+                    else if (c.id == CODEC_ID) codec[0] = webmString(b, c);
+                    else if (c.id == VIDEO_ID) video[0] = c;
+                    else if (c.id == CONTENT_ENCODINGS) throw fail();
+                });
+        boolean isVideo = type[0] == 1 || video[0] != null;
+        if (!(isVideo ? VIDEO_CODECS : AUDIO_CODECS).contains(codec[0])) throw fail();
+        if (isVideo) {
+            s.videoTracks++;
+            WebmElement v = video[0];
+            if (v == null) throw fail();
+            webmVideoSize(b, v, s);
+        }
+        if (number[0] == 0 || declared.containsKey(number[0])) throw fail();
+        declared.put(number[0], new WebmTrack(isVideo, codec[0]));
+    }
+
+    private static void webmVideoSize(byte[] b, WebmElement video, WebmState s) {
+        long[] w = {0};
+        long[] h = {0};
+        children(
+                b,
+                video,
+                field -> {
+                    if (field.id == VOID_ID) s.zero.add(field);
+                    else if (field.id == PIXEL_WIDTH) w[0] = uint(b, field);
+                    else if (field.id == PIXEL_HEIGHT) h[0] = uint(b, field);
+                });
+        if (w[0] == 0 || h[0] == 0) throw fail();
+        s.sizes.add(w[0], h[0]);
+    }
+
+    /**
+     * A block's track number: an EBML variable-size integer, marker bit removed. Returns {number,
+     * bytes}.
+     */
+    private static long[] webmTrackNumber(byte[] b, long at, long end) {
+        if (at >= end) throw fail();
+        int lead = b[(int) at] & 0xFF;
+        if (lead == 0) throw fail();
+        int length = 1;
+        while ((lead & (0x80 >>> (length - 1))) == 0) length++;
+        if (at + length > end) throw fail();
+        long value = lead & (0xFF >>> length);
+        for (int i = 1; i < length; i++) value = (value << 8) | (b[(int) at + i] & 0xFF);
+        return new long[] {value, length};
+    }
+
+    /**
+     * A SimpleBlock or a BlockGroup's Block: track number, 2-byte timecode, flags, then the frame.
+     * The track must be declared; a video frame is never laced, and the size it declares is
+     * checked.
+     */
+    private static void webmBlock(byte[] b, WebmElement block, WebmState s) {
+        Map<Long, WebmTrack> tracks = s.tracks;
+        if (tracks == null) throw fail();
+        long[] number = webmTrackNumber(b, block.data, block.end);
+        long flags = block.data + number[1] + 2;
+        if (flags >= block.end) throw fail();
+        WebmTrack track = tracks.get(number[0]);
+        if (track == null) throw fail();
+        if (!track.video()) return;
+        if (((b[(int) flags] >> 1) & 3) != 0) throw fail();
+        byte[] frame = Arrays.copyOfRange(b, (int) flags + 1, (int) block.end);
+        if (VP8.equals(track.codec())) {
+            VideoStreams.FrameSize size = VideoStreams.vp8FrameSize(frame);
+            if (size != null) s.sizes.add(size.width(), size.height());
+        } else {
+            for (VideoStreams.FrameSize size : VideoStreams.vp9FrameSizes(frame)) {
+                s.sizes.add(size.width(), size.height());
+            }
+        }
+    }
+
+    private static void webmClusterChild(byte[] b, WebmElement c, WebmState s) {
+        if (c.id == VOID_ID) {
+            s.zero.add(c);
+        } else if (c.id == SIMPLE_BLOCK) {
+            webmBlock(b, c, s);
+        } else if (c.id == ENCRYPTED_BLOCK) {
+            throw fail();
+        } else if (c.id == BLOCK_GROUP) {
+            children(
+                    b,
+                    c,
+                    g -> {
+                        if (g.id == BLOCK) webmBlock(b, g, s);
+                    });
+        }
+    }
+
+    private static void webmSegmentChild(byte[] b, WebmElement e, WebmState s) {
+        if (e.id == TAGS || e.id == ATTACHMENTS || e.id == CHAPTERS) {
+            s.voided.add(e);
+        } else if (e.id == VOID_ID) {
+            s.zero.add(e);
+        } else if (e.id == TRACKS) {
+            webmTracks(b, e, s);
+        } else if (e.id == SEEK_HEAD) {
+            webmSeekHead(b, e, s.zero);
+        } else if (e.id == INFO) {
+            children(
+                    b,
+                    e,
+                    c -> {
+                        if (c.id == TITLE || c.id == DATE_UTC || c.id == VOID_ID) {
+                            s.zero.add(c);
+                        }
+                    });
+        } else if (e.id == CLUSTER) {
+            children(b, e, c -> webmClusterChild(b, c, s));
+        }
     }
 
     private static byte[] voidElement(int length) {
@@ -730,6 +944,8 @@ final class VideoParsers {
     static Parsed webm(byte[] b) {
         WebmElement h = readElement(b, 0, b.length);
         if (h == null || h.id != EBML_HEADER || h.end == 0 || h.end > b.length) throw fail();
+        WebmState state = new WebmState();
+        webmHeader(b, h, state.zero);
 
         WebmElement segment = readElement(b, h.end, b.length);
         if (segment == null || segment.id != SEGMENT) throw fail();
@@ -737,11 +953,6 @@ final class VideoParsers {
         boolean known = segment.hasEnd();
         if (known && segment.end > b.length) throw fail();
         long limit = known ? segment.end : (long) b.length;
-
-        Sizes sizes = new Sizes();
-        List<WebmElement> voided = new ArrayList<>();
-        List<WebmElement> zero = new ArrayList<>();
-        int videoTracks = 0;
 
         long pos = segment.data;
         long cut = limit;
@@ -770,7 +981,7 @@ final class VideoParsers {
                     }
                     if (!CLUSTER_CHILDREN.contains(child.id)) break;
                     if (!child.hasEnd() || child.end > limit) throw fail();
-                    if (child.id == VOID_ID) zero.add(child);
+                    webmClusterChild(b, child, state);
                     q = child.end;
                 }
                 if (!stopped) pos = q;
@@ -779,48 +990,26 @@ final class VideoParsers {
 
             if (element.end > limit) throw fail();
 
-            if (element.id == TAGS || element.id == ATTACHMENTS) {
-                voided.add(element);
-            } else if (element.id == VOID_ID) {
-                zero.add(element);
-            } else if (element.id == TRACKS) {
-                videoTracks += webmTracks(b, element, sizes, zero);
-            } else if (element.id == INFO) {
-                children(
-                        b,
-                        element,
-                        c -> {
-                            if (c.id == TITLE || c.id == DATE_UTC || c.id == VOID_ID) {
-                                zero.add(c);
-                            }
-                        });
-            } else if (element.id == CLUSTER) {
-                children(
-                        b,
-                        element,
-                        c -> {
-                            if (c.id == VOID_ID) zero.add(c);
-                        });
-            }
+            webmSegmentChild(b, element, state);
 
             pos = element.end;
         }
 
         if (pos >= limit) cut = limit;
 
-        if (videoTracks == 0) throw new NoVideoException();
+        if (state.videoTracks == 0) throw new NoVideoException();
 
         byte[] output = Arrays.copyOfRange(b, 0, (int) cut);
 
         // Zero out elements in place
-        for (WebmElement e : zero) {
+        for (WebmElement e : state.zero) {
             if (e.hasEnd()) {
                 Arrays.fill(output, (int) e.data, (int) e.end, (byte) 0);
             }
         }
 
-        // Void out segments (Tags, Attachments) with proper EBML void encoding
-        for (WebmElement e : voided) {
+        // Void out segments (Tags, Attachments, Chapters) with proper EBML void encoding
+        for (WebmElement e : state.voided) {
             if (e.hasEnd()) {
                 int len = (int) (e.end - e.start);
                 byte[] ve = voidElement(len);
@@ -828,6 +1017,6 @@ final class VideoParsers {
             }
         }
 
-        return new Parsed(output, sizes, 1);
+        return new Parsed(output, state.sizes, 1);
     }
 }

@@ -18,7 +18,7 @@ final class Samples {
             case JPEG -> 45;
             case GIF -> 26;
             case WEBP -> 30;
-            case WEBM -> 51;
+            case WEBM -> 61;
             case MP4 -> 316;
         };
     }
@@ -144,18 +144,29 @@ final class Samples {
                     new byte[] {(byte) 0x18, (byte) 0x53, (byte) 0x80, (byte) 0x67, 1};
             System.arraycopy(segmentHeader, 0, b, 12, segmentHeader.length);
             writeBe32(b, 20, size - 24);
+            // Tracks: one 1x1 video track, number 1, V_VP8 (a server refuses any other codec).
             byte[] tracks =
                     new byte[] {
-                        (byte) 0x16,
-                        (byte) 0x54,
+                        0x16,
+                        0x54,
                         (byte) 0xAE,
-                        (byte) 0x6B,
-                        (byte) 0x8D,
+                        0x6B,
+                        (byte) 0x97,
                         (byte) 0xAE,
-                        (byte) 0x8B,
+                        (byte) 0x95,
+                        (byte) 0xD7,
+                        (byte) 0x81,
+                        1,
                         (byte) 0x83,
                         (byte) 0x81,
                         1,
+                        (byte) 0x86,
+                        (byte) 0x85,
+                        0x56,
+                        0x5F,
+                        0x56,
+                        0x50,
+                        0x38,
                         (byte) 0xE0,
                         (byte) 0x86,
                         (byte) 0xB0,
@@ -166,9 +177,9 @@ final class Samples {
                         1
                     };
             System.arraycopy(tracks, 0, b, 24, tracks.length);
-            b[42] = (byte) 0xEC;
-            b[43] = 1;
-            writeBe32(b, 47, size - 51);
+            b[52] = (byte) 0xEC;
+            b[53] = 1;
+            writeBe32(b, 57, size - 61);
         }
 
         private static void buildMp4(byte[] b, int size) {
