@@ -172,7 +172,10 @@ public static class FeedbackEndpointRouteBuilderExtensions
         if (options.DisableRateLimit || services.GetService<EarfulOptions>()?.RateLimitEnabled == false)
             return null;
         var limiter = options.RateLimiter ?? services.GetRequiredService<IFeedbackRateLimiter>();
-        var key = options.ClientKey?.Invoke(context) ?? "all";
+        // Each endpoint has its own buckets, as each TypeScript handler has its own limiter: the
+        // limiter is one service shared by every MapEarful, so the route is part of the key.
+        var scope = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value;
+        var key = scope + "\n" + (options.ClientKey?.Invoke(context) ?? "all");
         var decision = await limiter.TakeAsync(key, cancellationToken).ConfigureAwait(false);
         if (!decision.Allowed)
         {

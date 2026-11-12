@@ -156,6 +156,29 @@ public sealed class EndpointTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Each_endpoint_has_its_own_rate_limit_buckets()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddEarful(o => { o.RateLimitCapacity = 1; o.RateLimitRefillPerSecond = 0.0001; })
+            .AddStore(_ => _store)
+            .AddFileStore(_ => new MemoryFileStore())
+            .AddNotifier(_ => _notifier)
+            .UseDispatcher(InlineDispatcher.Instance);
+        _app = builder.Build();
+        _app.MapEarful("/a", e => e.EndpointName = "A");
+        _app.MapEarful("/b", e => e.EndpointName = "B");
+        var ct = TestContext.Current.CancellationToken;
+        await _app.StartAsync(ct);
+        var client = _app.GetTestClient();
+        var post = (string path) => client.PostAsync(new Uri(path, UriKind.Relative), Json(new { message = "hi" }), ct);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await post("/a")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await post("/a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await post("/b")).StatusCode);
+    }
+
+    [Fact]
     public async Task Takes_identity_from_the_host_and_the_user_agent_only_when_asked()
     {
         var client = await StartAsync(o => o.RateLimitEnabled = false, e =>
