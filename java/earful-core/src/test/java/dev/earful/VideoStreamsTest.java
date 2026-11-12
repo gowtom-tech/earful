@@ -321,6 +321,56 @@ class VideoStreamsTest {
                 .isInstanceOf(MalformedFileException.class);
     }
 
+    /**
+     * The largest width an SPS can state (pic_width_in_mbs_minus1 = 2^32 - 2, the longest code
+     * allowed) is read exactly, never wrapped to a small or negative number that would pass the
+     * size check (.NET's port had that overflow).
+     */
+    @Test
+    void reads_the_largest_width_an_sps_can_state_without_overflow() {
+        byte[] rbsp =
+                bits(
+                        66,
+                        8, // profile_idc: baseline
+                        0,
+                        16, // constraint flags, reserved, level_idc
+                        1,
+                        1, // seq_parameter_set_id 0
+                        1,
+                        1, // log2_max_frame_num_minus4 0
+                        0b011,
+                        3, // pic_order_cnt_type 2
+                        1,
+                        1, // max_num_ref_frames 0
+                        0,
+                        1, // gaps_in_frame_num_value_allowed_flag
+                        0,
+                        31, // pic_width_in_mbs_minus1 = 2^32 - 2: 31 zeros, then 2^32 - 1
+                        0xFFFFFFFFL,
+                        32,
+                        1,
+                        1, // pic_height_in_map_units_minus1 0
+                        1,
+                        1); // frame_mbs_only_flag
+        // As an encoder writes it: 0x03 after two zero bytes before any byte up to 0x03.
+        ByteArrayOutputStream nal = new ByteArrayOutputStream();
+        nal.write(0x67);
+        int zeros = 0;
+        for (byte value : rbsp) {
+            if (zeros >= 2 && (value & 0xFF) <= 3) {
+                nal.write(3);
+                zeros = 0;
+            }
+            nal.write(value);
+            zeros = value == 0 ? zeros + 1 : 0;
+        }
+        assertThat(VideoStreams.h264SpsSize(nal.toByteArray()))
+                .isEqualTo(new FrameSize(0xFFFFFFFFL * 16, 16));
+        Sizes sizes = new Sizes();
+        sizes.add(0xFFFFFFFFL * 16, 0xFFFFFFFFL * 16);
+        assertThat(sizes.maxArea()).isEqualTo(Long.MAX_VALUE); // saturates, never wraps
+    }
+
     @Test
     void refuses_an_exp_golomb_code_of_more_than_31_leading_zeros() {
         // An SPS NAL header, profile 66, flags and level, then 40 zero bits: no code ends.
