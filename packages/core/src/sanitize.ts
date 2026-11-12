@@ -7,6 +7,7 @@
  * The rules are part of contract v1 (docs/contract.md, "Sanitizing") and the .NET implementation
  * produces byte-identical output; contract/sanitize holds the golden files both are tested against.
  */
+import { MalformedStream, vp8FrameSize, vp9FrameSizes } from "./codecs.js";
 import type { Limits } from "./rules.js";
 import type { FileKind } from "./sniff.js";
 
@@ -1116,20 +1117,37 @@ function parseMp4(b: Uint8Array, options: SanitizeOptions, limits: SanitizeLimit
 
 // ---------------------------------------------------------------------------------------------
 // WebM (EBML): cut to the Segment's size, or, for an unknown-size Segment (what browsers record),
-// after the last element that belongs to it; replace Tags and Attachments with Void elements of
-// the same length.
+// after the last element that belongs to it; replace Tags, Attachments and Chapters with Void
+// elements of the same length. Only DocType "webm" with VP8 or VP9 video and Opus or Vorbis audio:
+// every video frame's own size is checked, because a decoder allocates what the frame declares,
+// whatever the track says.
 
 const EBML_HEADER = 0x1a45dfa3;
+const DOC_TYPE = 0x4282;
 const SEGMENT = 0x18538067;
+const SEEK_HEAD = 0x114d9b74;
 const CLUSTER = 0x1f43b675;
 const TRACKS = 0x1654ae6b;
 const TAGS = 0x1254c367;
 const ATTACHMENTS = 0x1941a469;
+const CHAPTERS = 0x1043a770;
 const VOID = 0xec;
 const CRC32 = 0xbf;
-const SEGMENT_CHILDREN = new Set([0x114d9b74, 0x1549a966, TRACKS, CLUSTER, 0x1c53bb6b, ATTACHMENTS, 0x1043a770, TAGS, VOID, CRC32]);
+/** EBMLVersion, EBMLReadVersion, EBMLMaxIDLength, EBMLMaxSizeLength, DocType, DocTypeVersion, DocTypeReadVersion, Void, CRC-32. */
+const EBML_HEADER_CHILDREN = new Set([0x4286, 0x42f7, 0x42f2, 0x42f3, DOC_TYPE, 0x4287, 0x4285, VOID, CRC32]);
+const SEGMENT_CHILDREN = new Set([SEEK_HEAD, 0x1549a966, TRACKS, CLUSTER, 0x1c53bb6b, ATTACHMENTS, CHAPTERS, TAGS, VOID, CRC32]);
 /** Timestamp, Position, PrevSize, SimpleBlock, BlockGroup, EncryptedBlock, SilentTracks, Void, CRC-32. */
 const CLUSTER_CHILDREN = new Set([0xe7, 0xa7, 0xab, 0xa3, 0xa0, 0xaf, 0x5854, VOID, CRC32]);
+const SEEK = 0x4dbb;
+/** SeekID (an element id, at most 4 bytes) and SeekPosition (at most 8 bytes). */
+const SEEK_FIELDS = new Map([
+  [0x53ab, 4],
+  [0x53ac, 8],
+]);
+const SIMPLE_BLOCK = 0xa3;
+const BLOCK_GROUP = 0xa0;
+const BLOCK = 0xa1;
+const ENCRYPTED_BLOCK = 0xaf;
 
 interface Element {
   id: number;
@@ -1138,6 +1156,8 @@ interface Element {
   /** null when the size is "unknown" (all ones). */
   end: number | null;
 }
+
+type KnownElement = Element & { end: number };
 
 /** The element at `pos`, or null when its id or size cannot be read within `limit`. */
 function readElement(b: Uint8Array, pos: number, limit: number): Element | null {
@@ -1169,62 +1189,198 @@ const INFO = 0x1549a966;
 const TITLE = 0x7ba9;
 const DATE_UTC = 0x4461;
 const TRACK_ENTRY = 0xae;
+const TRACK_NUMBER = 0xd7;
 const TRACK_TYPE = 0x83;
+const CODEC_ID = 0x86;
+const CONTENT_ENCODINGS = 0x6d80;
 const VIDEO = 0xe0;
 const PIXEL_WIDTH = 0xb0;
 const PIXEL_HEIGHT = 0xba;
+const VIDEO_CODECS = new Set(["V_VP8", "V_VP9"]);
+const AUDIO_CODECS = new Set(["A_OPUS", "A_VORBIS"]);
 
 /** Visits the children of a known-size element; any child that does not fit is malformed. */
-function webmChildren(b: Uint8Array, parent: Element, visit: (e: Element & { end: number }) => void) {
+function webmChildren(b: Uint8Array, parent: Element, visit: (e: KnownElement) => void) {
   const end = parent.end as number;
   let p = parent.data;
   while (p < end) {
     const e = readElement(b, p, end);
     if (!e || e.end === null || e.end > end) fail();
-    visit(e as Element & { end: number });
+    visit(e as KnownElement);
     p = e.end;
   }
 }
 
 /** An EBML unsigned integer: at most 8 bytes, read without wrapping. */
-function webmUint(b: Uint8Array, e: Element & { end: number }): number {
+function webmUint(b: Uint8Array, e: KnownElement): number {
   if (e.end - e.data > 8) fail();
   let v = 0;
   for (let i = e.data; i < e.end; i++) v = v * 256 + (b[i] as number);
   return v;
 }
 
-/**
- * Reads every video track's PixelWidth and PixelHeight (a video track has TrackType 1 or a Video
- * element, and must have both, non-zero) and collects Void elements to zero. Returns how many
- * video tracks there are.
- */
-function webmTracks(b: Uint8Array, tracks: Element, sizes: Sizes, zero: Element[]): number {
-  let videoTracks = 0;
-  webmChildren(b, tracks, (entry) => {
-    if (entry.id === VOID) zero.push(entry);
-    if (entry.id !== TRACK_ENTRY) return;
-    let type = 0;
-    let video: (Element & { end: number }) | null = null;
-    webmChildren(b, entry, (c) => {
-      if (c.id === VOID) zero.push(c);
-      else if (c.id === TRACK_TYPE) type = webmUint(b, c);
-      else if (c.id === VIDEO) video = c;
-    });
-    if (type !== 1 && !video) return;
-    videoTracks++;
-    if (!video) fail();
-    let w = 0;
-    let h = 0;
-    webmChildren(b, video, (field) => {
-      if (field.id === VOID) zero.push(field);
-      else if (field.id === PIXEL_WIDTH) w = webmUint(b, field);
-      else if (field.id === PIXEL_HEIGHT) h = webmUint(b, field);
-    });
-    if (w === 0 || h === 0) fail();
-    sizes.add(w, h);
+/** A short EBML string (DocType, CodecID) without its zero padding; anything over 32 bytes is none we accept. */
+function webmString(b: Uint8Array, e: KnownElement): string {
+  if (e.end - e.data > 32) return "";
+  let end = e.end;
+  while (end > e.data && b[end - 1] === 0) end--;
+  return String.fromCharCode(...b.subarray(e.data, end));
+}
+
+/** A track a block may name: video frames are checked, audio frames are not. */
+interface WebmTrack {
+  video: boolean;
+  codec: string;
+}
+
+interface WebmState {
+  sizes: Sizes;
+  /** Elements whose content is zeroed, length kept: Void, Info Title and DateUTC. */
+  zero: Element[];
+  /** Elements replaced with a Void of the same length: Tags, Attachments and Chapters. */
+  voided: Element[];
+  /** The tracks by TrackNumber, once Tracks has been read: a block before then is malformed. */
+  tracks: Map<number, WebmTrack> | null;
+  videoTracks: number;
+}
+
+/** The EBML header holds its known fields and nothing else, and says DocType "webm" (not Matroska). */
+function webmHeader(b: Uint8Array, header: Element, zero: Element[]) {
+  let docType = "";
+  webmChildren(b, header, (c) => {
+    if (!EBML_HEADER_CHILDREN.has(c.id)) fail();
+    if (c.id === VOID) zero.push(c);
+    else if (c.id === DOC_TYPE) docType = webmString(b, c);
   });
-  return videoTracks;
+  if (docType !== "webm") fail();
+}
+
+/** A SeekHead holds Seek entries of a SeekID and a SeekPosition, and nothing else. */
+function webmSeekHead(b: Uint8Array, seekHead: Element, zero: Element[]) {
+  webmChildren(b, seekHead, (seek) => {
+    if (seek.id === VOID) zero.push(seek);
+    else if (seek.id !== SEEK && seek.id !== CRC32) fail();
+    if (seek.id !== SEEK) return;
+    webmChildren(b, seek, (field) => {
+      if (field.id === VOID) zero.push(field);
+      else if (field.id !== CRC32 && !(field.end - field.data <= (SEEK_FIELDS.get(field.id) ?? -1))) fail();
+    });
+  });
+}
+
+/**
+ * Reads Tracks: every TrackEntry is a video track (TrackType 1 or a Video element) in VP8 or VP9,
+ * with a non-zero PixelWidth and PixelHeight, or an audio track in Opus or Vorbis; none may have
+ * ContentEncodings (compressed or encrypted frames would hide their headers).
+ */
+function webmTracks(b: Uint8Array, tracks: Element, s: WebmState) {
+  if (s.tracks) fail();
+  const declared = new Map<number, WebmTrack>();
+  webmChildren(b, tracks, (entry) => {
+    if (entry.id === VOID) s.zero.push(entry);
+    if (entry.id !== TRACK_ENTRY) return;
+    const { number, track } = webmTrackEntry(b, entry, s);
+    if (number === 0 || declared.has(number)) fail();
+    declared.set(number, track);
+  });
+  s.tracks = declared;
+}
+
+function webmTrackEntry(b: Uint8Array, entry: Element, s: WebmState): { number: number; track: WebmTrack } {
+  let type = 0;
+  let number = 0;
+  let codec = "";
+  let video: KnownElement | null = null;
+  webmChildren(b, entry, (c) => {
+    if (c.id === VOID) s.zero.push(c);
+    else if (c.id === TRACK_TYPE) type = webmUint(b, c);
+    else if (c.id === TRACK_NUMBER) number = webmUint(b, c);
+    else if (c.id === CODEC_ID) codec = webmString(b, c);
+    else if (c.id === VIDEO) video = c;
+    else if (c.id === CONTENT_ENCODINGS) fail();
+  });
+  const isVideo = type === 1 || video !== null;
+  if (!(isVideo ? VIDEO_CODECS : AUDIO_CODECS).has(codec)) fail();
+  if (isVideo) {
+    s.videoTracks++;
+    if (!video) fail();
+    webmVideoSize(b, video, s);
+  }
+  return { number, track: { video: isVideo, codec } };
+}
+
+function webmVideoSize(b: Uint8Array, video: Element, s: WebmState) {
+  let w = 0;
+  let h = 0;
+  webmChildren(b, video, (field) => {
+    if (field.id === VOID) s.zero.push(field);
+    else if (field.id === PIXEL_WIDTH) w = webmUint(b, field);
+    else if (field.id === PIXEL_HEIGHT) h = webmUint(b, field);
+  });
+  if (w === 0 || h === 0) fail();
+  s.sizes.add(w, h);
+}
+
+/** A block's track number: an EBML variable-size integer, marker bit removed. Returns [number, bytes]. */
+function webmTrackNumber(b: Uint8Array, at: number, end: number): [number, number] {
+  const lead = b[at] as number;
+  if (at >= end || lead === 0) fail();
+  let length = 1;
+  while (!(lead & (0x80 >> (length - 1)))) length++;
+  if (at + length > end) fail();
+  let value = lead & (0xff >> length);
+  for (let i = 1; i < length; i++) value = value * 256 + (b[at + i] as number);
+  return [value, length];
+}
+
+/**
+ * A SimpleBlock or a BlockGroup's Block: track number, 2-byte timecode, flags, then the frame. The
+ * track must be declared; a video frame is never laced, and the size it declares is checked.
+ */
+function webmBlock(b: Uint8Array, block: KnownElement, s: WebmState) {
+  if (!s.tracks) fail();
+  const [number, length] = webmTrackNumber(b, block.data, block.end);
+  const flags = block.data + length + 2;
+  if (flags >= block.end) fail();
+  const track = s.tracks.get(number);
+  if (!track) fail();
+  if (!track.video) return;
+  if ((((b[flags] as number) >> 1) & 3) !== 0) fail();
+  const frame = b.subarray(flags + 1, block.end);
+  try {
+    if (track.codec === "V_VP8") {
+      const size = vp8FrameSize(frame);
+      if (size) s.sizes.add(size.width, size.height);
+    } else {
+      for (const size of vp9FrameSizes(frame)) s.sizes.add(size.width, size.height);
+    }
+  } catch (e) {
+    if (e instanceof MalformedStream) fail();
+    throw e;
+  }
+}
+
+function webmClusterChild(b: Uint8Array, c: KnownElement, s: WebmState) {
+  if (c.id === VOID) s.zero.push(c);
+  else if (c.id === SIMPLE_BLOCK) webmBlock(b, c, s);
+  else if (c.id === ENCRYPTED_BLOCK) fail();
+  else if (c.id === BLOCK_GROUP) {
+    webmChildren(b, c, (g) => {
+      if (g.id === BLOCK) webmBlock(b, g, s);
+    });
+  }
+}
+
+function webmSegmentChild(b: Uint8Array, e: KnownElement, s: WebmState) {
+  if (e.id === TAGS || e.id === ATTACHMENTS || e.id === CHAPTERS) s.voided.push(e);
+  else if (e.id === VOID) s.zero.push(e);
+  else if (e.id === TRACKS) webmTracks(b, e, s);
+  else if (e.id === SEEK_HEAD) webmSeekHead(b, e, s.zero);
+  else if (e.id === INFO) {
+    webmChildren(b, e, (c) => {
+      if (c.id === TITLE || c.id === DATE_UTC || c.id === VOID) s.zero.push(c);
+    });
+  } else if (e.id === CLUSTER) webmChildren(b, e, (c) => webmClusterChild(b, c, s));
 }
 
 /** A Void element exactly `length` bytes long (at least 2). */
@@ -1244,16 +1400,13 @@ function voidElement(length: number): Uint8Array {
 function parseWebm(b: Uint8Array): Parsed {
   const h = readElement(b, 0, b.length);
   if (!h || h.id !== EBML_HEADER || h.end === null || h.end > b.length) fail();
+  const s: WebmState = { sizes: new Sizes(), zero: [], voided: [], tracks: null, videoTracks: 0 };
+  webmHeader(b, h, s.zero);
   const seg = readElement(b, h.end, b.length);
   if (!seg || seg.id !== SEGMENT) fail();
   const known = seg.end !== null;
   if (known && (seg.end as number) > b.length) fail();
   const limit = known ? (seg.end as number) : b.length;
-  const sizes = new Sizes();
-  const voided: Element[] = [];
-  /** Elements whose content is zeroed, length kept: Void, Info Title and DateUTC. */
-  const zero: Element[] = [];
-  let videoTracks = 0;
   let pos = seg.data;
   let cut = limit;
   // In an unknown-size Segment, the first thing that does not belong to it is where the file ends.
@@ -1280,33 +1433,22 @@ function parseWebm(b: Uint8Array): Parsed {
         }
         if (!CLUSTER_CHILDREN.has(child.id)) break;
         if (child.end === null || child.end > limit) fail();
-        if (child.id === VOID) zero.push(child);
+        webmClusterChild(b, child as KnownElement, s);
         q = child.end as number;
       }
       pos = q;
       continue;
     }
     if (e.end > limit) fail();
-    if (e.id === TAGS || e.id === ATTACHMENTS) voided.push(e);
-    else if (e.id === VOID) zero.push(e);
-    else if (e.id === TRACKS) videoTracks += webmTracks(b, e, sizes, zero);
-    else if (e.id === INFO) {
-      webmChildren(b, e, (c) => {
-        if (c.id === TITLE || c.id === DATE_UTC || c.id === VOID) zero.push(c);
-      });
-    } else if (e.id === CLUSTER) {
-      webmChildren(b, e, (c) => {
-        if (c.id === VOID) zero.push(c);
-      });
-    }
+    webmSegmentChild(b, e as KnownElement, s);
     pos = e.end;
   }
   if (pos >= limit) cut = limit;
-  if (videoTracks === 0) noVideo();
+  if (s.videoTracks === 0) noVideo();
   const out = Uint8Array.from(b.subarray(0, cut));
-  for (const e of zero) out.fill(0, e.data, e.end as number);
-  for (const e of voided) out.set(voidElement((e.end as number) - e.start), e.start);
-  return { bytes: out, sizes, frames: 1 };
+  for (const e of s.zero) out.fill(0, e.data, e.end as number);
+  for (const e of s.voided) out.set(voidElement((e.end as number) - e.start), e.start);
+  return { bytes: out, sizes: s.sizes, frames: 1 };
 }
 
 // ---------------------------------------------------------------------------------------------

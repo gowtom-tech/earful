@@ -297,7 +297,7 @@ export class FixedScanner implements FileScanner {
 export const silentLogger = { info() {}, warn() {} };
 
 /** Sizes below which {@link sampleFile} cannot build a structurally valid file of that kind. */
-export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 51, mp4: 316 } as const;
+export const SAMPLE_MIN_SIZE = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 316 } as const;
 
 /**
  * A structurally valid file of `kind`, exactly `size` bytes long (by default 64, or the kind's
@@ -363,15 +363,21 @@ export function sampleFile(kind: keyof typeof SAMPLE_MIN_SIZE, size: number = Ma
       break;
     }
     case "webm": {
-      // EBML header, Segment, Tracks with one 1x1 video track, then a zeroed Void as padding.
+      // EBML header, Segment, Tracks with one 1x1 video track (number 1, V_VP8), then a zeroed Void as padding.
       out.set([0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84]);
       ascii("webm", 8);
       out.set([0x18, 0x53, 0x80, 0x67, 0x01], 12);
       view.setUint32(20, size - 24);
-      out.set([0x16, 0x54, 0xae, 0x6b, 0x8d, 0xae, 0x8b, 0x83, 0x81, 0x01, 0xe0, 0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01], 24);
-      out[42] = 0xec;
-      out[43] = 0x01;
-      view.setUint32(47, size - 51);
+      out.set(
+        [
+          0x16, 0x54, 0xae, 0x6b, 0x97, 0xae, 0x95, 0xd7, 0x81, 0x01, 0x83, 0x81, 0x01, 0x86, 0x85, 0x56, 0x5f, 0x56, 0x50, 0x38, 0xe0,
+          0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01,
+        ],
+        24,
+      );
+      out[52] = 0xec;
+      out[53] = 0x01;
+      view.setUint32(57, size - 61);
       break;
     }
     case "mp4": {

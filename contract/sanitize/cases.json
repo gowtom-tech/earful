@@ -886,5 +886,125 @@
     "skipDimensionLimits": false,
     "allowMetadataTracks": false,
     "note": "A frame holds an optional ALPH and its VP8 or VP8L: an EXIF (with GPS) nested in it is dropped."
+  },
+  {
+    "name": "webm-matroska-doctype",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A Matroska file (DocType matroska) with 'webm' hidden in a Void to pass the sniffer."
+  },
+  {
+    "name": "webm-codec-avc",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track whose codec is not VP8 or VP9 (V_MPEG4/ISO/AVC)."
+  },
+  {
+    "name": "webm-codec-av1",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track whose codec is not VP8 or VP9 (V_AV1)."
+  },
+  {
+    "name": "webm-codec-missing",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A video track whose codec is not VP8 or VP9 (none)."
+  },
+  {
+    "name": "webm-content-encodings",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Compressed or encrypted frames (ContentEncodings) could hide the frame headers."
+  },
+  {
+    "name": "webm-vp8-keyframe",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A VP8 keyframe declaring the track's own size."
+  },
+  {
+    "name": "webm-vp8-stream-bomb",
+    "kind": "webm",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The track says 64 x 48; its VP8 keyframe says 16383 x 16383, which is what a decoder allocates."
+  },
+  {
+    "name": "webm-vp9-stream-bomb",
+    "kind": "webm",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The track says 64 x 48; its VP9 keyframe says 16384 x 16384."
+  },
+  {
+    "name": "webm-blockgroup-stream-bomb",
+    "kind": "webm",
+    "expect": "file.dimensionsTooLarge",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The same in a BlockGroup's Block instead of a SimpleBlock."
+  },
+  {
+    "name": "webm-block-undeclared-track",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A block for track 2, which Tracks does not declare."
+  },
+  {
+    "name": "webm-laced-video",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Video frames are never laced; a laced video block could hide a frame from the check."
+  },
+  {
+    "name": "webm-chapters",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "Chapters (titles a visitor never sees, or a ZIP) become a Void of the same length."
+  },
+  {
+    "name": "webm-seekhead-payload",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A SeekHead holds Seek entries (an id and a position) and nothing else: here a ZIP."
+  },
+  {
+    "name": "webm-seekhead-ok",
+    "kind": "webm",
+    "expect": "ok",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "A SeekHead of Seek entries is kept."
+  },
+  {
+    "name": "webm-ebml-header-payload",
+    "kind": "webm",
+    "expect": "file.malformed",
+    "skipDimensionLimits": false,
+    "allowMetadataTracks": false,
+    "note": "The EBML header holds its known fields and nothing else: here a ZIP in an unknown element."
   }
 ]

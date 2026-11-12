@@ -168,7 +168,7 @@ export const SAMPLE_MIN_SIZE: {
     readonly jpeg: 45;
     readonly gif: 26;
     readonly webp: 30;
-    readonly webm: 51;
+    readonly webm: 61;
     readonly mp4: 316;
 };
 

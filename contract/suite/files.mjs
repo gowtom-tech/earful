@@ -12,7 +12,7 @@ const REFUSED = {
 
 export const MiB = 1024 * 1024;
 
-const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 51, mp4: 316, quicktime: 316 };
+const MIN = { png: 57, jpeg: 45, gif: 26, webp: 30, webm: 61, mp4: 316, quicktime: 316 };
 
 /** A file of `kind` that is `size` bytes long (WebP sizes must be even: RIFF files always are). */
 export function sample(kind, wanted = 512) {
@@ -81,10 +81,17 @@ export function sample(kind, wanted = 512) {
       ascii("webm", 8);
       out.set([0x18, 0x53, 0x80, 0x67, 0x01], 12);
       view.setUint32(20, size - 24);
-      out.set([0x16, 0x54, 0xae, 0x6b, 0x8d, 0xae, 0x8b, 0x83, 0x81, 0x01, 0xe0, 0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01], 24);
-      out[42] = 0xec;
-      out[43] = 0x01;
-      view.setUint32(47, size - 51);
+      // Tracks: one 1x1 video track, number 1, V_VP8 (a server refuses any other codec).
+      out.set(
+        [
+          0x16, 0x54, 0xae, 0x6b, 0x97, 0xae, 0x95, 0xd7, 0x81, 0x01, 0x83, 0x81, 0x01, 0x86, 0x85, 0x56, 0x5f, 0x56, 0x50, 0x38, 0xe0,
+          0x86, 0xb0, 0x81, 0x01, 0xba, 0x81, 0x01,
+        ],
+        24,
+      );
+      out[52] = 0xec;
+      out[53] = 0x01;
+      view.setUint32(57, size - 61);
       break;
     case "mp4":
     case "quicktime": {
