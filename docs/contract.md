@@ -24,19 +24,32 @@ missing, never as its JSON text.
 
 | Field          | Required | Rule                                                                                                                                                                                                               |
 | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `message`      | yes      | Trimmed. Not empty, at most `maxMessageLength` (2000) UTF-16 code units after trimming.                                                                                                                            |
+| `message`      | yes      | Control characters are removed (see below), then trimmed. Not empty, at most `maxMessageLength` (2000) UTF-16 code units after that. |
 | `category`     | no       | Trimmed and lower-cased. One of the configured categories (default `bug`, `idea`, `other`). Anything else, or nothing, becomes the last configured category (`other`). Never an error.                             |
 | `contactEmail` | no       | Trimmed; empty means none. At most `maxEmailLength` (320) characters and matches the address rule below. Stored, and **never** passed to a notifier.                                                               |
-| `page`         | no       | The path the visitor was on. The query string and fragment are dropped. Kept only if it starts with `/` and not `//`, then cut to `maxPageLength` (200). Anything else is silently stored as null. Never an error. |
+| `page`         | no       | The path the visitor was on. The query string and fragment are dropped. Kept only if it starts with `/` and not `//` and holds none of the page's refused characters (below), then cut to `maxPageLength` (200), one code unit shorter when the cut would split a surrogate pair. Anything else is silently stored as null. Never an error. |
 | `files`        | no       | Up to `maxFiles` (3). See "Files".                                                                                                                                                                                 |
 | `website`      | no       | The honeypot: the widget renders it where no person sees or fills it. Not empty means a bot: the answer is the usual 202 with a made-up id, and nothing is stored, notified or published. Counted as outcome `spam`. Checked before anything else. |
 | `challengeToken` | no     | A human-check token (e.g. Cloudflare Turnstile). Only read when the host configures a verifier; then it is required, and a missing or refused one is a 400 with `errors.challenge` (`challenge.failed`). Never stored. |
 
-Address rule (both implementations use exactly this regular expression, so they agree on every
-input):
+Visitor text is cleaned by the same rules in every implementation, never by a language's own idea
+of whitespace or control characters (JavaScript, .NET and Java disagree on several):
+
+- **Trimmed** means removing, from both ends, the characters U+0009 to U+000D, U+0020, U+0085,
+  U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. It applies
+  to `message`, `category`, `contactEmail`, `page`, `website` and `challengeToken`.
+- **Control characters removed from the message:** U+0000 to U+0008, U+000B, U+000C, U+000E to
+  U+001F and U+007F to U+009F. Tab, line feed and carriage return stay. A message of nothing but
+  these is empty.
+- **The page's refused characters:** U+0000 to U+001F, U+007F to U+009F, U+200E, U+200F, U+2028 to
+  U+202E and U+2066 to U+2069. A browser's path never holds them; a page with one is stored as null.
+
+Address rule (every implementation uses exactly this regular expression, so they agree on every
+input). The excluded ranges are control characters, every space above and the invisible format
+characters:
 
 ```
-^[^\s@<>(),;:"\[\]\\]+@[^\s@<>(),;:"\[\]\\]+\.[^\s@<>(),;:"\[\]\\]+$
+^[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+@[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+\.[^\u0000-\u0020\u007F-\u00A0\u1680\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\uFEFF@<>(),;:"\[\]\\]+$
 ```
 
 Fields the server sets, never the client: `id` (a random UUID), `createdAt`, `status` (`new`),

@@ -125,6 +125,54 @@ test("page that is not a same-site path is dropped; long ones are cut", async (c
   equal((await c.inspect(id)).report.page.length, 200, "cut page length");
 });
 
+test("control characters are removed from the message; tab, newline and carriage return stay", async (c) => {
+  const id = await accepted(await c.postJson({ message: "\u0000a\u0007b\u001b[31mc\u007fd\u0085e\u009ff\tg\nh\ri\u001b" }));
+  equal((await c.inspect(id)).report.message, "ab[31mcdef\tg\nh\ri", "message");
+  equal(
+    await validationErrors(await c.postJson({ message: "\u0000\u001b\u0085\u009f" })),
+    { message: [messages["message.required"]] },
+    "only control characters",
+  );
+  await accepted(await c.postJson({ message: `${"m".repeat(2000)}\u0000\u001b\u009f` }));
+});
+
+test("one whitespace set is trimmed everywhere, whatever the language's own idea of it", async (c) => {
+  const space = "\t\n\u000b\f\r \u0085        　﻿";
+  const id = await accepted(
+    await c.postJson({
+      category: `${space}bug${space}`,
+      message: `${space}x${space}`,
+      contactEmail: `${space}me@example.com${space}`,
+      page: `${space}/a${space}`,
+    }),
+  );
+  const { report } = await c.inspect(id);
+  equal(report.category, "bug", "category");
+  equal(report.message, "x", "message");
+  equal(report.contactEmail, "me@example.com", "contactEmail");
+  equal(report.page, "/a", "page");
+  for (const blank of ["﻿", "\u0085", "  　"]) {
+    equal(
+      await validationErrors(await c.postJson({ message: blank })),
+      { message: [messages["message.required"]] },
+      `blank ${JSON.stringify(blank)}`,
+    );
+  }
+  await accepted(await c.postJson({ message: `${"m".repeat(2000)}\u0085﻿` }));
+  const honest = await accepted(await c.postJson({ message: "not a bot", website: "﻿\u0085" }));
+  equal((await c.inspect(honest)).report.message, "not a bot", "a whitespace-only honeypot is empty");
+  await accepted(await c.postJson({ message: "hi", challengeToken: "\u0085pass﻿" }, "/feedback-challenged"));
+});
+
+test("a page with control, line-separator or bidi characters is dropped; a cut never splits a character", async (c) => {
+  for (const page of ["/a\nb", "/a\rb", "/a\u0000", "/a\u001b[31m", "/a\u007f", "/a\u0085b", "/a b", "/a‮b", "/a⁦b", "/a‏b"]) {
+    const id = await accepted(await c.postJson({ message: "x", page }));
+    equal((await c.inspect(id)).report.page, null, `page ${JSON.stringify(page)}`);
+  }
+  const id = await accepted(await c.postJson({ message: "x", page: `/${"p".repeat(198)}\u{1f600}` }));
+  equal((await c.inspect(id)).report.page, `/${"p".repeat(198)}`, "cut before the emoji, not inside it");
+});
+
 test("the reply email is stored but never reaches a notification", async (c) => {
   const id = await accepted(await c.postJson({ category: "idea", message: "Dark mode", contactEmail: "private.person@example.com" }));
   const { report, notifications } = await c.inspect(id);
@@ -232,7 +280,19 @@ test("400: message too long", async (c) => {
 });
 
 test("400: invalid reply email", async (c) => {
-  for (const contactEmail of ["nope", "a@b", "a b@c.de", "<a@b.co>"]) {
+  for (const contactEmail of [
+    "nope",
+    "a@b",
+    "a b@c.de",
+    "<a@b.co>",
+    "a\u00a0b@c.de",
+    "a\ufeffb@c.de",
+    "a\u0085b@c.de",
+    "a\u2028b@c.de",
+    "a\u0000b@c.de",
+    "a\u202eb@c.de",
+    "a\u200bb@c.de",
+  ]) {
     equal(
       await validationErrors(await c.postJson({ message: "x", contactEmail })),
       { contactEmail: [messages["contactEmail.invalid"]] },
