@@ -68,6 +68,27 @@ describe("earful", () => {
     expect(out.join("\n")).not.toContain("private.person");
   });
 
+  it("never prints a terminal escape sequence from a report", async () => {
+    const { raw, cli, out } = await setup();
+    const evil = "hi\u001b]52;c;Y3VybCBldmlsfHNo\u0007 \u001b[2K\r\u009b31m\u202egnp.exe\nsecond line";
+    const r = report({ message: evil, page: "/x\u001b[31mRED", resolution: "\u001b]8;;https://evil.example\u0007ok" });
+    await raw.save(r);
+    for (const argv of [["list"], ["show", shortRef(r)], ["show", shortRef(r), "--json"], ["list", "--json"]]) {
+      out.length = 0;
+      expect(await cli(...argv)).toBe(0);
+      const printed = out.join("\n");
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: asserting that none are printed
+      expect(printed, argv.join(" ")).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e]/);
+    }
+    out.length = 0;
+    await cli("show", shortRef(r));
+    expect(out.join("\n")).toContain("hi\\u001b]52;c;Y3VybCBldmlsfHNo\\u0007 \\u001b[2K\\u000d\\u009b31m\\u202egnp.exe\nsecond line");
+    expect(out).toContain("page: /x\\u001b[31mRED");
+    out.length = 0;
+    await cli("show", shortRef(r), "--json");
+    expect(JSON.parse(out.join("\n")).message).toBe(evil);
+  });
+
   it("prints JSON with --json", async () => {
     const { raw, cli, out } = await setup();
     const r = report();

@@ -132,7 +132,10 @@ const reportPath = (ref: string) => `/reports/${encodeURIComponent(ref)}`;
 class UsageError extends Error {}
 
 /** Runs one `earful` command; resolves to the exit code (0 done, 1 the API refused or failed, 2 usage). */
-export async function run(argv: string[], io: CliIo): Promise<number> {
+export async function run(argv: string[], rawIo: CliIo): Promise<number> {
+  // Everything printed passes through printable(): reports hold visitor text, and a terminal acts on
+  // the escape sequences in it (writing the clipboard, forging links, rewriting what is shown).
+  const io: CliIo = { ...rawIo, stdout: (line) => rawIo.stdout(printable(line)), stderr: (line) => rawIo.stderr(printable(line)) };
   try {
     return await runCommand(argv, io);
   } catch (error) {
@@ -144,6 +147,22 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     throw error;
   }
 }
+
+/**
+ * Control characters (all but tab and newline), DEL, C1 controls, line and paragraph separators and
+ * the bidirectional overrides, as visible `\u001b`-style text. Inside JSON output that is still a
+ * valid string escape, so --json stays parseable.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const UNPRINTABLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+/** The short ref that names a downloaded file: 8 hex digits, never a path the server's answer chose. */
+function fileNameRef(ref: string, answered: string): string | null {
+  const hex = /^[0-9a-f]{8}$/i;
+  if (hex.test(ref)) return ref;
+  return hex.test(answered) ? answered : null;
+}
+
+const printable = (line: string): string => line.replace(UNPRINTABLE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 async function runCommand(argv: string[], io: CliIo): Promise<number> {
   const env = io.env;
@@ -255,8 +274,7 @@ async function runCommand(argv: string[], io: CliIo): Promise<number> {
       const report = await fetchReport(earfulUrl, ref, auth, io);
       if (!report) return 1;
 
-      // Try to use shortRef from ref if it's 8 hex chars, otherwise from report
-      const shortRef = ref.length === 8 && /^[0-9a-f]{8}$/i.test(ref) ? ref : report.shortRef;
+      const shortRef = fileNameRef(ref, report.shortRef);
 
       // Fetch the file
       const fileRes = await apiCall(earfulUrl, `${reportPath(ref)}/files/${fileIndex}`, "GET", undefined, auth, io);
@@ -268,6 +286,10 @@ async function runCommand(argv: string[], io: CliIo): Promise<number> {
       const ext = fileEntry ? (CONTENT_EXT[fileEntry.contentType] ?? "bin") : "bin";
 
       const path = outFile ?? `${shortRef}-${fileIndex}.${ext}`;
+      if (!outFile && shortRef === null) {
+        io.stderr("the server answered with a malformed short ref; pass -o <path>");
+        return 1;
+      }
       await io.writeFile(path, bytes);
       io.stdout(path);
       return 0;
