@@ -90,6 +90,33 @@ public final class ReportEvents {
                 traceContext);
     }
 
+    /**
+     * For account deletion: the same event with the reporter id and reply email set to null and no
+     * files, so an event still waiting in the outbox no longer carries them. Every other member,
+     * the trace context included, stays as it was. Other event types come back unchanged.
+     *
+     * @throws IllegalArgumentException when {@code json} is not JSON
+     */
+    public static String anonymize(String json) {
+        if (!(EventJsonReader.parse(json) instanceof Map<?, ?> event)
+                || !ReportEventTypes.CREATED.equals(event.get("type"))
+                || !(event.get("data") instanceof Map<?, ?> found)) {
+            return json;
+        }
+        @SuppressWarnings(
+                "unchecked") // because: the reader makes every object a Map<String, @Nullable
+        // Object>
+        Map<String, @Nullable Object> data = (Map<String, @Nullable Object>) found;
+        data.put("reporterId", null);
+        data.put("files", List.of());
+        if (data.containsKey("contactEmail")) {
+            data.put("contactEmail", null);
+        }
+        StringBuilder out = new StringBuilder(json.length());
+        write(out, event);
+        return out.toString();
+    }
+
     /** Every event's data starts with the report: its id and the short ref people quote. */
     private static Map<String, @Nullable Object> about(UUID reportId) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
@@ -174,6 +201,8 @@ public final class ReportEvents {
             object(out, map);
         } else if (value instanceof List<?> items) {
             array(out, items);
+        } else if (value instanceof EventJsonReader.RawNumber number) {
+            out.append(number.text());
         } else {
             throw new IllegalArgumentException(
                     "Cannot write " + value.getClass() + " as event JSON.");
