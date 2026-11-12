@@ -23,6 +23,101 @@ public class EarfulProperties {
 
     private final Slack slack = new Slack();
 
+    private final Events events = new Events();
+
+    /** Report events (docs/events.md): the source, a webhook publisher, the relay. */
+    public static class Events {
+        /**
+         * The CloudEvents source, e.g. the site's https URL. Required once there is a publisher.
+         */
+        private @Nullable String source;
+
+        private final Webhook webhook = new Webhook();
+        private final Relay relay = new Relay();
+
+        public @Nullable String getSource() {
+            return source;
+        }
+
+        public void setSource(@Nullable String source) {
+            this.source = source;
+        }
+
+        public Webhook getWebhook() {
+            return webhook;
+        }
+
+        public Relay getRelay() {
+            return relay;
+        }
+    }
+
+    /**
+     * A webhook event publisher, added when earful-webhook is on the classpath and a URL is set.
+     */
+    public static class Webhook {
+        /** Where events are POSTed. */
+        private @Nullable String url;
+
+        /**
+         * The Standard Webhooks signing secret ({@code whsec_...}). A secret: set it from your
+         * secret store, never in code.
+         */
+        private @Nullable String secret;
+
+        /** The publisher's name in the outbox; keep it stable. */
+        private String name = "webhook";
+
+        /** Carry the reply email in its events (off by default; docs/privacy.md). */
+        private boolean includeContactEmail;
+
+        public @Nullable String getUrl() {
+            return url;
+        }
+
+        public void setUrl(@Nullable String url) {
+            this.url = url;
+        }
+
+        public @Nullable String getSecret() {
+            return secret;
+        }
+
+        public void setSecret(@Nullable String secret) {
+            this.secret = secret;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public boolean isIncludeContactEmail() {
+            return includeContactEmail;
+        }
+
+        public void setIncludeContactEmail(boolean includeContactEmail) {
+            this.includeContactEmail = includeContactEmail;
+        }
+    }
+
+    /** The background relay, run when there is a publisher. */
+    public static class Relay {
+        /** Turn it off to relay from elsewhere, e.g. a scheduled job calling relayOnce. */
+        private boolean enabled = true;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+    }
+
     /** The built-in flood guard: one bucket for the whole endpoint. */
     public static class RateLimit {
         /** Turn the built-in limiter off (when a proxy or your own limiter does the job). */
@@ -138,5 +233,9 @@ public class EarfulProperties {
 
     public Triage getTriage() {
         return triage;
+    }
+
+    public Events getEvents() {
+        return events;
     }
 }

@@ -1,6 +1,10 @@
 package dev.earful.spring;
 
 import dev.earful.ChallengeVerifier;
+import dev.earful.EventOptions;
+import dev.earful.EventPublisher;
+import dev.earful.EventRelay;
+import dev.earful.EventingStore;
 import dev.earful.FeedbackService;
 import dev.earful.FeedbackStore;
 import dev.earful.FileSanitizer;
@@ -14,6 +18,9 @@ import dev.earful.TriageStore;
 import dev.earful.servlet.FeedbackServlet;
 import dev.earful.servlet.TriageServlet;
 import dev.earful.slack.SlackNotifier;
+import dev.earful.webhook.WebhookPublisher;
+import java.net.URI;
+import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -33,6 +40,13 @@ import org.springframework.context.annotation.Configuration;
  * take full control of it. The triage API is mounted when {@code earful.triage.tokens} is set and
  * the store is a {@link TriageStore}. With earful-slack on the classpath, {@code
  * earful.slack.webhook-url} adds a {@link SlackNotifier}.
+ *
+ * <p>Report events (docs/events.md): with any {@link EventPublisher} bean, the service and the
+ * triage API write events through the store's outbox ({@link EventingStore}), and an {@link
+ * EventRelay} runs with the application unless {@code earful.events.relay.enabled=false}. {@code
+ * earful.events.source} is then required, and the store must have an outbox: startup fails rather
+ * than lose events. With earful-webhook on the classpath, {@code earful.events.webhook.url} and
+ * {@code .secret} add a {@link WebhookPublisher}.
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -50,9 +64,10 @@ public class EarfulAutoConfiguration {
             ObjectProvider<FileSanitizer> sanitizers,
             ObjectProvider<FileScanner> scanner,
             ObjectProvider<ChallengeVerifier> challenge,
+            ObjectProvider<EventPublisher> publishers,
             EarfulProperties properties) {
         FeedbackService.Builder builder =
-                FeedbackService.builder(store)
+                FeedbackService.builder(withEvents(store, publishers, properties))
                         .appName(properties.getAppName())
                         .notifiers(notifiers.orderedStream().toList())
                         .sanitizers(sanitizers.orderedStream().toList());
@@ -98,8 +113,13 @@ public class EarfulAutoConfiguration {
     @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
             "earful.triage.tokens[0]")
     public ServletRegistrationBean<TriageServlet> earfulTriageServlet(
-            TriageStore store, ObjectProvider<FileStore> files, EarfulProperties properties) {
-        TriageServlet.Builder builder = TriageServlet.builder(store).files(files.getIfAvailable());
+            TriageStore store,
+            ObjectProvider<FileStore> files,
+            ObjectProvider<EventPublisher> publishers,
+            EarfulProperties properties) {
+        // With publishers it is an OutboxStore, so a triage store still.
+        TriageStore triage = (TriageStore) withEvents(store, publishers, properties);
+        TriageServlet.Builder builder = TriageServlet.builder(triage).files(files.getIfAvailable());
         properties.getTriage().getTokens().forEach(builder::token);
         String path = properties.getTriage().getPath();
         ServletRegistrationBean<TriageServlet> bean =
@@ -107,6 +127,45 @@ public class EarfulAutoConfiguration {
                         builder.build(), path.endsWith("/*") ? path : path + "/*");
         bean.setName("earfulTriage");
         return bean;
+    }
+
+    /**
+     * The store that writes events when there are publishers ({@link EventingStore#wrap}), else
+     * {@code store}. It keeps no state, so the service and the triage API may each have one.
+     */
+    private static FeedbackStore withEvents(
+            FeedbackStore store,
+            ObjectProvider<EventPublisher> publishers,
+            EarfulProperties properties) {
+        List<EventPublisher> all = publishers.orderedStream().toList();
+        return all.isEmpty() ? store : EventingStore.wrap(store, all, eventOptions(properties));
+    }
+
+    private static EventOptions eventOptions(EarfulProperties properties) {
+        String source = properties.getEvents().getSource();
+        if (source == null || source.isEmpty()) {
+            throw new IllegalStateException(
+                    "Earful event publishers are configured: set earful.events.source, e.g. to the site's https URL.");
+        }
+        return EventOptions.builder(source).build();
+    }
+
+    /**
+     * Relays events to the publishers while the application runs; closed with it, handing back what
+     * it leased but had not sent.
+     */
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnBean(EventPublisher.class)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            value = "earful.events.relay.enabled",
+            matchIfMissing = true)
+    public EventRelay earfulEventRelay(
+            FeedbackStore store,
+            ObjectProvider<EventPublisher> publishers,
+            EarfulProperties properties) {
+        return EventRelay.builder(
+                        store, publishers.orderedStream().toList(), eventOptions(properties))
+                .build();
     }
 
     /** Slack, only when earful-slack is on the classpath (it is an optional dependency). */
@@ -120,6 +179,29 @@ public class EarfulAutoConfiguration {
                 "earful.slack.webhook-url")
         SlackNotifier earfulSlackNotifier(EarfulProperties properties) {
             return SlackNotifier.builder(properties.getSlack().getWebhookUrl()).build();
+        }
+    }
+
+    /** A webhook publisher, only when earful-webhook is on the classpath (optional too). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(WebhookPublisher.class)
+    static class WebhookConfiguration {
+        /** POSTs each event to {@code earful.events.webhook.url}, signed with its secret. */
+        @Bean
+        @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+                "earful.events.webhook.url")
+        WebhookPublisher earfulWebhookPublisher(EarfulProperties properties) {
+            EarfulProperties.Webhook webhook = properties.getEvents().getWebhook();
+            String url = java.util.Objects.requireNonNull(webhook.getUrl());
+            String secret = webhook.getSecret();
+            if (secret == null || secret.isEmpty()) {
+                throw new IllegalStateException(
+                        "earful.events.webhook.url is set: set earful.events.webhook.secret too.");
+            }
+            return WebhookPublisher.builder(URI.create(url), secret)
+                    .name(webhook.getName())
+                    .includeContactEmail(webhook.isIncludeContactEmail())
+                    .build();
         }
     }
 }

@@ -40,6 +40,30 @@ earful.slack.webhook-url=${FEEDBACK_SLACK_WEBHOOK_URL}
 The triage tokens and the Slack webhook URL are secrets: set them from your secret store, never in
 code or a committed file.
 
+Report events ([events](../docs/events.md), experimental) for work queues and agents: with
+earful-webhook on the classpath,
+
+```properties
+earful.events.source=https://shop.example
+earful.events.webhook.url=${TASKS_URL}
+earful.events.webhook.secret=${TASKS_SECRET}
+earful.events.webhook.name=tasks
+```
+
+Any `EventPublisher` bean counts too. With a publisher, the endpoint and the triage API write each
+report's events in the store's outbox (a `PostgresFeedbackStore`; startup fails with a store that has
+none), and an `EventRelay` delivers them in the background (`earful.events.relay.enabled=false` to
+run `relayOnce()` from a scheduled job instead). Without Spring, wrap the store yourself:
+
+```java
+List<EventPublisher> publishers = List.of(WebhookPublisher.builder(tasksUrl, tasksSecret).name("tasks").build());
+EventOptions options = EventOptions.builder("https://shop.example").build();
+// Use this store everywhere: the service and triage (its setStatus writes status_changed events).
+FeedbackStore store = EventingStore.wrap(postgresStore, publishers, options);
+EventRelay relay = EventRelay.builder(postgresStore, publishers, options).build();
+relay.start(); // relay.close() on shutdown
+```
+
 Other notifiers, a scanner, sanitizers and a human-check verifier are picked up when you define them as
 beans. Define your own `FeedbackService` bean to take full control.
 

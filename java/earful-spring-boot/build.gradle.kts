@@ -12,6 +12,10 @@ dependencies {
     // Optional: earful.slack.webhook-url adds the Slack notifier when earful-slack is on the classpath.
     "compileOnly"(project(":earful-slack"))
     "testImplementation"(project(":earful-slack"))
+    // Optional: earful.events.webhook.url adds a webhook event publisher when earful-webhook is on the classpath.
+    "compileOnly"(project(":earful-webhook"))
+    "testImplementation"(project(":earful-webhook"))
+    "testImplementation"(testFixtures(project(":earful-core")))
     "testImplementation"(platform(libs.spring.boot.bom))
     "testImplementation"("org.springframework.boot:spring-boot-starter-web")
     "testImplementation"("org.springframework.boot:spring-boot-starter-test")
