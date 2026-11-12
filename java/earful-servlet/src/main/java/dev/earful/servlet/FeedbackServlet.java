@@ -176,8 +176,8 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
      * missing, as in the TypeScript and .NET servers.
      */
     private static @Nullable RawSubmission parseJsonBody(byte[] body) {
-        if (!(Json.parse(new String(body, StandardCharsets.UTF_8)).orElse(null)
-                instanceof Map<?, ?> map)) {
+        String text = strictUtf8(body);
+        if (text == null || !(Json.parse(text).orElse(null) instanceof Map<?, ?> map)) {
             return null;
         }
         return new RawSubmission(
@@ -188,6 +188,23 @@ public final class FeedbackServlet extends jakarta.servlet.http.HttpServlet {
                 Collections.emptyList(),
                 text(map, "website"),
                 text(map, "challengeToken"));
+    }
+
+    /**
+     * The body as UTF-8, or null when it is not valid UTF-8: JSON must be (RFC 8259), and a lenient
+     * decode would turn the invalid bytes into U+FFFD the visitor never sent.
+     */
+    private static @Nullable String strictUtf8(byte[] body) {
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(body))
+                    .toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return null;
+        }
     }
 
     private static @Nullable String text(Map<?, ?> map, String name) {

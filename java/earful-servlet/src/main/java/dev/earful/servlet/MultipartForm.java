@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
  * content type, and their bytes. No dependency, no temporary files.
  */
 public final class MultipartForm {
-    /** The most parts a body may have; more is malformed (a feedback report has at most a few). */
-    public static final int MAX_PARTS = 64;
+    /** The most parts a body may have; more is malformed, as in TypeScript and .NET. */
+    public static final int MAX_PARTS = 1024;
 
     /** The most bytes of headers one part may have. */
     public static final int MAX_PART_HEADER_BYTES = 8 * 1024;
