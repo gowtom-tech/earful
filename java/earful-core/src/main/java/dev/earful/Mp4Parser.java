@@ -477,9 +477,8 @@ final class Mp4Parser {
                             || t.entries.stream()
                                     .anyMatch(e -> METADATA_ENTRIES.contains(e.type()));
             declaredSizes(t, sizes);
-            if (!"vide".equals(t.handler)) continue;
-            videoTracks++;
-            t.video = videoTrack(out, t, sizes);
+            if ("vide".equals(t.handler)) videoTracks++;
+            t.video = trackVideo(out, t, sizes);
         }
         if (videoTracks == 0) throw new NoVideoException();
     }
@@ -502,5 +501,19 @@ final class Mp4Parser {
             if (!VISUAL_ENTRIES.contains(e.type())) sizes.add(e.width(), e.height());
         }
         return Mp4Video.stream(out, t.entries, sizes);
+    }
+
+    /**
+     * A vide track's stream; for any other track, the stream its picture sample entries describe,
+     * if any: a decoder takes the codec from the entry, whatever the handler (ffmpeg makes any
+     * non-audio track with an avc1 entry a video stream), so those are checked the same.
+     */
+    private static @Nullable VideoStream trackVideo(byte[] out, Track t, Sizes sizes) {
+        if ("vide".equals(t.handler)) return videoTrack(out, t, sizes);
+        java.util.List<Entry> pictures = new java.util.ArrayList<>();
+        for (Entry e : t.entries) {
+            if (VISUAL_ENTRIES.contains(e.type())) pictures.add(e);
+        }
+        return pictures.isEmpty() ? null : Mp4Video.stream(out, pictures, sizes);
     }
 }

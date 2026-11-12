@@ -140,15 +140,19 @@ final class Mp4Samples {
 
     // ---------- Sample tables ----------
 
-    /** One track's samples from its tables: media lies in a kept mdat, and video is read. */
+    /**
+     * One track's samples from its tables: media must lie in a kept mdat; metadata samples are
+     * zeroed unless allowed; every kept video sample is read.
+     */
     private static void tableSamples(byte[] out, Scan scan, Track t, long mdatBytes) {
         for (Run run : trackRuns(out, t, mdatBytes)) {
             if (run.end <= run.start) continue;
-            if (t.metadata) {
-                (scan.allowMetadata ? scan.kept : scan.metadata).add(run);
+            if (t.metadata && !scan.allowMetadata) {
+                scan.metadata.add(run);
                 continue;
             }
-            if (!insideRegion(scan.regions, run.start, run.end)) throw Mp4Parser.fail();
+            boolean inside = insideRegion(scan.regions, run.start, run.end);
+            if (!inside && (!t.metadata || t.video != null)) throw Mp4Parser.fail();
             scan.kept.add(run);
             VideoStream video = t.video;
             SampleSizes sizes = t.sampleSizes;
@@ -268,7 +272,9 @@ final class Mp4Samples {
         if (p + 8 > box.end()) throw Mp4Parser.fail();
         long flags = Binary.u32be(out, p) & 0xFFFFFF;
         long id = Binary.u32be(out, p + 4);
-        Track track = trackById(state, id);
+        // track_ID 0 is no track's (one without a tkhd has id 0 here).
+        Track track = (id != 0) ? trackById(state, id) : null;
+        if (track == null) throw Mp4Parser.fail();
         int q = p + 8;
         long base = moof.start();
         if ((flags & 0x1) != 0) {
@@ -413,7 +419,8 @@ final class Mp4Samples {
      * kept sample (zeroing it would damage the video, keeping it would keep the GPS).
      */
     private static boolean metadataZeroable(Scan scan, boolean fragmented) {
-        if (fragmented) return false; // samples in fragments are not checked against each other
+        if (fragmented && !scan.metadata.isEmpty())
+            return false; // fragment samples are not checked against each other
         List<Run> kept = mergeRuns(new ArrayList<>(scan.kept));
         for (Run r : scan.metadata) {
             if (!insideRegion(scan.regions, r.start, r.end)) return false;
