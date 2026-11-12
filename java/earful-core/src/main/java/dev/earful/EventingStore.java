@@ -15,10 +15,19 @@ import org.jspecify.annotations.Nullable;
 public final class EventingStore {
     private EventingStore() {}
 
-    /** As {@link #wrap(FeedbackStore, List, EventOptions, Clock, Supplier)}, with no trace. */
+    /**
+     * As {@link #wrap(FeedbackStore, List, EventOptions, Clock, Supplier)}, with the trace of the
+     * current OpenTelemetry span ({@link EarfulTelemetry#currentTraceContext()}): none without
+     * OpenTelemetry, so events then look as before.
+     */
     public static FeedbackStore wrap(
             FeedbackStore store, List<? extends EventPublisher> publishers, EventOptions options) {
-        return wrap(store, publishers, options, Clock.systemUTC(), () -> null);
+        return wrap(
+                store,
+                publishers,
+                options,
+                Clock.systemUTC(),
+                EarfulTelemetry::currentTraceContext);
     }
 
     /**
@@ -28,8 +37,9 @@ public final class EventingStore {
      * carrying the details' actor, reason and links.
      *
      * @param clock when deliveries are written
-     * @param traceContext the trace of the work in progress (e.g. the current OpenTelemetry span),
-     *     read when an event is written; null for none
+     * @param traceContext the trace of the work in progress, read when an event is written; null
+     *     for none. {@code EarfulTelemetry::currentTraceContext} reads the current OpenTelemetry
+     *     span.
      * @throws IllegalStateException when publishers are configured and {@code store} has no outbox
      *     (tasks never fall back to best effort), or two publishers share a name, or one has none
      */

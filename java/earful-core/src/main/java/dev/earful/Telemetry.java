@@ -10,6 +10,7 @@ import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Context;
 import java.util.Set;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -56,8 +57,35 @@ final class Telemetry {
     }
 
     /** Marks a span failed, with the error's text only: never anything a visitor typed. */
-    static void fail(Span span, @Nullable String message) {
-        span.setStatus(StatusCode.ERROR, message == null ? "" : message);
+    static void fail(Span span, String message) {
+        span.setStatus(StatusCode.ERROR, message);
+    }
+
+    /** Marks a span failed with an exception's message, or its class when it has none. */
+    static void fail(Span span, Throwable error) {
+        fail(span, describe(error));
+    }
+
+    /** An exception's message, or its class name when it has none. */
+    static String describe(Throwable error) {
+        String message = error.getMessage();
+        return message != null ? message : error.getClass().getName();
+    }
+
+    /**
+     * Runs {@code work} in an internal span under the current one, current while it runs, and ends
+     * it however {@code work} finishes; a runtime exception marks it failed and is rethrown.
+     */
+    <T> T inSpan(String name, Function<Span, T> work) {
+        Span span = start(name);
+        try {
+            return Context.current().with(span).wrapFunction(work).apply(span);
+        } catch (RuntimeException e) {
+            fail(span, e);
+            throw e;
+        } finally {
+            span.end();
+        }
     }
 
     /** A refused or spam report's category as a metric dimension: a known one, else unknown. */

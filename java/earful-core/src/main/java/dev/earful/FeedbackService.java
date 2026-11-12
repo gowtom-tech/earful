@@ -1,5 +1,9 @@
 package dev.earful;
 
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.context.Context;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -43,6 +47,7 @@ public final class FeedbackService {
 
     private final Clock clock;
     private final System.Logger logger;
+    private final Telemetry telemetry;
 
     /** The files that made it through the sanitizers and the scanner, and how many did not. */
     private record Processed(List<AcceptedFile> kept, int failedScan, int notSanitized) {}
@@ -65,6 +70,7 @@ public final class FeedbackService {
         this.notifyTimeout = builder.notifyTimeout;
         this.clock = builder.clock;
         this.logger = builder.logger;
+        this.telemetry = new Telemetry(builder.openTelemetry);
         AttachmentWarnings.log(attachments, logger);
     }
 
@@ -86,28 +92,67 @@ public final class FeedbackService {
         // Before anything is stored: a null found later would leave files without a report.
         java.util.Objects.requireNonNull(raw, "raw");
         java.util.Objects.requireNonNull(context, "context (SubmissionContext.ANONYMOUS for none)");
+        // One span per report (docs/telemetry.md), current while it runs: the steps below are its
+        // children, and the report's events carry its trace.
+        Span span = telemetry.start("earful.report.submit");
+        try {
+            return Context.current()
+                    .with(span)
+                    .wrapSupplier(() -> screen(raw, context, span))
+                    .get();
+        } finally {
+            span.end();
+        }
+    }
+
+    /** The honeypot, validation and the human check; then the report is taken in. */
+    private SubmitResult screen(RawSubmission raw, SubmissionContext context, Span span) {
         // The honeypot: a field people never see. Filled, it is a bot: it gets the usual answer
         // (so it learns nothing), and nothing is stored, notified or published.
         if (raw.website() != null && !raw.website().isBlank()) {
+            record(span, Telemetry.categoryDimension(raw.category()), "spam");
             return new SubmitResult.Accepted(UUID.randomUUID());
         }
         ValidationOutcome outcome = FeedbackValidator.validate(raw, limits, messages, attachments);
         ValidSubmission checked = outcome.value();
         if (checked == null) {
+            // A refusal is the visitor's mistake, not an error; any other category is unknown.
+            record(span, Telemetry.categoryDimension(raw.category()), "refused");
             return new SubmitResult.Invalid(outcome.errors());
         }
         // After validation, so only an otherwise acceptable report costs a call to the verifier.
         if (!passesChallenge(raw, context)) {
+            record(span, checked.category(), "refused");
             return new SubmitResult.Invalid(
                     Map.of("challenge", List.of(say(MessageKeys.CHALLENGE_FAILED))));
         }
+        return accept(checked, context, span);
+    }
+
+    /** Sanitized, scanned, stored and notified. */
+    private SubmitResult accept(ValidSubmission checked, SubmissionContext context, Span span) {
         UUID id = UUID.randomUUID();
+        span.setAttribute("earful.report.id", id.toString());
+        span.setAttribute("earful.report.short_ref", id.toString().substring(0, 8));
+        span.setAttribute("earful.report.category", checked.category());
+        if (checked.page() != null) {
+            span.setAttribute("url.path", checked.page());
+        }
         Processed processed = process(id, checked.files());
+        span.setAttribute("earful.report.files", (long) processed.kept().size());
         Stored stored = storeFiles(id, processed.kept());
         FeedbackReport report = report(id, checked, context, stored.files());
-        saveReport(report, processed.kept());
+        saveReport(report, processed.kept(), span);
+        record(span, report.category(), "accepted");
         notifyAbout(report, context, processed, stored.lost());
         return new SubmitResult.Accepted(id);
+    }
+
+    /** The outcome on the report's span and in {@code earful.reports}. */
+    private void record(Span span, String category, String outcome) {
+        span.setAttribute(Telemetry.CATEGORY, category);
+        span.setAttribute(Telemetry.OUTCOME, outcome);
+        telemetry.countReport(category, outcome);
     }
 
     /**
@@ -132,8 +177,19 @@ public final class FeedbackService {
         }
     }
 
-    /** Sanitizers, then the scanner: a file that fails either is withheld, never stored or sent. */
+    /** Sanitizers, then the scanner, in the span {@code earful.attachments.process}. */
     private Processed process(UUID id, List<AcceptedFile> accepted) {
+        return telemetry.inSpan(
+                "earful.attachments.process",
+                step -> {
+                    Processed processed = sanitizeAndScan(id, accepted);
+                    step.setAttribute("earful.attachments.kept", (long) processed.kept().size());
+                    return processed;
+                });
+    }
+
+    /** Sanitizers, then the scanner: a file that fails either is withheld, never stored or sent. */
+    private Processed sanitizeAndScan(UUID id, List<AcceptedFile> accepted) {
         List<AcceptedFile> kept = new ArrayList<>(accepted.size());
         int failedScan = 0;
         int notSanitized = 0;
@@ -249,7 +305,13 @@ public final class FeedbackService {
         if (kept.isEmpty()) {
             return new Stored(List.of(), false);
         }
+        return telemetry.inSpan("earful.files.save", step -> saveFiles(id, kept, step));
+    }
+
+    /** Saves the files; a failure marks {@code step} and keeps the report without them. */
+    private Stored saveFiles(UUID id, List<AcceptedFile> kept, Span step) {
         if (files == null) {
+            Telemetry.fail(step, "No file store is configured.");
             return new Stored(List.of(), true);
         }
         List<StoredFile> saved = null;
@@ -257,6 +319,7 @@ public final class FeedbackService {
             saved = files.save(id, kept);
             return new Stored(saved, false);
         } catch (Exception e) { // checked ones too: a Kotlin or Lombok store can throw them
+            Telemetry.fail(step, e);
             logger.log(
                     System.Logger.Level.WARNING,
                     "Feedback files could not be stored; keeping report " + id + " without them",
@@ -296,15 +359,23 @@ public final class FeedbackService {
      * Stored first: if this throws, nobody is told about a report that was not kept, and its files
      * go.
      */
-    private void saveReport(FeedbackReport report, List<AcceptedFile> kept) {
+    private void saveReport(FeedbackReport report, List<AcceptedFile> kept, Span span) {
         boolean saved = false;
         try {
-            store.save(report);
+            telemetry.inSpan(
+                    "earful.store.save",
+                    step -> {
+                        store.save(report);
+                        return report;
+                    });
             saved = true;
         } finally {
             // Whatever stopped it (a checked exception or an Error included), its files go.
-            if (!saved && !report.files().isEmpty()) {
-                removeFiles(report.id(), kept);
+            if (!saved) {
+                Telemetry.fail(span, "the report could not be stored");
+                if (!report.files().isEmpty()) {
+                    removeFiles(report.id(), kept);
+                }
             }
         }
     }
@@ -347,8 +418,11 @@ public final class FeedbackService {
             return;
         }
         FeedbackNotification notification = notification(report, context, processed, filesLost);
+        // A queue delivers later, on its own thread: each notifier's span keeps this report's span
+        // as its parent.
+        Context parent = Context.current();
         try {
-            dispatcher.dispatch(notification, this::deliver);
+            dispatcher.dispatch(notification, n -> deliver(n, parent));
         } catch (RuntimeException e) {
             logger.log(
                     System.Logger.Level.WARNING,
@@ -398,13 +472,32 @@ public final class FeedbackService {
     }
 
     /** Each notifier in turn, each bounded by notifyTimeout; one failing never stops the others. */
-    private void deliver(FeedbackNotification notification) {
+    private void deliver(FeedbackNotification notification, Context parent) {
         for (Notifier notifier : notifiers) {
-            sendOne(notifier, notification);
+            sendOne(notifier, notification, parent);
         }
     }
 
-    private void sendOne(Notifier notifier, FeedbackNotification notification) {
+    /** One notifier, in its span {@code earful.notify} and counted in earful.notifications. */
+    private void sendOne(Notifier notifier, FeedbackNotification notification, Context parent) {
+        Span span = telemetry.start("earful.notify", SpanKind.INTERNAL, parent);
+        span.setAttribute(Telemetry.NOTIFIER, notifier.name());
+        try {
+            String failure = send(notifier, notification, parent.with(span));
+            if (failure == null) {
+                telemetry.countNotification(notifier.name(), "sent");
+            } else {
+                Telemetry.fail(span, failure);
+                telemetry.countNotification(notifier.name(), "failed");
+            }
+        } finally {
+            span.end();
+        }
+    }
+
+    /** Sends on a thread of its own, in {@code context}; why it failed, or null when sent. */
+    private @Nullable String send(
+            Notifier notifier, FeedbackNotification notification, Context context) {
         Thread earlier = stuck.get(notifier);
         if (earlier != null && earlier.isAlive()) {
             logger.log(
@@ -414,20 +507,22 @@ public final class FeedbackService {
                             + " is still stuck on an earlier report; skipped ("
                             + notification.reportId()
                             + ")");
-            return;
+            return "still stuck on an earlier report";
         }
         stuck.remove(notifier);
-        FutureTask<Void> task =
+        FutureTask<@Nullable Void> task =
                 new FutureTask<>(
-                        () -> {
-                            notifier.send(notification);
-                            return null;
-                        });
+                        context.wrap(
+                                () -> {
+                                    notifier.send(notification);
+                                    return null;
+                                }));
         // The thread, not the task, says whether it ended: a cancelled task reports done while a
         // notifier that ignores the interrupt is still running and holding the notification.
         Thread thread = Thread.ofVirtual().name("earful-notify-" + notifier.name()).start(task);
         try {
             task.get(notifyTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return null;
         } catch (TimeoutException e) {
             task.cancel(true);
             stuck.put(notifier, thread);
@@ -440,7 +535,9 @@ public final class FeedbackService {
                             + " ("
                             + notification.reportId()
                             + ")");
+            return "timed out after " + notifyTimeout;
         } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
             logger.log(
                     System.Logger.Level.WARNING,
                     "Feedback notifier "
@@ -448,10 +545,12 @@ public final class FeedbackService {
                             + " failed ("
                             + notification.reportId()
                             + ")",
-                    e.getCause());
+                    cause);
+            return Telemetry.describe(cause);
         } catch (InterruptedException e) {
             task.cancel(true);
             Thread.currentThread().interrupt();
+            return "interrupted";
         }
     }
 
@@ -476,6 +575,7 @@ public final class FeedbackService {
         Duration notifyTimeout = Duration.ofSeconds(30);
         Clock clock = Clock.systemUTC();
         System.Logger logger = System.getLogger("dev.earful");
+        @Nullable OpenTelemetry openTelemetry;
 
         Builder(FeedbackStore store) {
             this.store = store;
@@ -561,6 +661,16 @@ public final class FeedbackService {
          */
         public Builder logger(System.Logger logger) {
             this.logger = logger;
+            return this;
+        }
+
+        /**
+         * Where its spans and metrics go (docs/telemetry.md); without one, {@code
+         * GlobalOpenTelemetry} as it is at each report, a no-op until the application registers an
+         * SDK.
+         */
+        public Builder openTelemetry(OpenTelemetry openTelemetry) {
+            this.openTelemetry = openTelemetry;
             return this;
         }
 
