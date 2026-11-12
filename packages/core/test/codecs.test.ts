@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { craftedH264Sps, craftedHevcSps } from "@earful/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { h264SpsSize, hevcSpsSize, MalformedStream, vp8FrameSize, vp9FrameSizes } from "../src/codecs.js";
 
@@ -230,5 +231,14 @@ describe("hevcSpsSize", () => {
     expect(() => hevcSpsSize(hevcSps("hevc-main-64x48.hevc").subarray(0, 8))).toThrow(MalformedStream);
     const vps = nalUnits("hevc-main-64x48.hevc").find((n) => (((n[0] as number) >> 1) & 0x3f) === 32) as Uint8Array;
     expect(() => hevcSpsSize(vps)).toThrow(MalformedStream);
+  });
+});
+
+describe("the corpus's crafted SPS", () => {
+  it("declare the size they are built for", () => {
+    expect(h264SpsSize(craftedH264Sps(16384, 16384))).toEqual({ width: 16384, height: 16384 });
+    expect(h264SpsSize(craftedH264Sps(64, 48))).toEqual({ width: 64, height: 48 });
+    expect(hevcSpsSize(craftedHevcSps(16384, 16384))).toEqual({ width: 16384, height: 16384 });
+    expect(hevcSpsSize(craftedHevcSps(64, 48))).toEqual({ width: 64, height: 48 });
   });
 });

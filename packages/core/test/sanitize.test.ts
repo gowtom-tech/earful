@@ -304,7 +304,7 @@ describe("re-review findings", () => {
   });
 
   it("refuses metadata it cannot zero safely, and keeps it intact when allowed", () => {
-    for (const name of ["mp4-meta-overlap", "mp4-meta-outside-mdat", "mp4-amp-outside-mdat", "mp4-meta-fragmented"]) {
+    for (const name of ["mp4-meta-overlap", "mp4-meta-outside-mdat", "mp4-meta-fragmented"]) {
       expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS), name).toEqual({ ok: false, error: "file.metadataTrack" });
       expect(sanitizeStructure("mp4", input(name).input, DEFAULT_LIMITS, { allowMetadataTracks: true }).ok, name).toBe(true);
     }
@@ -325,8 +325,9 @@ describe("re-review findings", () => {
 describe("declared sample counts never drive memory or time", () => {
   /**
    * The review's amplification file: `tracks` video tracks, each one chunk of `samples` fixed-size
-   * one-byte samples at the start of an mdat of `samples` bytes, plus a GPS track (so zeroing runs)
-   * whose one sample is the mdat's last byte.
+   * two-byte samples (a one-byte NAL unit behind a one-byte length, so every sample is read) at the
+   * start of an mdat of 2 x `samples` bytes, plus a GPS track (so zeroing runs) whose one sample is
+   * the mdat's last byte.
    */
   function amplified(tracks: number, samples: number): Uint8Array {
     const u32 = (v: number) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
@@ -335,8 +336,11 @@ describe("declared sample counts never drive memory or time", () => {
       return [...u32(body.length + 8), ...[...type].map((c) => c.charCodeAt(0)), ...body];
     };
     const full = (type: string, ...parts: number[][]) => box(type, [0, 0, 0, 0], ...parts);
+    // avcC: baseline, NAL lengths of one byte, libx264's 64 x 48 SPS and its PPS.
+    const sps = [0x67, 0x42, 0xc0, 0x0a, 0xd9, 0x04, 0x7b, 0x01, 0x10, 0, 0, 3, 0, 0x10, 0, 0, 3, 1, 0x40, 0xf1, 0x22, 0x64, 0x80];
+    const avcC = box("avcC", [1, 0x42, 0xc0, 0x0a, 0xfc, 0xe1, 0, sps.length], sps, [1, 0, 5, 0x68, 0xcb, 0x83, 0xcb, 0x20]);
     const visual = (w: number, h: number) =>
-      box("avc1", new Array(6).fill(0), [0, 1], new Array(16).fill(0), [w >> 8, w & 0xff, h >> 8, h & 0xff], new Array(50).fill(0));
+      box("avc1", new Array(6).fill(0), [0, 1], new Array(16).fill(0), [w >> 8, w & 0xff, h >> 8, h & 0xff], new Array(50).fill(0), avcC);
     const track = (handler: string, entry: number[], count: number, size: number, offset: number) =>
       box(
         "trak",
@@ -364,8 +368,8 @@ describe("declared sample counts never drive memory or time", () => {
     const moov = (dataStart: number) =>
       box(
         "moov",
-        ...Array.from({ length: tracks }, () => track("vide", visual(640, 480), samples, 1, dataStart)),
-        track("meta", box("gpmd", new Array(6).fill(0), [0, 1]), 1, 1, dataStart + samples - 1),
+        ...Array.from({ length: tracks }, () => track("vide", visual(640, 480), samples, 2, dataStart)),
+        track("meta", box("gpmd", new Array(6).fill(0), [0, 1]), 1, 1, dataStart + 2 * samples - 1),
       );
     const ftyp = box(
       "ftyp",
@@ -374,8 +378,9 @@ describe("declared sample counts never drive memory or time", () => {
       [..."isom"].map((c) => c.charCodeAt(0)),
     );
     const dataStart = ftyp.length + moov(0).length + 8;
-    const head = Uint8Array.from([...ftyp, ...moov(dataStart), ...u32(samples + 8), ...[..."mdat"].map((c) => c.charCodeAt(0))]);
-    const out = new Uint8Array(head.length + samples);
+    const head = Uint8Array.from([...ftyp, ...moov(dataStart), ...u32(2 * samples + 8), ...[..."mdat"].map((c) => c.charCodeAt(0))]);
+    const out = new Uint8Array(head.length + 2 * samples).fill(0x09, head.length); // 0x09: an access unit delimiter
+    for (let at = head.length; at < out.length; at += 2) out[at] = 1;
     out.set(head);
     return out;
   }
@@ -394,7 +399,7 @@ describe("declared sample counts never drive memory or time", () => {
     [1, 1_000_000, "file.malformed"], // 1 000 001 samples with the GPS one
     [1, 900_000, "file.metadataTrack"],
     [100, 9000, "file.metadataTrack"],
-  ])("%i tracks of %i one-byte samples: %s, quickly, without building per-sample state", (tracks, samples, error) => {
+  ])("%i tracks of %i two-byte samples: %s, quickly, without building per-sample state", (tracks, samples, error) => {
     const bytes = amplified(tracks, samples);
     const { result, ms, grew } = measure(bytes);
     expect(result).toEqual({ ok: false, error });
@@ -429,7 +434,8 @@ describe("pictures made of millions of tiny parts", () => {
 describe("an owner raising maxVideoSamples", () => {
   it("still refuses a sample table whose size x count passes 2^64, instead of wrapping", () => {
     const limits = { ...DEFAULT_LIMITS, maxVideoSamples: 2 ** 40 };
-    expect(sanitizeStructure("mp4", overflowingSampleTable(), limits)).toEqual({ ok: false, error: "file.metadataTrack" });
+    // Its samples cannot be located, so neither the GPS nor the unused mdat bytes can be zeroed.
+    expect(sanitizeStructure("mp4", overflowingSampleTable(), limits)).toEqual({ ok: false, error: "file.malformed" });
   });
 });
 
@@ -568,4 +574,126 @@ describe("WebM codecs, frame sizes and side elements", () => {
       expect(sanitizeStructure(c.kind, c.input, DEFAULT_LIMITS)).toEqual({ ok: false, error: "file.dimensionsTooLarge" });
     },
   );
+});
+
+describe("MP4 codecs, parameter sets, unused mdat bytes and side boxes", () => {
+  const run = (name: string, options = {}) => {
+    const c = input(name);
+    return sanitizeStructure(c.kind, c.input, DEFAULT_LIMITS, options);
+  };
+  /** A file's top-level boxes. */
+  const boxes = (bytes: Uint8Array) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const found: { type: string; start: number; end: number }[] = [];
+    for (let at = 0; at + 8 <= bytes.length; ) {
+      const size = view.getUint32(at);
+      if (size < 8) break;
+      found.push({ type: text(bytes.subarray(at + 4, at + 8)), start: at, end: at + size });
+      at += size;
+    }
+    return found;
+  };
+  /**
+   * Sanitizing `name` keeps the file's length and every byte outside the first mdat's data; inside
+   * it, the `samples` (ranges from the start of the data) are kept and every other byte is zeroed.
+   */
+  const keepsOnlySamples = (name: string, samples: [start: number, end: number][]) => {
+    const original = input(name).input;
+    const { bytes } = sanitized(name);
+    expect(bytes.length).toBe(original.length);
+    const mdat = boxes(original).find((b) => b.type === "mdat") as { start: number; end: number };
+    const data = mdat.start + 8;
+    expect(boxes(bytes).find((b) => b.start === mdat.start)?.type, "still an mdat").toBe("mdat");
+    expect(Buffer.from(bytes.subarray(0, data)).equals(Buffer.from(original.subarray(0, data))), "before the mdat").toBe(true);
+    expect(Buffer.from(bytes.subarray(mdat.end)).equals(Buffer.from(original.subarray(mdat.end))), "after the mdat").toBe(true);
+    const expected = new Uint8Array(mdat.end - data);
+    for (const [start, end] of samples) expected.set(original.subarray(data + start, data + end), start);
+    expect([...bytes.subarray(data, mdat.end)]).toEqual([...expected]);
+    return text(bytes);
+  };
+
+  it.each([
+    "mp4-codec-av01",
+    "mp4-codec-vp09",
+    "mp4-codec-mp4v",
+    "mp4-codec-encv",
+    "mp4-avc1-no-avcc",
+    "mp4-avc1-no-sps",
+    "mp4-hvc1-no-sps",
+    "mp4-hev1-avcc",
+    "mp4-nal-overrun",
+    "mp4-tables-unlocatable",
+    "mp4-amp-outside-mdat",
+    "mp4-ftyp-payload",
+    "mp4-styp-payload",
+  ])("refuses %s, metadata tracks allowed or not", (name) => {
+    expect(run(name)).toEqual({ ok: false, error: "file.malformed" });
+    expect(run(name, { allowMetadataTracks: true })).toEqual({ ok: false, error: "file.malformed" });
+  });
+
+  it.each(["mp4-avcc-sps-bomb", "mp4-hvcc-sps-bomb", "mp4-avc3-inband-sps-bomb", "mp4-hev1-inband-sps-bomb", "mp4-fragmented-sps-bomb"])(
+    "reads the 16384 x 16384 SPS in %s, whatever tkhd and the sample entry say",
+    (name) => {
+      expect(run(name)).toEqual({ ok: false, error: "file.dimensionsTooLarge" });
+      // The size is all that is wrong with it.
+      expect(run(name, { skipDimensionLimits: true }).ok).toBe(true);
+    },
+  );
+
+  it("keeps an avc3 track carrying its 64 x 48 SPS in band, and a fragmented file whose mdats are all samples, byte for byte", () => {
+    for (const name of ["mp4-avc3-inband-sps", "mp4-fragmented-avc"]) {
+      const result = sanitized(name);
+      expect(Buffer.from(result.bytes).equals(Buffer.from(input(name).input)), name).toBe(true);
+      expect([result.width, result.height], name).toEqual([64, 48]);
+    }
+  });
+
+  it("zeroes a ZIP inside the mdat after the last sample", () => {
+    expect(keepsOnlySamples("mp4-mdat-zip-after-samples", [[0, 32]])).not.toContain("PK");
+  });
+
+  it("zeroes a dashcam's GPS records between the samples", () => {
+    // Samples of 20 and 12 bytes, each followed by a 76-byte record.
+    const out = keepsOnlySamples("mp4-mdat-freegps", [
+      [0, 20],
+      [96, 108],
+    ]);
+    expect(out).not.toContain("freeGPS");
+    expect(out).not.toContain("5320.988");
+  });
+
+  it("zeroes what no trun sample covers in a fragment's mdat", () => {
+    // Two 20-byte samples, located through tfhd's base_data_offset and the second trun's data_offset.
+    const out = keepsOnlySamples("mp4-fragmented-freegps-zip", [
+      [0, 20],
+      [96, 116],
+    ]);
+    for (const gone of ["freeGPS", "5320.988", "PK"]) expect(out).not.toContain(gone);
+  });
+
+  it.each(["mp4-text-tx3g", "mp4-text-c608"])("zeroes %s's samples like GPS, and keeps them when metadata tracks are allowed", (name) => {
+    expect(keepsOnlySamples(name, [[0, 32]])).not.toContain("+53.3498");
+    const kept = run(name, { allowMetadataTracks: true });
+    expect(kept.ok && text(kept.bytes)).toContain("+53.3498");
+  });
+
+  it("keeps an ftyp of 14 compatible brands", () => {
+    const { bytes } = sanitized("mp4-ftyp-14-brands");
+    expect(Buffer.from(bytes.subarray(0, 72)).equals(Buffer.from(input("mp4-ftyp-14-brands").input.subarray(0, 72)))).toBe(true);
+  });
+
+  it.each([
+    ["mp4-prft", "prft"],
+    ["mp4-unknown-in-moov", "zzzz"],
+  ])("turns %s's %s box into a zeroed free box of the same size", (name, type) => {
+    const original = input(name).input;
+    const { bytes } = sanitized(name);
+    const at = text(original).indexOf(type) - 4;
+    const size = new DataView(original.buffer, original.byteOffset).getUint32(at);
+    expect(bytes.length).toBe(original.length);
+    expect(text(bytes.subarray(at, at + 8))).toBe(`${text(original.subarray(at, at + 4))}free`);
+    expect(bytes.subarray(at + 8, at + size).every((v) => v === 0)).toBe(true);
+    expect(text(bytes)).not.toContain(type);
+    expect(text(bytes)).not.toContain("PK");
+  });
 });

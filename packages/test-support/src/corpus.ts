@@ -47,6 +47,24 @@ const le16 = (n: number) => [n & 0xff, (n >>> 8) & 0xff];
 const le24 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
 const le32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 const filler = (length: number, seed = 0) => Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 251);
+/** Writes bits most significant first. */
+const bitsOf = (...fields: [value: number, width: number][]) => {
+  const out: number[] = [];
+  let acc = 0;
+  let n = 0;
+  for (const [value, width] of fields) {
+    for (let i = width - 1; i >= 0; i--) {
+      acc = (acc << 1) | ((value >>> i) & 1);
+      if (++n === 8) {
+        out.push(acc);
+        acc = 0;
+        n = 0;
+      }
+    }
+  }
+  if (n > 0) out.push(acc << (8 - n));
+  return Uint8Array.from(out);
+};
 
 /** A small but real ZIP (one stored file, "payload.txt"), the classic polyglot tail. */
 export const ZIP = cat(
@@ -183,10 +201,146 @@ const box = (type: string, ...payload: (Uint8Array | number[])[]) => {
 const fullBox = (type: string, version: number, ...payload: (Uint8Array | number[])[]) => box(type, [version, 0, 0, 0], ...payload);
 const ftyp = (brand = "isom") => box("ftyp", enc(brand), be32(0x200), enc("isomiso2mp41"));
 const mvhd = () => fullBox("mvhd", 0, filler(96, 9));
-const tkhd = (w: number, h: number) =>
-  fullBox("tkhd", 0, filler(20, 1), filler(8, 2).fill(0), [0, 0, 0, 0, 0, 0, 0, 0], filler(36, 3), be32(w * 65536), be32(h * 65536));
-/** A VisualSampleEntry (ISO 14496-12 12.1.3): width and height at offset 24 of its payload. */
-const visualEntry = (type: string, w: number, h: number) =>
+/** A track header; `id` sets track_ID (which fragments refer to), otherwise filler. */
+const tkhd = (w: number, h: number, id?: number) =>
+  fullBox(
+    "tkhd",
+    0,
+    id === undefined ? filler(20, 1) : [0, 0, 0, 0, 0, 0, 0, 0, ...be32(id), 0, 0, 0, 0, 0, 0, 0, 0],
+    filler(8, 2).fill(0),
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    filler(36, 3),
+    be32(w * 65536),
+    be32(h * 65536),
+  );
+const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => Number.parseInt(h, 16));
+// Real parameter sets, NAL header included: libx264 and libx265 (ffmpeg 7.1.1) at 64 x 48.
+const H264_SPS = hex("6742c00ad9047b011000000300100000030140f1226480");
+const H264_PPS = hex("68cb83cb20");
+const HEVC_VPS = hex("40010c01ffff01600000030090000003000003001e959809");
+const HEVC_SPS = hex("42010101600000030090000003000003001ea02083165959ae4caf0168080000030008000003005040");
+const HEVC_PPS = hex("4401c173d089");
+/** An unsigned exp-Golomb code (H.264 9.1) as `bitsOf` fields. */
+const ue = (v: number): [number, number][] => {
+  const n = Math.floor(Math.log2(v + 1));
+  return [
+    [0, n],
+    [v + 1, n + 1],
+  ];
+};
+/** A NAL unit from its RBSP: 00 00 0x with x <= 3 becomes 00 00 03 0x (H.264 7.4.1, H.265 7.4.2). */
+const escapeRbsp = (rbsp: Uint8Array) => {
+  const out: number[] = [];
+  let zeros = 0;
+  for (const b of rbsp) {
+    if (zeros >= 2 && b <= 3) {
+      out.push(3);
+      zeros = 0;
+    }
+    out.push(b);
+    zeros = b === 0 ? zeros + 1 : 0;
+  }
+  return Uint8Array.from(out);
+};
+/** A baseline-profile H.264 SPS (H.264 7.3.2.1.1) declaring w x h, both multiples of 16 (no cropping). */
+export const craftedH264Sps = (w: number, h: number) =>
+  escapeRbsp(
+    bitsOf(
+      [0x67, 8], // forbidden_zero_bit, nal_ref_idc 3, nal_unit_type 7
+      [66, 8], // profile_idc: baseline
+      [0xc0, 8], // constraint_set0_flag, constraint_set1_flag
+      [52, 8], // level_idc 5.2
+      ...ue(0), // seq_parameter_set_id
+      ...ue(0), // log2_max_frame_num_minus4
+      ...ue(2), // pic_order_cnt_type
+      ...ue(1), // max_num_ref_frames
+      [0, 1], // gaps_in_frame_num_value_allowed_flag
+      ...ue(w / 16 - 1), // pic_width_in_mbs_minus1
+      ...ue(h / 16 - 1), // pic_height_in_map_units_minus1
+      [1, 1], // frame_mbs_only_flag
+      [1, 1], // direct_8x8_inference_flag
+      [0, 1], // frame_cropping_flag
+      [0, 1], // vui_parameters_present_flag
+      [1, 1], // rbsp_stop_one_bit
+    ),
+  );
+/** A Main-profile HEVC SPS (H.265 7.3.2.2.1) declaring w x h luma samples, multiples of 8. */
+export const craftedHevcSps = (w: number, h: number) =>
+  escapeRbsp(
+    bitsOf(
+      [0x4201, 16], // forbidden_zero_bit, nal_unit_type 33, nuh_layer_id 0, nuh_temporal_id_plus1 1
+      [0, 4], // sps_video_parameter_set_id
+      [0, 3], // sps_max_sub_layers_minus1
+      [1, 1], // sps_temporal_id_nesting_flag
+      [1, 8], // profile_tier_level: general_profile_space 0, general_tier_flag 0, general_profile_idc 1 (Main)
+      [0x60000000, 32], // general_profile_compatibility_flags
+      [0x9000, 16], // progressive_source_flag, frame_only_constraint_flag, then reserved bits...
+      [0, 32], // ...to 48 bits
+      [186, 8], // general_level_idc 6.2
+      ...ue(0), // sps_seq_parameter_set_id
+      ...ue(1), // chroma_format_idc: 4:2:0
+      ...ue(w), // pic_width_in_luma_samples
+      ...ue(h), // pic_height_in_luma_samples
+      [0, 1], // conformance_window_flag
+      ...ue(0), // bit_depth_luma_minus8
+      ...ue(0), // bit_depth_chroma_minus8
+      ...ue(4), // log2_max_pic_order_cnt_lsb_minus4
+      [1, 1], // sps_sub_layer_ordering_info_present_flag
+      ...ue(1), // sps_max_dec_pic_buffering_minus1
+      ...ue(0), // sps_max_num_reorder_pics
+      ...ue(0), // sps_max_latency_increase_plus1
+      ...ue(0), // log2_min_luma_coding_block_size_minus3
+      ...ue(3), // log2_diff_max_min_luma_coding_block_size
+      ...ue(0), // log2_min_luma_transform_block_size_minus2
+      ...ue(3), // log2_diff_max_min_luma_transform_block_size
+      ...ue(0), // max_transform_hierarchy_depth_inter
+      ...ue(0), // max_transform_hierarchy_depth_intra
+      [0, 4], // scaling_list_enabled_flag, amp_enabled_flag, sample_adaptive_offset_enabled_flag, pcm_enabled_flag
+      ...ue(0), // num_short_term_ref_pic_sets
+      [0, 5], // long_term_ref_pics_present, sps_temporal_mvp_enabled, strong_intra_smoothing_enabled, vui_parameters_present, sps_extension_present
+      [1, 1], // rbsp_stop_one_bit
+    ),
+  );
+/** A NAL unit behind its big-endian length, as MP4 samples and nothing else hold them (ISO 14496-15). */
+const lengthPrefixed = (unit: Uint8Array | number[], size = 4) => cat(be32(unit.length).slice(4 - size), unit);
+/** A sample of `length` bytes in all: one NAL unit with the given header bytes, then filler. */
+const nalSample = (length: number, header: number[], seed = 5) => lengthPrefixed(cat(header, filler(length - 4 - header.length, seed)));
+const H264_IDR = [0x65];
+const H264_P = [0x41];
+const HEVC_IDR = [0x26, 0x01];
+const HEVC_TRAIL = [0x02, 0x01];
+const prefixedAll = (units: Uint8Array[]) => units.flatMap((u) => [be16(u.length), u]);
+/** An AVCDecoderConfigurationRecord (ISO 14496-15 5.3.3.1): profile and level from the first SPS, NAL length size, SPS, PPS. */
+const avcC = (sps: Uint8Array[] = [H264_SPS], pps: Uint8Array[] = [H264_PPS], lengthSize = 4) =>
+  box(
+    "avcC",
+    [1, sps[0]?.[1] ?? 66, sps[0]?.[2] ?? 0xc0, sps[0]?.[3] ?? 10, 0xfc | (lengthSize - 1), 0xe0 | sps.length],
+    ...prefixedAll(sps),
+    [pps.length],
+    ...prefixedAll(pps),
+  );
+/** An HEVCDecoderConfigurationRecord (ISO 14496-15 8.3.3.1), Main profile 4:2:0 8-bit, its NAL units in one array per type. */
+const hvcC = (units: Uint8Array[] = [HEVC_VPS, HEVC_SPS, HEVC_PPS], lengthSize = 4) => {
+  const typeOf = (u: Uint8Array) => ((u[0] as number) >> 1) & 0x3f;
+  const types = [...new Set(units.map(typeOf))];
+  return box(
+    "hvcC",
+    [1, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 30], // version, profile, compatibility, constraints, level
+    [0xf0, 0x00, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0], // min_spatial_segmentation, parallelism, chroma, bit depths, frame rate
+    [0x0c | (lengthSize - 1), types.length], // byte 21: one temporal layer, nested, NAL length size; numOfArrays
+    ...types.flatMap((type) => {
+      const ofType = units.filter((u) => typeOf(u) === type);
+      return [[0x80 | type, ...be16(ofType.length)], ...prefixedAll(ofType)];
+    }),
+  );
+};
+/** The decoder configuration a sample entry carries by default: avcC for AVC, hvcC for HEVC, else none. */
+const configFor = (type: string) => (type === "avc1" || type === "avc3" ? avcC() : type === "hvc1" || type === "hev1" ? hvcC() : null);
+/**
+ * A VisualSampleEntry (ISO 14496-12 12.1.3): width and height at offset 24 of its payload, then its
+ * decoder configuration box (null for none).
+ */
+const visualEntry = (type: string, w: number, h: number, config: Uint8Array | null = configFor(type)) =>
   box(
     type,
     new Uint8Array(6),
@@ -201,6 +355,7 @@ const visualEntry = (type: string, w: number, h: number) =>
     new Uint8Array(32),
     be16(0x18),
     be16(0xffff),
+    config ?? [],
   );
 /** A chunk offset resolved by `mp4()`: `offset` bytes into the data of the `mdat`-th mdat. */
 const ref = (mdat: number, offset: number) => (0xc0de0000 | (mdat << 12) | offset) >>> 0;
@@ -221,7 +376,7 @@ interface Tables {
 const sampleTables = (t?: Tables): Uint8Array[] => {
   if (!t) return [fullBox("stco", 0, be32(1), be32(0))];
   const perChunk = t.perChunk ?? Math.ceil(t.sizes.length / t.chunks.length);
-  const stsc = fullBox("stsc", 0, be32(1), be32(1), be32(perChunk), be32(1));
+  const stsc = t.chunks.length === 0 ? fullBox("stsc", 0, be32(0)) : fullBox("stsc", 0, be32(1), be32(1), be32(perChunk), be32(1));
   let sizes: Uint8Array;
   if (t.stz2 === 16) sizes = fullBox("stz2", 0, [0, 0, 0, 16], be32(t.sizes.length), ...t.sizes.map(be16));
   else if (t.stz2 === 8) sizes = fullBox("stz2", 0, [0, 0, 0, 8], be32(t.sizes.length), t.sizes);
@@ -242,7 +397,7 @@ const trak = (
   w: number,
   h: number,
   handler = "vide",
-  entry = visualEntry("avc1", w, h),
+  entry: Uint8Array = visualEntry("avc1", w, h),
   header = tkhd(w, h),
   tables?: Tables,
   qt = false,
@@ -298,6 +453,43 @@ const appleMeta = fullBox(
   box("ilst", enc("+53.3498-006.2603+010.000/")),
 );
 const mdat = (length: number) => box("mdat", filler(length, 8));
+/** Two H.264 samples, 20 and 12 bytes, each one length-prefixed NAL unit. */
+const AVC_SAMPLES = cat(nalSample(20, H264_IDR), nalSample(12, H264_P));
+/** A full box with flags (ISO 14496-12 4.2). */
+const flaggedBox = (type: string, flags: number, ...payload: (Uint8Array | number[])[]) =>
+  box(type, [0, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff], ...payload);
+/** Track 1's defaults for fragments: sample description 1, nothing else. */
+const MVEX = box("mvex", fullBox("trex", 0, be32(1), be32(1), be32(0), be32(0), be32(0)));
+/** A moov for a fragmented file: one video track (track_ID 1) with empty sample tables, and mvex. */
+const fragmentedMoov = (entry = visualEntry("avc1", 64, 48)) =>
+  box("moov", mvhd(), trak(64, 48, "vide", entry, tkhd(64, 48, 1), { sizes: [], chunks: [] }), MVEX);
+/**
+ * A fragment of track 1 as ffmpeg writes it: moof (mfhd; traf with tfhd default-base-is-moof,
+ * default duration and flags; tfdt; one trun with data_offset, first_sample_flags and each sample's
+ * duration and size), then an mdat holding exactly the samples.
+ */
+const fragment = (sequence: number, samples: Uint8Array[]) => {
+  const moof = (dataOffset: number) =>
+    box(
+      "moof",
+      fullBox("mfhd", 0, be32(sequence)),
+      box(
+        "traf",
+        flaggedBox("tfhd", 0x020028, be32(1), be32(512), be32(0x01010000)),
+        fullBox("tfdt", 1, be32(0), be32(sequence * 1024)),
+        flaggedBox(
+          "trun",
+          0x000305,
+          be32(samples.length),
+          be32(dataOffset),
+          be32(0x02000000),
+          ...samples.flatMap((x) => [be32(512), be32(x.length)]),
+        ),
+      ),
+    );
+  const length = moof(0).length;
+  return cat(moof(length + 8), box("mdat", ...samples));
+};
 
 // --- WebM ------------------------------------------------------------------------------------
 
@@ -354,24 +546,6 @@ const CLUSTER_ID = [0x1f, 0x43, 0xb6, 0x75];
 const simpleBlock = (n: number) => el([0xa3], [0x81, 0, n, 0x80], [0x01], filler(29, n));
 /** A VP8 keyframe header declaring w x h (RFC 6386 9.1), then filler. */
 const vp8Keyframe = (w: number, h: number) => cat([0x50, 0x02, 0x00, 0x9d, 0x01, 0x2a], le16(w), le16(h), filler(20, 3));
-/** Writes bits most significant first. */
-const bitsOf = (...fields: [value: number, width: number][]) => {
-  const out: number[] = [];
-  let acc = 0;
-  let n = 0;
-  for (const [value, width] of fields) {
-    for (let i = width - 1; i >= 0; i--) {
-      acc = (acc << 1) | ((value >>> i) & 1);
-      if (++n === 8) {
-        out.push(acc);
-        acc = 0;
-        n = 0;
-      }
-    }
-  }
-  if (n > 0) out.push(acc << (8 - n));
-  return Uint8Array.from(out);
-};
 /** A VP9 profile 0 keyframe header declaring w x h (VP9 bitstream 6.2), then filler. */
 const vp9Keyframe = (w: number, h: number) =>
   cat(
@@ -1046,7 +1220,7 @@ export function corpus(): CorpusCase[] {
   // MP4 timed metadata: GPS and sensor data live in mdat samples. Their bytes are zeroed in place,
   // located through the sample tables, as long as that is provably safe; otherwise refused.
   /** 32 bytes of video samples, then two 16-byte GPS samples. */
-  const gpsMdat = () => box("mdat", filler(32, 8), enc("+53.3498-006.2603/GPS-SAMPLE-01+"));
+  const gpsMdat = () => box("mdat", AVC_SAMPLES, enc("+53.3498-006.2603/GPS-SAMPLE-01+"));
   const gpsTrack = (handler: string, entry: string, tables: Tables = { sizes: [16, 16], chunks: [ref(0, 32)] }) =>
     trak(0, 0, handler, box(entry, new Uint8Array(6), be16(1)), tkhd(0, 0), tables);
   const videoWithSamples = trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), { sizes: [20, 12], chunks: [ref(0, 0)] });
@@ -1064,7 +1238,7 @@ export function corpus(): CorpusCase[] {
     const chunks = 10;
     const mdat = box(
       "mdat",
-      filler(32, 8),
+      AVC_SAMPLES,
       ...Array.from({ length: chunks }, (_, i) => enc(`+53.349-6.26/G${String(i).padStart(2, "0")}`) /* 16 bytes, one sample */),
     );
     const track = gpsTrack("meta", "gpmd", {
@@ -1182,7 +1356,7 @@ export function corpus(): CorpusCase[] {
       { sizes: [32], chunks: [ref(0, 110)] },
       true,
     );
-    const samples = cat(filler(70, 1), filler(40, 2), enc("+53.3498-006.2603+010.000/GPS-01"));
+    const samples = cat(nalSample(40, HEVC_IDR), nalSample(30, HEVC_TRAIL), filler(40, 2), enc("+53.3498-006.2603+010.000/GPS-01"));
     add({
       name: "mov-iphone",
       kind: "mp4",
@@ -1267,13 +1441,17 @@ export function corpus(): CorpusCase[] {
     name: "mp4-fragmented",
     kind: "mp4",
     expect: "ok",
-    note: "An mdat right after a moof belongs to that fragment and is kept.",
+    note: "An mdat right after a moof belongs to that fragment and is kept; every byte of both mdats is a sample, so nothing changes.",
     input: mp4(
       ftyp("iso5"),
-      box("moov", mvhd(), trak(640, 360), box("mvex", fullBox("trex", 0, filler(20, 1)))),
-      mdat(32),
-      box("moof", fullBox("mfhd", 0, be32(1))),
-      mdat(48),
+      box(
+        "moov",
+        mvhd(),
+        trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360, 1), { sizes: [32], chunks: [ref(0, 0)] }),
+        MVEX,
+      ),
+      box("mdat", nalSample(32, H264_IDR)),
+      fragment(1, [nalSample(48, H264_P)]),
     ),
   });
   {
@@ -1328,8 +1506,8 @@ export function corpus(): CorpusCase[] {
     add({
       name: "mp4-amp-outside-mdat",
       kind: "mp4",
-      expect: "file.metadataTrack",
-      note: "A video track whose 1000 declared bytes run past its 64-byte mdat: its samples are not all where it says, so the GPS cannot be zeroed safely.",
+      expect: "file.malformed",
+      note: "A video track whose 1000 declared bytes run past its 64-byte mdat: its samples cannot be located, so the file is refused, whatever its GPS track.",
       input: mp4(
         ftyp(),
         box("moov", mvhd(), constantTrack(1000, ref(0, 0)), gpsTrack("meta", "gpmd", { sizes: [8], chunks: [ref(0, 56)] })),
@@ -1340,13 +1518,13 @@ export function corpus(): CorpusCase[] {
       name: "mp4-meta-chunked-video",
       kind: "mp4",
       expect: "ok",
-      note: "A video in three chunks of two fixed-size samples, GPS after it: zeroed, the video untouched.",
+      note: "A video in three chunks of two fixed-size samples (2-byte NAL lengths), GPS after it: zeroed, the video untouched.",
       input: mp4(
         ftyp(),
         box(
           "moov",
           mvhd(),
-          trak(640, 360, "vide", visualEntry("avc1", 640, 360), tkhd(640, 360), {
+          trak(640, 360, "vide", visualEntry("avc1", 640, 360, avcC([H264_SPS], [H264_PPS], 2)), tkhd(640, 360), {
             sizes: [],
             chunks: [ref(0, 0), ref(0, 8), ref(0, 16)],
             constantSize: 4,
@@ -1355,7 +1533,12 @@ export function corpus(): CorpusCase[] {
           }),
           gpsTrack("meta", "gpmd"),
         ),
-        gpsMdat(),
+        box(
+          "mdat",
+          ...Array.from({ length: 6 }, () => lengthPrefixed(cat(H264_P, [0x9a]), 2)),
+          filler(8, 8),
+          enc("+53.3498-006.2603/GPS-SAMPLE-01+"),
+        ),
       ),
     });
   }
@@ -1848,6 +2031,228 @@ export function corpus(): CorpusCase[] {
     });
   }
 
+  // MP4: video is H.264 (avc1, avc3 with an avcC) or HEVC (hvc1, hev1 with an hvcC) and nothing
+  // else; every SPS, in the sample entry or in a sample, is read for its size; every sample of a
+  // video track is a run of length-prefixed NAL units; mdat bytes that no sample covers are zeroed,
+  // in fragments too (security review, M5); subtitle and text tracks are zeroed like GPS; ftyp and
+  // styp hold brands only; prft and unknown boxes in the movie and fragment structure become zeroed
+  // free boxes.
+  {
+    const avc = [nalSample(20, H264_IDR), nalSample(12, H264_P)];
+    const hevc = [nalSample(20, HEVC_IDR), nalSample(12, HEVC_TRAIL)];
+    /** A key sample carrying its parameter sets in band, as avc3 and hev1 allow. */
+    const avcKey = (sps: Uint8Array) => cat(lengthPrefixed(sps), lengthPrefixed(H264_PPS), nalSample(24, H264_IDR));
+    const hevcKey = (sps: Uint8Array) =>
+      cat(lengthPrefixed(HEVC_VPS), lengthPrefixed(sps), lengthPrefixed(HEVC_PPS), nalSample(24, HEVC_IDR));
+    const H264_BOMB = craftedH264Sps(16384, 16384);
+    const HEVC_BOMB = craftedHevcSps(16384, 16384);
+    /** A 64 x 48 movie: one video track with `entry` and `tables`, then one mdat of `data`. */
+    const videoFile = (entry: Uint8Array, tables: Tables, ...data: Uint8Array[]) =>
+      mp4(ftyp(), box("moov", mvhd(), trak(64, 48, "vide", entry, tkhd(64, 48), tables)), box("mdat", ...data));
+    const inOneChunk = (samples: Uint8Array[]): Tables => ({ sizes: samples.map((x) => x.length), chunks: [ref(0, 0)] });
+    const withSamples = (entry: Uint8Array, samples: Uint8Array[]) => videoFile(entry, inOneChunk(samples), ...samples);
+    /** A dashcam's GPS record inside the mdat ('free' 'GPS ' and an NMEA sentence), as Novatek writes them. */
+    const gpsRecord = (n: number) => {
+      const nmea = enc(`$GPRMC,12000${n}.000,A,5320.988,N,00615.618,W,0.0,0.0,121126,,,A*6C`);
+      return cat(be32(12 + nmea.length), enc("freeGPS "), nmea);
+    };
+    const STYP = box("styp", enc("msdh"), be32(0), enc("msdhmsix"));
+
+    for (const [name, type, config, note] of [
+      [
+        "mp4-codec-av01",
+        "av01",
+        box("av1C", [0x81, 0x00, 0x0c, 0x00]),
+        "An AV1 video track: only H.264 and HEVC streams are read for their size.",
+      ],
+      ["mp4-codec-vp09", "vp09", fullBox("vpcC", 1, [0, 10, 0x82, 2, 2, 2, 0, 0]), "A VP9 video track in MP4."],
+      ["mp4-codec-mp4v", "mp4v", fullBox("esds", 0, filler(24, 6)), "An MPEG-4 Part 2 video track."],
+      [
+        "mp4-codec-encv",
+        "encv",
+        cat(avcC(), box("sinf", box("frma", enc("avc1")), fullBox("schm", 0, enc("cenc"), be32(0x10000)))),
+        "An encrypted video track: its samples, in-band SPS included, cannot be read.",
+      ],
+      ["mp4-avc1-no-avcc", "avc1", null, "An avc1 entry without its avcC."],
+      [
+        "mp4-avc1-no-sps",
+        "avc1",
+        avcC([]),
+        "An avc1 whose avcC holds no SPS: avc1 keeps its parameter sets in the entry, so one is required.",
+      ],
+      ["mp4-hvc1-no-sps", "hvc1", hvcC([HEVC_VPS, HEVC_PPS]), "An hvc1 whose hvcC holds no SPS."],
+      ["mp4-hev1-avcc", "hev1", avcC(), "An hev1 entry carrying an avcC instead of an hvcC."],
+    ] as const) {
+      const samples = type === "hvc1" || type === "hev1" ? hevc : avc;
+      add({ name, kind: "mp4", expect: "file.malformed", note, input: withSamples(visualEntry(type, 64, 48, config), samples) });
+    }
+    for (const [name, entry, samples, note] of [
+      [
+        "mp4-avcc-sps-bomb",
+        visualEntry("avc1", 64, 48, avcC([H264_SPS, H264_BOMB])),
+        avc,
+        "tkhd and avc1 say 64 x 48; the avcC's second SPS says 16384 x 16384, which is what a decoder allocates.",
+      ],
+      [
+        "mp4-hvcc-sps-bomb",
+        visualEntry("hvc1", 64, 48, hvcC([HEVC_VPS, HEVC_SPS, HEVC_BOMB, HEVC_PPS])),
+        hevc,
+        "The same with a second SPS in the hvcC.",
+      ],
+      [
+        "mp4-avc3-inband-sps-bomb",
+        visualEntry("avc3", 64, 48, avcC([], [])),
+        [avcKey(H264_BOMB), avc[1] as Uint8Array],
+        "An avc3 track (parameter sets in band) whose first sample carries an SPS declaring 16384 x 16384.",
+      ],
+      [
+        "mp4-hev1-inband-sps-bomb",
+        visualEntry("hev1", 64, 48, hvcC([])),
+        [hevcKey(HEVC_BOMB), hevc[1] as Uint8Array],
+        "The same in an hev1 track.",
+      ],
+    ] as const) {
+      add({ name, kind: "mp4", expect: "file.dimensionsTooLarge", note, input: withSamples(entry, [...samples]) });
+    }
+    add({
+      name: "mp4-avc3-inband-sps",
+      kind: "mp4",
+      expect: "ok",
+      note: "An avc3 track with an empty avcC whose first sample carries the real 64 x 48 SPS and PPS: unchanged.",
+      input: withSamples(visualEntry("avc3", 64, 48, avcC([], [])), [avcKey(H264_SPS), avc[1] as Uint8Array]),
+    });
+    add({
+      name: "mp4-nal-overrun",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "A 12-byte sample whose NAL unit claims 40 bytes.",
+      input: withSamples(visualEntry("avc1", 64, 48), [avc[0] as Uint8Array, cat(be32(40), H264_P, filler(7, 5))]),
+    });
+    add({
+      name: "mp4-tables-unlocatable",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "stsz lists 2 samples, stsc puts 3 in the one chunk: the samples cannot be located, so the unused bytes cannot be found.",
+      input: videoFile(visualEntry("avc1", 64, 48), { ...inOneChunk(avc), perChunk: 3 }, ...avc),
+    });
+    add({
+      name: "mp4-mdat-zip-after-samples",
+      kind: "mp4",
+      expect: "ok",
+      note: "A ZIP inside a stretched mdat, after the last sample: zeroed, the mdat keeps its length.",
+      input: videoFile(visualEntry("avc1", 64, 48), inOneChunk(avc), ...avc, ZIP),
+    });
+    add({
+      name: "mp4-mdat-freegps",
+      kind: "mp4",
+      expect: "ok",
+      note: "A dashcam's 'freeGPS ' records between the samples, in the mdat but in no sample: zeroed.",
+      input: videoFile(
+        visualEntry("avc1", 64, 48),
+        { sizes: avc.map((x) => x.length), chunks: [ref(0, 0), ref(0, 20 + gpsRecord(1).length)], perChunk: 1 },
+        avc[0] as Uint8Array,
+        gpsRecord(1),
+        avc[1] as Uint8Array,
+        gpsRecord(2),
+      ),
+    });
+    {
+      // tfhd: base_data_offset (absolute) and default_sample_size 20; the first trun starts at the
+      // base, the second at data_offset past it, after a GPS record; a ZIP after the last sample.
+      const record = gpsRecord(1);
+      const head = cat(ftyp("iso5"), fragmentedMoov());
+      const moof = (base: number) =>
+        box(
+          "moof",
+          fullBox("mfhd", 0, be32(1)),
+          box(
+            "traf",
+            flaggedBox("tfhd", 0x000011, be32(1), be32(0), be32(base), be32(20)),
+            flaggedBox("trun", 0, be32(1)),
+            flaggedBox("trun", 0x000001, be32(1), be32(20 + record.length)),
+          ),
+        );
+      add({
+        name: "mp4-fragmented-freegps-zip",
+        kind: "mp4",
+        expect: "ok",
+        note: "A fragment's mdat with a GPS record between its two samples and a ZIP after them, located through tfhd and trun: zeroed.",
+        input: cat(head, moof(head.length + moof(0).length + 8), box("mdat", nalSample(20, H264_IDR), record, nalSample(20, H264_P), ZIP)),
+      });
+    }
+    add({
+      name: "mp4-fragmented-avc",
+      kind: "mp4",
+      expect: "ok",
+      note: "A fragmented file as ffmpeg writes it, styp before each fragment: every mdat byte is a sample, nothing changes.",
+      input: cat(ftyp("iso5"), fragmentedMoov(), STYP, fragment(1, avc), STYP, fragment(2, [nalSample(16, H264_P), nalSample(24, H264_P)])),
+    });
+    add({
+      name: "mp4-fragmented-sps-bomb",
+      kind: "mp4",
+      expect: "file.dimensionsTooLarge",
+      note: "An avc3 track whose first fragment's sample carries an SPS declaring 16384 x 16384.",
+      input: cat(ftyp("iso5"), fragmentedMoov(visualEntry("avc3", 64, 48, avcC([], []))), fragment(1, [avcKey(H264_BOMB)])),
+    });
+    for (const [name, handler, entry] of [
+      ["mp4-text-tx3g", "sbtl", "tx3g"],
+      ["mp4-text-c608", "clcp", "c608"],
+    ] as const) {
+      add({
+        name,
+        kind: "mp4",
+        expect: "ok",
+        note: `A ${entry} track (handler ${handler}) whose samples hold the location as text: zeroed like a GPS track.`,
+        input: withGps(gpsTrack(handler, entry)),
+      });
+    }
+    const movie640 = (...more: Uint8Array[]) => box("moov", mvhd(), trak(640, 360), ...more);
+    add({
+      name: "mp4-ftyp-payload",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "An ftyp holding a ZIP after its brands: more than 64 bytes of payload.",
+      input: mp4(box("ftyp", enc("isom"), be32(0x200), enc("isomiso2mp41"), ZIP), movie640(), mdat(64)),
+    });
+    add({
+      name: "mp4-ftyp-14-brands",
+      kind: "mp4",
+      expect: "ok",
+      note: "An ftyp of 64 bytes, the most allowed: major brand, minor version and 14 compatible brands.",
+      input: mp4(
+        box("ftyp", enc("isom"), be32(0x200), enc("isomiso2iso4iso5iso6avc1mp41mp42dashmsdhmsixcmfccmf2M4V ")),
+        movie640(),
+        mdat(64),
+      ),
+    });
+    add({
+      name: "mp4-styp-payload",
+      kind: "mp4",
+      expect: "file.malformed",
+      note: "A segment type box holding a ZIP after its brands.",
+      input: cat(ftyp("iso5"), fragmentedMoov(), box("styp", enc("msdh"), be32(0), enc("msdhmsix"), ZIP), fragment(1, avc)),
+    });
+    add({
+      name: "mp4-prft",
+      kind: "mp4",
+      expect: "ok",
+      note: "A producer reference time box (the wall-clock time of recording) becomes a zeroed free box.",
+      input: mp4(
+        ftyp(),
+        movie640(),
+        fullBox("prft", 1, be32(1), [0xec, 0xa0, 0x2b, 0x5e, 0x80, 0, 0, 0], be32(0), be32(0x3a980)),
+        mdat(64),
+      ),
+    });
+    add({
+      name: "mp4-unknown-in-moov",
+      kind: "mp4",
+      expect: "ok",
+      note: "An unknown box ('zzzz', holding a ZIP) inside moov becomes a zeroed free box.",
+      input: mp4(ftyp(), movie640(box("zzzz", ZIP)), mdat(64)),
+    });
+  }
+
   return cases;
 }
 
@@ -1885,8 +2290,8 @@ export function manyParts(kind: "jpeg" | "gif" | "webp" | "png", bytes: number):
 /**
  * A video track declaring 2^32 - 1 samples of 2^32 - 1 bytes in one chunk at the start of a small
  * mdat, and a GPS sample over its first bytes: only refusable with `maxVideoSamples` raised to 2^32
- * or more, where a 64-bit product of size and count overflows. Both servers must refuse to zero
- * (file.metadataTrack), never wrap round to a negative length.
+ * or more, where a 64-bit product of size and count overflows. Both servers must find the video's
+ * samples cannot be located (file.malformed), never wrap round to a negative length.
  */
 export function overflowingSampleTable(): Uint8Array {
   const big = 0xffffffff;
