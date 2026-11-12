@@ -99,11 +99,49 @@ async function readLimited(request: Request, max: number): Promise<Uint8Array> {
 const isFile = (value: unknown): value is Blob => typeof value === "object" && value !== null && "arrayBuffer" in value;
 const field = (value: FormDataEntryValue | null) => (typeof value === "string" ? value : undefined);
 
+/** Most multipart parts a body may hold (the same limit as ASP.NET Core's form reader). */
+const MAX_PARTS = 1024;
+
+/**
+ * How many parts the multipart body declares (boundary delimiters, less the closing one), counting
+ * no further than `stopAfter`. A linear (Knuth-Morris-Pratt) search, so no body or boundary the
+ * visitor picks makes it slow.
+ */
+function countParts(body: Uint8Array, contentType: string, stopAfter: number): number {
+  const boundary = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+  const value = boundary?.[1] ?? boundary?.[2];
+  if (!value) return 0;
+  const needle = new TextEncoder().encode(`--${value}`);
+  const fallback = prefixTable(needle);
+  let delimiters = 0;
+  let matched = 0;
+  for (let i = 0; i < body.length && delimiters <= stopAfter; i++) {
+    while (matched > 0 && body[i] !== needle[matched]) matched = fallback[matched - 1] as number;
+    if (body[i] === needle[matched]) matched++;
+    if (matched === needle.length) {
+      delimiters++;
+      matched = 0;
+    }
+  }
+  return delimiters - 1;
+}
+
+/** For each prefix of `needle`, the length of its longest proper prefix that is also a suffix. */
+function prefixTable(needle: Uint8Array): Uint32Array {
+  const table = new Uint32Array(needle.length);
+  for (let i = 1, k = 0; i < needle.length; i++) {
+    while (k > 0 && needle[i] !== needle[k]) k = table[k - 1] as number;
+    if (needle[i] === needle[k]) k++;
+    table[i] = k;
+  }
+  return table;
+}
+
 /** Reads a multipart or JSON body into a raw submission; null when it cannot be read. */
 async function parse(request: Request, body: Uint8Array, mediaType: string): Promise<RawSubmission | null> {
   if (mediaType === "application/json") {
     try {
-      const json: unknown = JSON.parse(new TextDecoder().decode(body));
+      const json: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
       if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
       const { category, message, contactEmail, page, website, challengeToken } = json as Record<string, unknown>;
       return { category, message, contactEmail, page, website, challengeToken, files: [] };
@@ -111,6 +149,9 @@ async function parse(request: Request, body: Uint8Array, mediaType: string): Pro
       return null;
     }
   }
+  // The platform's form parser has no limit on parts: many tiny ones within the 10 MiB cap cost
+  // about thirty times the body in memory. Refused here, before parsing, like the .NET reader does.
+  if (countParts(body, request.headers.get("content-type") ?? "", MAX_PARTS + 1) > MAX_PARTS) return null;
   try {
     const form = await new Request(request.url, {
       method: "POST",
