@@ -65,6 +65,10 @@ export function findClones() {
       ],
       { cwd: root, encoding: "utf8" },
     );
+    if (run.error) {
+      // ENOENT: node_modules is older than the jscpd dependency, or missing (a fresh worktree).
+      throw new Error(`jscpd could not run (${run.error.message}): run \`pnpm install\` first`);
+    }
     if (run.status !== 0 || !existsSync(join(out, "jscpd-report.json"))) {
       throw new Error(`jscpd failed (${run.status}): ${run.stderr || run.stdout}`);
     }
