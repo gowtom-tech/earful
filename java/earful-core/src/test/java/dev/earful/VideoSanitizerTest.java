@@ -170,7 +170,43 @@ class VideoSanitizerTest {
         return box(type, withVersion);
     }
 
+    /** avcC: baseline, NAL lengths of one byte, libx264's 64 x 48 SPS and its PPS. */
+    private static final byte[] AVC_C =
+            box(
+                    "avcC",
+                    new byte[] {1, 0x42, (byte) 0xc0, 0x0a, (byte) 0xfc, (byte) 0xe1, 0, 23},
+                    new byte[] {
+                        0x67,
+                        0x42,
+                        (byte) 0xc0,
+                        0x0a,
+                        (byte) 0xd9,
+                        0x04,
+                        0x7b,
+                        0x01,
+                        0x10,
+                        0,
+                        0,
+                        3,
+                        0,
+                        0x10,
+                        0,
+                        0,
+                        3,
+                        1,
+                        0x40,
+                        (byte) 0xf1,
+                        0x22,
+                        0x64,
+                        (byte) 0x80
+                    },
+                    new byte[] {1, 0, 5, 0x68, (byte) 0xcb, (byte) 0x83, (byte) 0xcb, 0x20});
+
     private static byte[] track(String handler, byte[] entry, int count, int offset) {
+        return track(handler, entry, count, 1, offset);
+    }
+
+    private static byte[] track(String handler, byte[] entry, int count, int size, int offset) {
         return box(
                 "trak",
                 full("tkhd", new byte[72], u32(640L << 16), u32(480L << 16)),
@@ -182,7 +218,7 @@ class VideoSanitizerTest {
                                 box(
                                         "stbl",
                                         full("stsd", u32(1), entry),
-                                        full("stsz", u32(1), u32(count)),
+                                        full("stsz", u32(size), u32(count)),
                                         full("stsc", u32(1), u32(1), u32(count), u32(1)),
                                         full("stco", u32(1), u32(offset))))));
     }
@@ -200,21 +236,26 @@ class VideoSanitizerTest {
                         new byte[] {0, 1},
                         new byte[16],
                         new byte[] {2, (byte) 128, 1, (byte) 224},
-                        new byte[50]);
+                        new byte[50],
+                        AVC_C);
         byte[] gpmd = box("gpmd", new byte[6], new byte[] {0, 1});
         byte[] ftyp = box("ftyp", ascii("isom"), u32(0), ascii("isom"));
         java.util.function.IntFunction<byte[]> moov =
                 dataStart -> {
                     byte[][] parts = new byte[tracks + 1][];
                     for (int i = 0; i < tracks; i++) {
-                        parts[i] = track("vide", avc1, samples, dataStart);
+                        parts[i] = track("vide", avc1, samples, 2, dataStart);
                     }
-                    parts[tracks] = track("meta", gpmd, 1, dataStart + samples - 1);
+                    parts[tracks] = track("meta", gpmd, 1, dataStart + 2 * samples - 1);
                     return box("moov", parts);
                 };
         int dataStart = ftyp.length + moov.apply(0).length + 8;
-        byte[] head = concat(ftyp, moov.apply(dataStart), u32(samples + 8L), ascii("mdat"));
-        byte[] out = new byte[head.length + samples];
+        byte[] head = concat(ftyp, moov.apply(dataStart), u32(2L * samples + 8), ascii("mdat"));
+        byte[] out = new byte[head.length + 2 * samples];
+        for (int at = head.length; at < out.length; at += 2) {
+            out[at] = 1;
+            out[at + 1] = 9;
+        }
         System.arraycopy(head, 0, out, 0, head.length);
         return out;
     }
@@ -237,7 +278,8 @@ class VideoSanitizerTest {
                         new byte[] {0, 1},
                         new byte[16],
                         new byte[] {0, 64, 0, 64},
-                        new byte[50]);
+                        new byte[50],
+                        AVC_C);
         ByteBuffer stco = ByteBuffer.allocate(4 + 4 * offsets).putInt(offsets);
         for (int i = 0; i < offsets; i++) {
             stco.putInt(dataStart);
@@ -308,6 +350,6 @@ class VideoSanitizerTest {
                 FeedbackLimits.DEFAULT.toBuilder().maxVideoSamples(1L << 40).build();
         byte[] input = Base64.getDecoder().decode(OVERFLOWING_SAMPLE_TABLE);
         assertThat(StructuralSanitizer.sanitize(FileKind.MP4, input, limits, false, false).error())
-                .isEqualTo(MessageKeys.FILE_METADATA_TRACK);
+                .isEqualTo(MessageKeys.FILE_MALFORMED);
     }
 }
