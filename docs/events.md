@@ -67,9 +67,17 @@ and one `EventRelayService` runs in the background. The host fails to start if t
 outbox or `Events.Source` is missing. Settings are on `EarfulOptions.Events` (`BatchSize`,
 `MaxAttempts`, `Lease`, `PublishTimeout`, `BackoffBase`, `BackoffMax`, `Interval`).
 
+## Java
+
+With Spring Boot and earful-webhook on the classpath, `earful.events.source` and
+`earful.events.webhook.*` turn on a signed webhook publisher and the relay. Without Spring,
+`EventingStore.wrap(store, publishers, EventOptions.builder(source).build())` gives the store to use
+everywhere, and `EventRelay.builder(...)` delivers its outbox. The PostgreSQL store is an outbox, in the
+same tables as the TypeScript and .NET stores. Setup and settings: [the Java README](../java/README.md).
+
 ## The event
 
-CloudEvents 1.0, structured JSON mode, written byte for byte the same by both languages (checked
+CloudEvents 1.0, structured JSON mode, written byte for byte the same by every implementation (checked
 against [`contract/events/golden`](../contract/events/golden)):
 
 ```json
@@ -142,8 +150,8 @@ the status for `status_changed`, so an agent calling the triage API puts its own
 causes. A consumer that starts its work as a child of (or linked to) `traceparent` joins the visitor's
 trace: report, delivery, the agent's job and what it did next, as one story in your tracing backend.
 
-- No span, no attributes: without OpenTelemetry (TypeScript) or an `Activity` (.NET), events look
-  exactly as before.
+- No span, no attributes: without OpenTelemetry (TypeScript), an `Activity` (.NET) or a trace
+  context supplier passed to Java's `EventingStore.wrap`, events look exactly as before.
 - Only well-formed values are written: a `traceparent` must be version `00`, lowercase hex, with
   non-zero ids; `tracestate` (printable ASCII, at most 512 characters) only goes with one.
 - Both are optional in the v1 schemas. A consumer that validated against a copy of the schema from
