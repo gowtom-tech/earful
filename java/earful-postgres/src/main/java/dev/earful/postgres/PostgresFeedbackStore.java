@@ -848,6 +848,7 @@ public final class PostgresFeedbackStore implements OutboxStore {
     }
 
     private static String readString(JsonParser p) throws java.io.IOException {
+        skipWhitespace(p);
         int ch = peek(p);
         if (ch != '"') {
             throw new IllegalStateException("Expected '\"' at position " + p.pos());
@@ -919,6 +920,7 @@ public final class PostgresFeedbackStore implements OutboxStore {
     }
 
     private static void skipValue(JsonParser p) throws java.io.IOException {
+        skipWhitespace(p);
         int ch = peek(p);
         if (ch == '"') {
             readString(p);
@@ -1007,8 +1009,12 @@ public final class PostgresFeedbackStore implements OutboxStore {
             return ch;
         }
 
+        /** Reads {@code expected}, after any whitespace (jsonb prints a space after , and :). */
         void expect(char expected) throws java.io.IOException {
             int ch = read();
+            while (ch != -1 && Character.isWhitespace(ch)) {
+                ch = read();
+            }
             if (ch != expected) {
                 throw new IllegalStateException(
                         "Expected '"

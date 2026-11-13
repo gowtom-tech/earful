@@ -98,6 +98,54 @@ class PostgresFeedbackStoreTest extends TriageStoreContract {
         }
     }
 
+    /**
+     * PostgreSQL prints jsonb with a space after every comma and colon ({@code [{"a": 1}, {"b":
+     * 2}]}), so a report with more than one file comes back with whitespace between the array's
+     * elements. One unreadable row used to fail the whole triage list.
+     */
+    @Test
+    void reads_back_a_report_with_several_files() throws Exception {
+        PostgresFeedbackStore store = (PostgresFeedbackStore) createStore();
+        FeedbackReport one = report("user-7", FeedbackStatus.NEW, Instant.now());
+        List<StoredFile> files =
+                List.of(
+                        new StoredFile(one.id() + "/1.jpg", "image/jpeg", 2500),
+                        new StoredFile(one.id() + "/2.png", "image/png", 120),
+                        new StoredFile(one.id() + "/3.webm", "video/webm", 2593));
+        FeedbackReport report =
+                new FeedbackReport(
+                        one.id(),
+                        one.category(),
+                        one.message(),
+                        one.contactEmail(),
+                        one.page(),
+                        one.reporterId(),
+                        one.userAgent(),
+                        files,
+                        one.status(),
+                        one.createdAt(),
+                        null,
+                        null);
+        store.save(report);
+
+        assertThat(store.find(report.shortRef())).contains(report);
+        assertThat(store.list(null, 10)).containsExactly(report);
+        assertThat(store.anonymizeReporter("user-7").fileKeys())
+                .containsExactlyInAnyOrderElementsOf(files.stream().map(StoredFile::key).toList());
+    }
+
+    @Test
+    void parses_file_arrays_with_whitespace_anywhere_json_allows_it() {
+        String json =
+                " [ { \"key\" : \"a/1.png\" , \"extra\" : { \"x\" : [ 1 , \"y, z\" ] , \"n\" : null } ,"
+                        + " \"contentType\" : \"image/png\" , \"size\" : 12 } ,\n\t{ \"key\": \"a/2.png\","
+                        + " \"contentType\": \"image/png\", \"size\": 34 } ] ";
+        assertThat(PostgresFeedbackStore.parseFiles(json))
+                .containsExactly(
+                        new StoredFile("a/1.png", "image/png", 12),
+                        new StoredFile("a/2.png", "image/png", 34));
+    }
+
     @Test
     void reads_a_row_the_typescript_and_dotnet_stores_write() throws SQLException {
         PostgresFeedbackStore store = (PostgresFeedbackStore) createStore();
