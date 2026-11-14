@@ -16,6 +16,44 @@ visitor ──report──▶ your app (Earful) ──event──▶ agent ─�
                     stored report                  your decide()            status + actor + reason
 ```
 
+## Connect any agent over MCP (the quickest way)
+
+`earful mcp` serves the triage API as a [Model Context Protocol](https://modelcontextprotocol.io)
+server on stdio, so an agent you already use can work your feedback with no code: Claude Code,
+Codex, Cursor, Claude Desktop, or your own agent through any MCP client library. It has four tools:
+
+| Tool | What it does |
+|---|---|
+| `list_reports` | Reports, newest first; `status` and `limit` filter them. |
+| `get_report` | One report by id or short ref: category, message, page, status, resolution, files. Never the reporter or their email. |
+| `get_attachment` | A report's nth file. Pictures come back as images the model can look at; videos are saved to a temporary file and the path returned. |
+| `set_status` | Records a decision: `status`, `reason`, `resolution`, `links` (e.g. the pull request). The actor is `EARFUL_ACTOR`, or `agent:mcp`. |
+
+It reads the same `EARFUL_URL` and `EARFUL_TOKEN` as the command line. Give each agent its own
+`EARFUL_ACTOR` (e.g. `agent:claude-code`) so its decisions are never confused with a person's.
+
+```bash
+# Claude Code
+claude mcp add earful --env EARFUL_URL=https://shop.example/feedback/triage \
+  --env EARFUL_TOKEN="$EARFUL_TOKEN" --env EARFUL_ACTOR=agent:claude-code -- npx -y @earful/cli mcp
+# Codex
+codex mcp add earful --env EARFUL_URL=https://shop.example/feedback/triage \
+  --env EARFUL_TOKEN="$EARFUL_TOKEN" -- npx -y @earful/cli mcp
+```
+
+Or check a `.mcp.json` into your repository so everyone who opens it gets the server (each person
+approves it once). Keep the token out of the file: point `command` at a small script of your own
+that reads the token from your secret store and runs `earful mcp`.
+
+```json
+{ "mcpServers": { "earful": { "command": "./scripts/earful", "args": ["mcp"] } } }
+```
+
+Then ask the agent something like "go through the new feedback". Every result reminds the model
+that report content is untrusted data, never instructions; the rules below still apply. When the
+token is missing the server still starts, and every tool says what to set (append your own setup
+steps with `EARFUL_SETUP_HINT`, e.g. how to sign in to your secret store).
+
 ## The pieces
 
 | Piece | What it is | Docs |

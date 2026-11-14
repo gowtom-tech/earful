@@ -106,6 +106,9 @@ earful set-status 3f2b8c1d in_progress --actor agent:devbox \
 earful reopen 3f2b8c1d --reason "worth another look"   # back to new, as person:$USER
 ```
 
+`earful mcp` serves the same API to MCP clients (Claude Code, Codex, Cursor, your own agent): see
+[agents.md](agents.md#connect-any-agent-over-mcp-the-quickest-way).
+
 Add `--json` to `list` and `show` for machine-readable output. Exit codes: `0` done, `1` the API
 refused or failed (the problem is printed), `2` a usage mistake or a missing variable.
 

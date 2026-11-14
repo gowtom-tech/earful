@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { problemLines } from "./problem.js";
 
 /** What the command reads and writes: the process in bin.js, fakes in tests, your own in a script. */
 export interface CliIo {
@@ -54,7 +55,8 @@ function usage(io: CliIo): number {
   show <ref> [--json]                          one report (id or 8-character short ref)
   file <ref> <n> [-o <path>]                   download the report's nth file
   set-status <ref> <status> [--resolution <r>] [--reason <t>] [--actor <a>] [--link rel=href]...
-  reopen <ref> [--reason <t>]                  back to new, as person:$USER`,
+  reopen <ref> [--reason <t>]                  back to new, as person:$USER
+  mcp                                          serve these as MCP tools on stdio (for agents)`,
   );
   return 2;
 }
@@ -83,37 +85,7 @@ async function apiCall(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    const ct = res.headers.get("content-type") ?? "";
-    let title = "";
-    let errors: Record<string, string[]> | undefined;
-
-    if (ct.includes("application/problem+json")) {
-      const text = await res.text();
-      try {
-        const p = JSON.parse(text) as { title: string; errors: Record<string, string[]> };
-        title = p.title;
-        errors = p.errors;
-      } catch {
-        title = `HTTP ${res.status}`;
-      }
-    } else {
-      title = `HTTP ${res.status}`;
-    }
-
-    if (res.status === 401) {
-      io.stderr("token was refused");
-    } else if (res.status === 404) {
-      io.stderr("not found");
-    } else {
-      io.stderr(title);
-      if (errors) {
-        for (const [field, msgs] of Object.entries(errors)) {
-          for (const msg of msgs) {
-            io.stderr(`  ${field}: ${msg}`);
-          }
-        }
-      }
-    }
+    for (const line of await problemLines(res)) io.stderr(line);
     return 1;
   }
   return res;
