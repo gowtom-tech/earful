@@ -15,6 +15,11 @@ updates:
       prefix: chore
       prefix-development: chore
       include: scope
+    # @types/node moves by hand, with the Node.js versions the packages support (engines.node):
+    # a newer major types APIs that the oldest supported Node.js does not have.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
