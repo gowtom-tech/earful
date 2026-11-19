@@ -9,6 +9,7 @@ import { Category } from '@earful/widget';
 import { CLOSE_EVENT } from '@earful/widget';
 import { EarfulElement } from '@earful/widget';
 import { JSXElementConstructor } from 'react';
+import { Limits } from '@earful/widget';
 import { openFeedback } from '@earful/widget';
 import { ReactElement } from 'react';
 import { RefObject } from 'react';
@@ -40,6 +41,7 @@ export interface EarfulProps {
     disableCapture?: boolean;
     endpoint: string;
     fetcher?: typeof fetch;
+    limits?: Partial<Limits>;
     // (undocumented)
     maxRecordingSeconds?: number;
     modal?: boolean;

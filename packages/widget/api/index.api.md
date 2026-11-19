@@ -4,6 +4,7 @@
 
 ```ts
 
+import { DEFAULT_LIMITS } from '@earful/core/rules';
 import { Limits } from '@earful/core/rules';
 import { Messages } from '@earful/core/rules';
 
@@ -41,6 +42,8 @@ export const CLOSE_EVENT = "earful:close";
 
 // @public (undocumented)
 export const DEFAULT_CATEGORIES: readonly Category[];
+
+export { DEFAULT_LIMITS }
 
 // @public
 export const DEFAULT_STRINGS: {
@@ -110,6 +113,8 @@ export class EarfulElement extends ElementBase {
 
 // @public
 export function kindOf(file: Blob): AttachmentKind | null;
+
+export { Limits }
 
 // @public
 export const OPEN_EVENT = "earful:open";
