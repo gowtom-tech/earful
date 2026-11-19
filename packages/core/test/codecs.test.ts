@@ -242,3 +242,123 @@ describe("the corpus's crafted SPS", () => {
     expect(hevcSpsSize(craftedHevcSps(64, 48))).toEqual({ width: 64, height: 48 });
   });
 });
+
+/** Exp-Golomb codes as `bits` fields: ue(v) is v + 1 in binary after as many zeros as it has bits, less one. */
+const ue = (v: number): [number, number][] => {
+  const code = v + 1;
+  const length = Math.floor(Math.log2(code));
+  return [
+    [0, length],
+    [code, length + 1],
+  ];
+};
+const se = (v: number): [number, number][] => ue(v > 0 ? 2 * v - 1 : -2 * v);
+
+describe("paths the encoder fixtures do not reach", () => {
+  it("skips an SPS scaling matrix, including lists that end early on a zero scale", () => {
+    const sps = bits(
+      [0x67, 8], // NAL header: SPS
+      [100, 8], // profile_idc: High
+      [0, 16], // constraint flags, level_idc
+      ...ue(0), // seq_parameter_set_id
+      ...ue(1), // chroma_format_idc: 4:2:0, so 8 lists
+      ...ue(0), // bit_depth_luma_minus8
+      ...ue(0), // bit_depth_chroma_minus8
+      [0, 1], // qpprime_y_zero_transform_bypass_flag
+      [1, 1], // seq_scaling_matrix_present_flag
+      [1, 1], // list 0 present
+      ...se(-8), // its first delta makes the next scale 0: the rest of the list is the default
+      [1, 1], // list 1 present
+      ...se(1),
+      ...se(-9), // 9, then 0: ends after two deltas
+      [0, 6], // lists 2 to 7 absent
+      ...ue(0), // log2_max_frame_num_minus4
+      ...ue(1), // pic_order_cnt_type 1
+      [0, 1], // delta_pic_order_always_zero_flag
+      ...se(-3), // offset_for_non_ref_pic
+      ...se(2), // offset_for_top_to_bottom_field
+      ...ue(2), // num_ref_frames_in_pic_order_cnt_cycle
+      ...se(1),
+      ...se(-1),
+      ...ue(1), // max_num_ref_frames
+      [0, 1], // gaps_in_frame_num_value_allowed_flag
+      ...ue(3), // pic_width_in_mbs_minus1
+      ...ue(2), // pic_height_in_map_units_minus1
+      [1, 1], // frame_mbs_only_flag
+    );
+    expect(h264SpsSize(sps)).toEqual({ width: 64, height: 48 });
+  });
+
+  it("refuses a picture order cycle of more than 255 frames, and an Exp-Golomb code of more than 31 zeros", () => {
+    const longCycle = bits([0x67, 8], [66, 8], [0, 16], ...ue(0), ...ue(0), ...ue(1), [0, 1], ...se(0), ...se(0), ...ue(256));
+    expect(() => h264SpsSize(longCycle)).toThrow(MalformedStream);
+    expect(() => h264SpsSize(bits([0x67, 8], [66, 8], [0, 16]))).toThrow(MalformedStream); // 16 zero bytes follow
+  });
+
+  it("skips the profile and level of each HEVC sub-layer that has one", () => {
+    const sps = bits(
+      [0x42, 8],
+      [0x01, 8], // NAL header: SPS
+      [0, 4], // sps_video_parameter_set_id
+      [2, 3], // sps_max_sub_layers_minus1
+      [1, 1], // sps_temporal_id_nesting_flag
+      [0, 32],
+      [0, 32],
+      [0, 32], // the general profile (88 bits) and general_level_idc
+      [1, 1],
+      [0, 1], // sub-layer 0: profile, no level
+      [0, 1],
+      [1, 1], // sub-layer 1: level, no profile
+      [0, 12], // reserved_zero_2bits for the 6 unused sub-layers
+      [0, 32],
+      [0, 32],
+      [0, 24], // sub-layer 0's profile (88 bits)
+      [0, 8], // sub-layer 1's level
+      ...ue(0), // sps_seq_parameter_set_id
+      ...ue(1), // chroma_format_idc
+      ...ue(64),
+      ...ue(48),
+    );
+    expect(hevcSpsSize(sps)).toEqual({ width: 64, height: 48 });
+  });
+
+  it("reads an error-resilient intra-only frame in profile 1, with its colour config", () => {
+    const frame = bits(
+      [0b10, 2],
+      [1, 1], // profile_low_bit
+      [0, 1], // profile_high_bit: profile 1
+      [0, 1], // show_existing_frame
+      [1, 1], // non-key
+      [0, 1], // show_frame
+      [1, 1], // error_resilient_mode: no reset_frame_context
+      [1, 1], // intra_only
+      [0x498342, 24],
+      [2, 3], // color_space: not sRGB
+      [0, 4], // color_range, subsampling_x, subsampling_y, reserved_zero
+      [0xff, 8], // refresh_frame_flags
+      [99, 16],
+      [59, 16],
+    );
+    expect(vp9FrameSizes(frame)).toEqual([{ width: 100, height: 60 }]);
+  });
+
+  it("reads an sRGB keyframe in profile 0, which has no subsampling bits", () => {
+    const key = bits([0b10, 2], [0, 1], [0, 1], [0, 1], [0, 1], [1, 1], [0, 1], [0x498342, 24], [7, 3], [63, 16], [47, 16]);
+    expect(vp9FrameSizes(key)).toEqual([{ width: 64, height: 48 }]);
+  });
+
+  it("refuses profile 3 with its reserved bit set, and an intra-only frame without the sync code", () => {
+    expect(() => vp9FrameSizes(bits([0b10, 2], [1, 1], [1, 1], [1, 1]))).toThrow(MalformedStream);
+    const unsynced = bits([0b10, 2], [0, 1], [0, 1], [0, 1], [1, 1], [0, 1], [0, 1], [1, 1], [0, 2], [0x498343, 24]);
+    expect(() => vp9FrameSizes(unsynced)).toThrow(MalformedStream);
+  });
+
+  it("refuses a superframe frame of size 0, and reads a frame whose last byte only looks like an index", () => {
+    const [key, inter] = ivfFrames("vp9-p0-64x48.ivf") as [Uint8Array, Uint8Array];
+    const empty = superframe(key, inter);
+    empty.fill(0, key.length + inter.length + 1, key.length + inter.length + 5); // the first frame's size
+    expect(() => vp9FrameSizes(empty)).toThrow(MalformedStream);
+    const lookalike = Uint8Array.from([...key, 0xc0]); // a one-frame index needs 0xc0 two bytes earlier too
+    expect(vp9FrameSizes(lookalike)).toEqual([{ width: 64, height: 48 }]);
+  });
+});
