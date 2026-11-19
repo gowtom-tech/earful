@@ -38,7 +38,7 @@
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "5.1.0",
     "happy-dom": "^21.0.4",
-    "jscpd": "5.4.2",
+    "jscpd": "5.4.3",
     "publint": "0.3.25",
     "release-please": "17.11.2",
     "size-limit": "14.3.0",
