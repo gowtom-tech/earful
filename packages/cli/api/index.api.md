@@ -19,7 +19,7 @@ export interface CliIo {
 }
 
 // @public
-export function run(argv: string[], io: CliIo): Promise<number>;
+export function run(argv: string[], rawIo: CliIo): Promise<number>;
 
 // (No @packageDocumentation comment for this package)
 

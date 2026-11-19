@@ -16,6 +16,15 @@ export function buildSlackPayload(n: FeedbackNotification): {
         text: {
             type: string;
             text: string;
+            verbatim?: undefined;
+        };
+        fields?: undefined;
+    } | {
+        type: string;
+        text: {
+            type: string;
+            text: string;
+            verbatim: boolean;
         };
         fields?: undefined;
     } | {
@@ -24,6 +33,7 @@ export function buildSlackPayload(n: FeedbackNotification): {
         fields: {
             type: string;
             text: string;
+            verbatim: boolean;
         }[];
     })[];
 };
