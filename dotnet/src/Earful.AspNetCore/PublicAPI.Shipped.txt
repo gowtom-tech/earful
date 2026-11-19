@@ -18,6 +18,8 @@ Earful.AspNetCore.FeedbackEndpointOptions.Identify.get -> System.Func<Microsoft.
 Earful.AspNetCore.FeedbackEndpointOptions.Identify.set -> void
 Earful.AspNetCore.FeedbackEndpointOptions.RateLimiter.get -> Earful.IFeedbackRateLimiter?
 Earful.AspNetCore.FeedbackEndpointOptions.RateLimiter.set -> void
+Earful.AspNetCore.FeedbackEndpointOptions.RemoteIp.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, string?>?
+Earful.AspNetCore.FeedbackEndpointOptions.RemoteIp.set -> void
 Earful.AspNetCore.FeedbackEndpointOptions.Service.get -> Earful.FeedbackService?
 Earful.AspNetCore.FeedbackEndpointOptions.Service.set -> void
 Earful.AspNetCore.FeedbackEndpointOptions.StoreUserAgent.get -> bool

@@ -1,4 +1,1 @@
 #nullable enable
-Earful.RateLimitKeys
-static Earful.RateLimitKeys.ForIp(System.Net.IPAddress? address) -> string!
-static Earful.RateLimitKeys.ForIp(string? ip) -> string!

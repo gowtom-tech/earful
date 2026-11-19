@@ -217,6 +217,7 @@ Earful.RateLimitDecision.RateLimitDecision() -> void
 Earful.RateLimitDecision.RateLimitDecision(bool Allowed, int RetryAfterSeconds = 0) -> void
 Earful.RateLimitDecision.RetryAfterSeconds.get -> int
 Earful.RateLimitDecision.RetryAfterSeconds.init -> void
+Earful.RateLimitKeys
 Earful.RawSubmission
 Earful.RawSubmission.<Clone>$() -> Earful.RawSubmission!
 Earful.RawSubmission.Category.get -> string?
@@ -832,6 +833,8 @@ static Earful.NotificationText.Render(Earful.FeedbackNotification! notification)
 static Earful.RateLimitDecision.Allow.get -> Earful.RateLimitDecision
 static Earful.RateLimitDecision.operator !=(Earful.RateLimitDecision left, Earful.RateLimitDecision right) -> bool
 static Earful.RateLimitDecision.operator ==(Earful.RateLimitDecision left, Earful.RateLimitDecision right) -> bool
+static Earful.RateLimitKeys.ForIp(System.Net.IPAddress? address) -> string!
+static Earful.RateLimitKeys.ForIp(string? ip) -> string!
 static Earful.RawSubmission.operator !=(Earful.RawSubmission? left, Earful.RawSubmission? right) -> bool
 static Earful.RawSubmission.operator ==(Earful.RawSubmission? left, Earful.RawSubmission? right) -> bool
 static Earful.ReportRef.ToIdPrefix(string? value) -> string?
