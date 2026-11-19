@@ -41,6 +41,9 @@
 - name: area/dotnet
   color: 1d76db
   description: The .NET packages (Earful.*)
+- name: area/java
+  color: 1d76db
+  description: The Java implementation (java/)
 - name: area/ci
   color: 1d76db
   description: Workflows, release, repository tooling
