@@ -2,6 +2,25 @@
 
 @earful/react. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/react-v0.2.6...react-v0.2.7) (2026-11-19)
+
+
+### Features
+
+* **react:** a limits prop, so the widget checks the same upload limits as the server ([c3a55cd](https://github.com/gowtom-tech/earful/commit/c3a55cd1917e58c6e9108513302a3ec9e7cea83d))
+
+
+### Documentation
+
+* **packages:** a README for every published package, with absolute links that work on npm ([25a69ce](https://github.com/gowtom-tech/earful/commit/25a69ce4167d3643709151f828c5c2e525e749ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful/widget bumped to 0.2.7
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/react-v0.2.5...react-v0.2.6) (2026-11-11)
 
 

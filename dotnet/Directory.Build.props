@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
-    <Version>0.2.6</Version>
+    <Version>0.2.7</Version>
     <Authors>The Earful authors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/gowtom-tech/earful</PackageProjectUrl>
@@ -21,6 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- CA1502's limit: cyclomatic complexity 15 per method (docs/code-quality.md). -->
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" Link="CodeMetricsConfig.txt" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" Link="CodeMetricsConfig.txt"/>
   </ItemGroup>
 </Project>

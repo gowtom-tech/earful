@@ -2,6 +2,33 @@
 
 @earful/core. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/core-v0.2.6...core-v0.2.7) (2026-11-19)
+
+
+### Features
+
+* **core:** read the picture size VP8, VP9, H.264 and HEVC streams declare ([a9ed63e](https://github.com/gowtom-tech/earful/commit/a9ed63e8f26a2ed460fab71c7098bc06df573ba0))
+* rate-limit key helpers giving one bucket per IPv4 address or IPv6 /64 ([24b55db](https://github.com/gowtom-tech/earful/commit/24b55db7384ccae86e016576a3b1b960b3ce56d3))
+
+
+### Bug Fixes
+
+* **core:** clean visitor text by the contract's own whitespace, control and page rules ([681ce6a](https://github.com/gowtom-tech/earful/commit/681ce6a0202d02718b77efc3203f02292c786cf2))
+* **core:** drop payloads hidden in a truecolor PLTE, extra GIF extension blocks and chunks nested in WebP frames ([c1bffd3](https://github.com/gowtom-tech/earful/commit/c1bffd3106cfce9385528e46ae10f706971c3ccd))
+* **core:** keep the WebP frame after an odd-sized one aligned ([cd7dbc6](https://github.com/gowtom-tech/earful/commit/cd7dbc63e8ffd7fcfc552566ed5860a8442ae77d))
+* **core:** MP4 checks every picture sample entry's codec and SPS, whatever the track's handler ([d93f3db](https://github.com/gowtom-tech/earful/commit/d93f3db5d09a9f98ba8e2a244dfdd3fe38441df5))
+* **core:** MP4 video must be H.264 or HEVC with every SPS checked, and unused mdat bytes, text tracks and unknown boxes are zeroed ([1baee86](https://github.com/gowtom-tech/earful/commit/1baee8699beea203b2a1a04290dcb9f38029e6b9))
+* **core:** refuse multipart bodies of more than 1024 parts before parsing them ([9602699](https://github.com/gowtom-tech/earful/commit/9602699f47ae1848e701c5d824468978c142919d))
+* **core:** WebM must be VP8 or VP9 with every frame's own size checked, and nothing hides in Chapters, SeekHead or the EBML header ([165ced9](https://github.com/gowtom-tech/earful/commit/165ced93f160b19a01197fa2b0f35c26bca94905))
+* **core:** WebM voids Cues and elements a player does not need, caps track numbers, and refuses repeated header fields ([05f78df](https://github.com/gowtom-tech/earful/commit/05f78dff6efecef535a86dc67c1a0f30e2ef1154))
+
+
+### Documentation
+
+* bring the READMEs up to date and drop references to private projects before going public ([99a392e](https://github.com/gowtom-tech/earful/commit/99a392e006992b045d99add6514ad9ba33d55c1f))
+* **core:** keep the note on why each event delivery joins the visitor's trace ([6877e65](https://github.com/gowtom-tech/earful/commit/6877e659b3ef97924988d96b2510826aca1a2398))
+* **packages:** a README for every published package, with absolute links that work on npm ([25a69ce](https://github.com/gowtom-tech/earful/commit/25a69ce4167d3643709151f828c5c2e525e749ba))
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/core-v0.2.5...core-v0.2.6) (2026-11-11)
 
 

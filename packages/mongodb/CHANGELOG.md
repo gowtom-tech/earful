@@ -2,6 +2,27 @@
 
 @earful/mongodb. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/mongodb-v0.2.6...mongodb-v0.2.7) (2026-11-19)
+
+
+### Bug Fixes
+
+* **mongodb:** refuse ids that are not strings before they reach a query ([f2edc58](https://github.com/gowtom-tech/earful/commit/f2edc5834f179365c5579863d6707bb5c5f7f871))
+
+
+### Documentation
+
+* **packages:** a README for every published package, with absolute links that work on npm ([25a69ce](https://github.com/gowtom-tech/earful/commit/25a69ce4167d3643709151f828c5c2e525e749ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.7
+  * peerDependencies
+    * @earful/core bumped to 0.2.7
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/mongodb-v0.2.5...mongodb-v0.2.6) (2026-11-11)
 
 

@@ -2,6 +2,27 @@
 
 @earful/slack. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/slack-v0.2.6...slack-v0.2.7) (2026-11-19)
+
+
+### Bug Fixes
+
+* **slack:** mark mrkdwn text verbatim and cap without splitting characters ([a66ee82](https://github.com/gowtom-tech/earful/commit/a66ee822c02b28eb5e669e715f291be767f94290))
+
+
+### Documentation
+
+* **packages:** a README for every published package, with absolute links that work on npm ([25a69ce](https://github.com/gowtom-tech/earful/commit/25a69ce4167d3643709151f828c5c2e525e749ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful/core bumped to 0.2.7
+  * peerDependencies
+    * @earful/core bumped to 0.2.7
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/slack-v0.2.5...slack-v0.2.6) (2026-11-11)
 
 

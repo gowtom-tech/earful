@@ -1,6 +1,6 @@
 {
   "name": "@earful/core",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Validation, file sniffing, ordering and the HTTP handler for Earful servers. Framework-free; runs on Node, Next.js route handlers, Bun and Deno.",
   "license": "MIT",
   "repository": {

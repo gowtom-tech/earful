@@ -2,6 +2,31 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.6...dotnet-v0.2.7) (2026-11-19)
+
+
+### Features
+
+* rate-limit key helpers giving one bucket per IPv4 address or IPv6 /64 ([24b55db](https://github.com/gowtom-tech/earful/commit/24b55db7384ccae86e016576a3b1b960b3ce56d3))
+
+
+### Bug Fixes
+
+* Bump the nuget-minor-and-patch group with 1 update ([#14](https://github.com/gowtom-tech/earful/issues/14)) ([5157a12](https://github.com/gowtom-tech/earful/commit/5157a1227f2cc8d6345d5046c491a9ea819e5fb9))
+* **dotnet:** clean visitor text by the contract's own whitespace, control and page rules ([bf16ad3](https://github.com/gowtom-tech/earful/commit/bf16ad309f6d43124b391c3daf151f757bf08ed7))
+* **dotnet:** Discord and Slack notifiers escape visitor markup and cap whole characters ([61db721](https://github.com/gowtom-tech/earful/commit/61db721df90243e434119ab652977325911368e0))
+* **dotnet:** drop payloads hidden in a truecolor PLTE, extra GIF extension blocks and chunks nested in WebP frames ([4cb132e](https://github.com/gowtom-tech/earful/commit/4cb132ecf9c77d4b37f524ac5e89a391e0feef8f))
+* **dotnet:** give each feedback endpoint its own rate-limit buckets ([3351dff](https://github.com/gowtom-tech/earful/commit/3351dff765da33fc94b4390ea7c2dcbee76d9ac5))
+* **dotnet:** MP4 video must be H.264 or HEVC with every SPS checked, and unused mdat bytes, text tracks and unknown boxes are zeroed ([f0b3a41](https://github.com/gowtom-tech/earful/commit/f0b3a41219c6b419600d7de049c9eb60f62d49dd))
+* **dotnet:** never size the request buffer from Content-Length, and refuse the media type before reading ([99b2c4c](https://github.com/gowtom-tech/earful/commit/99b2c4ce8a608fee9c8b31d821b21c6ea7c609d6))
+* **dotnet:** send the visitor's IP to the challenge verifier only when the host sets RemoteIp ([8f9641c](https://github.com/gowtom-tech/earful/commit/8f9641cbcef26398588dbb79a5f4eac553f430c0))
+* **dotnet:** WebM must be VP8 or VP9 with every frame's own size checked, and nothing hides in side elements ([b546d75](https://github.com/gowtom-tech/earful/commit/b546d75ced253252b73df05eb590d286380e5e10))
+
+
+### Documentation
+
+* bring the READMEs up to date and drop references to private projects before going public ([99a392e](https://github.com/gowtom-tech/earful/commit/99a392e006992b045d99add6514ad9ba33d55c1f))
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.5...dotnet-v0.2.6) (2026-11-11)
 
 

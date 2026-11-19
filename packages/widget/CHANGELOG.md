@@ -2,6 +2,32 @@
 
 @earful/widget. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.7](https://github.com/gowtom-tech/earful/compare/widget-v0.2.6...widget-v0.2.7) (2026-11-19)
+
+
+### Features
+
+* **react:** a limits prop, so the widget checks the same upload limits as the server ([c3a55cd](https://github.com/gowtom-tech/earful/commit/c3a55cd1917e58c6e9108513302a3ec9e7cea83d))
+
+
+### Bug Fixes
+
+* **widget:** keep working under a strict CSP and Trusted Types ([3ddfc19](https://github.com/gowtom-tech/earful/commit/3ddfc19cbd3c46ddd50be7c9bb65f0ddc532ca38))
+* **widget:** offer a tab or window to capture, never the whole screen ([ace2f4e](https://github.com/gowtom-tech/earful/commit/ace2f4e456a57e3921ed109e882d4319a892d3cf))
+
+
+### Documentation
+
+* **packages:** a README for every published package, with absolute links that work on npm ([25a69ce](https://github.com/gowtom-tech/earful/commit/25a69ce4167d3643709151f828c5c2e525e749ba))
+* **widget:** the Content Security Policy the widget needs ([86ebd6a](https://github.com/gowtom-tech/earful/commit/86ebd6af58be671e1bb85d0b5443e9d99f27a7ee))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful/core bumped to 0.2.7
+
 ## [0.2.6](https://github.com/gowtom-tech/earful/compare/widget-v0.2.5...widget-v0.2.6) (2026-11-11)
 
 

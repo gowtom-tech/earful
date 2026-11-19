@@ -1,6 +1,6 @@
 {
   "name": "@earful/cli",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "The earful command: list, show and triage feedback reports through an Earful triage API.",
   "license": "MIT",
   "repository": {
