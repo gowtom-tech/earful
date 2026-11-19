@@ -7,7 +7,7 @@ file are pull requests.
 
 | Name | GitHub | Also |
 |---|---|---|
-| Kevin Tomescu | [@kmanjt](https://github.com/kmanjt) | TypeScript implementation lead, .NET implementation lead, release manager |
+| Kevin Tomescu | [@kmanjt](https://github.com/kmanjt) | TypeScript implementation lead, .NET implementation lead, Java implementation lead, release manager |
 
 ## Maintainers
 
@@ -19,6 +19,7 @@ None besides the lead maintainer yet. If you would like to help, see
 | Adapter | Owner |
 |---|---|
 | PostgreSQL, MongoDB, S3, Azure Blob, Discord, Slack, email (TypeScript and .NET) | @kmanjt |
+| PostgreSQL, S3, Slack, webhook, Spring Boot (Java) | @kmanjt |
 
 ## Continuity
 

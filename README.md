@@ -2,6 +2,7 @@
 
 [![node](https://github.com/gowtom-tech/earful/actions/workflows/node.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/node.yml)
 [![dotnet](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml)
+[![java](https://github.com/gowtom-tech/earful/actions/workflows/java.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/java.yml)
 [![npm](https://img.shields.io/npm/v/@earful/core?label=%40earful%2Fcore)](https://www.npmjs.com/package/@earful/core)
 [![NuGet](https://img.shields.io/nuget/v/Earful.Core?label=Earful.Core)](https://www.nuget.org/packages/Earful.Core)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gowtom-tech/earful/badge)](https://scorecard.dev/viewer/?uri=github.com/gowtom-tech/earful)
@@ -22,7 +23,7 @@ No third-party service sees your users' reports unless you choose to notify one.
 | | |
 |---|---|
 | Widget | A framework-free web component, about 7 KB minified and Brotli-compressed (`pnpm size` holds it there). React wrapper included. |
-| Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno) and .NET (ASP.NET Core minimal API). Both pass the same [contract test suite](docs/contract.md). |
+| Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno), .NET (ASP.NET Core minimal API) and Java 21 (any Jakarta Servlet 6 container, Spring Boot 4; [java/](java/README.md)). All three pass the same [contract test suite](docs/contract.md). |
 | Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
 | File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
 | Notifiers | Discord, Slack, email (bring your own sender) |

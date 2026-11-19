@@ -209,6 +209,10 @@ In order, once the maintainers decide to open the repository:
    repository variable. Create the `release` environment, limited to `main`. Then set the
    repository variable `EARFUL_PUBLISH` to `true`.
 7. Publish the docs site, register at bestpractices.dev, and check the first Scorecard result.
+8. Java: nothing publishes the `dev.earful` modules yet. Publishing to Maven Central needs the
+   `dev.earful` namespace verified at central.sonatype.com, a signing key, and a publish job in
+   release-please.yml beside the npm and NuGet ones. Until then Java releases are tags, GitHub
+   Releases and `java/CHANGELOG.md`, and apps build the modules from source.
 
 ## Follow-ups that need code changes
 
@@ -245,3 +249,4 @@ Still open:
 
 - **Docs hosting and domain**: GitHub Pages under `gowtom-tech.github.io/earful`, or a domain.
 - **1.0 criteria** in [ROADMAP.md](../ROADMAP.md): a draft.
+- **Java distribution**: Maven Central from the first public release, or source only while 0.x.

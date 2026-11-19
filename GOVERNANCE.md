@@ -4,15 +4,15 @@ How Earful is run: who decides, how, and what happens when people move on. It is
 small for a young project, and modelled on the
 [Testcontainers governance](https://github.com/testcontainers/.github/blob/main/GOVERNANCE.md),
 which has one steering committee over many languages, a lead per language, and maintainers per
-repository. Earful has one repository and two implementations, so it starts with the same roles
+repository. Earful has one repository and three implementations, so it starts with the same roles
 held by fewer people. The people in each role are listed in [MAINTAINERS.md](MAINTAINERS.md).
 
 ## Principles
 
 - **Your reports stay yours.** Privacy and data ownership come before features
   ([docs/privacy.md](docs/privacy.md)).
-- **One contract, two implementations.** TypeScript and .NET behave the same because both pass the
-  same contract suite. Neither may drift.
+- **One contract, three implementations.** TypeScript, .NET and Java behave the same because all
+  three pass the same contract suite. None may drift.
 - **Small core, open ecosystem.** Most stores and notifiers should be able to live outside this
   repository ([docs/adapters.md](docs/adapters.md)).
 - **Decisions in the open.** Anything that affects users is decided in an issue, discussion or pull
