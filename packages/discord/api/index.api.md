@@ -10,26 +10,26 @@ import { Notifier } from '@earful/core';
 
 // @public
 export function buildDiscordPayload(n: FeedbackNotification, options?: Omit<DiscordNotifierOptions, "webhookUrl" | "fetch" | "logger">): {
-    attachments?: {
-        id: number;
-        filename: string;
-    }[] | undefined;
-    embeds: Record<string, unknown>[];
-    username?: string | undefined;
     content: string;
     allowed_mentions: {
         parse: string[];
     };
-} | {
+    username?: string | undefined;
+    embeds: Record<string, unknown>[];
     attachments?: {
         id: number;
         filename: string;
     }[] | undefined;
-    embeds: Record<string, unknown>[];
-    username?: string | undefined;
+} | {
     allowed_mentions: {
         parse: never[];
     };
+    username?: string | undefined;
+    embeds: Record<string, unknown>[];
+    attachments?: {
+        id: number;
+        filename: string;
+    }[] | undefined;
 };
 
 // @public

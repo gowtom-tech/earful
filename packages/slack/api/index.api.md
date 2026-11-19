@@ -19,12 +19,12 @@ export function buildSlackPayload(n: FeedbackNotification): {
         };
         fields?: undefined;
     } | {
+        text?: undefined;
         type: string;
         fields: {
             type: string;
             text: string;
         }[];
-        text?: undefined;
     })[];
 };
 

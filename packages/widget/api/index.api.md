@@ -164,8 +164,8 @@ export const SENT_EVENT = "earful:sent";
 
 // @public
 export function startScreenRecording(onTick: (seconds: number) => void, input?: {
-    maxSeconds?: number | undefined;
     maxBytes?: number | undefined;
+    maxSeconds?: number | undefined;
     media?: DisplayMedia | undefined;
 }): Promise<Recording>;
 
