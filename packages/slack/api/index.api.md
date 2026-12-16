@@ -9,7 +9,9 @@ import { Logger } from '@earful/core';
 import { Notifier } from '@earful/core';
 
 // @public
-export function buildSlackPayload(n: FeedbackNotification): {
+export function buildSlackPayload(n: FeedbackNotification, options?: {
+    filesAttached?: boolean;
+}): {
     text: string;
     blocks: ({
         type: string;
@@ -52,11 +54,14 @@ export class SlackNotifier implements Notifier {
 
 // @public (undocumented)
 export interface SlackNotifierOptions {
+    apiBaseUrl?: string;
+    botToken?: string;
+    channelId?: string;
     // (undocumented)
     fetch?: typeof fetch;
     // (undocumented)
     logger?: Logger;
-    webhookUrl: string | undefined;
+    webhookUrl?: string;
 }
 
 // (No @packageDocumentation comment for this package)
