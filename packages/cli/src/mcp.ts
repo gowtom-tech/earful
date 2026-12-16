@@ -158,6 +158,20 @@ export async function serveMcp(io: McpIo): Promise<void> {
 
 class MethodNotFound extends Error {}
 
+const TRACEPARENT = /^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/;
+const TRACESTATE = /^[\x20-\x7e]{1,512}$/;
+
+/** Valid W3C trace headers from MCP `params._meta`, per OpenTelemetry MCP conventions. */
+function traceHeaders(params: Record<string, unknown>): Record<string, string> {
+  const meta = params._meta;
+  if (typeof meta !== "object" || meta === null) return {};
+  const record = meta as Record<string, unknown>;
+  const tp = typeof record.traceparent === "string" ? record.traceparent.trim() : "";
+  if (!TRACEPARENT.test(tp)) return {};
+  const ts = typeof record.tracestate === "string" ? record.tracestate.trim() : "";
+  return TRACESTATE.test(ts) ? { traceparent: tp, tracestate: ts } : { traceparent: tp };
+}
+
 async function handle(method: string, params: Record<string, unknown>, io: McpIo): Promise<unknown> {
   switch (method) {
     case "initialize": {
@@ -178,7 +192,7 @@ async function handle(method: string, params: Record<string, unknown>, io: McpIo
       if (!TOOLS.some((t) => t.name === name)) throw new InvalidParams(`Unknown tool: ${name}`);
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       try {
-        return await callTool(name, args, io);
+        return await callTool(name, args, io, traceHeaders(params));
       } catch (error) {
         if (error instanceof ToolError) return textResult(error.message, true);
         throw error;
@@ -195,13 +209,13 @@ interface Api {
 }
 
 /** The triage API with the configured URL and token; a ToolError when either is missing. */
-function api(io: McpIo): Api {
+function api(io: McpIo, extraHeaders: Record<string, string>): Api {
   const url = io.env.EARFUL_URL?.replace(/\/+$/, "");
   const token = io.env.EARFUL_TOKEN;
   const hint = io.env.EARFUL_SETUP_HINT ? ` ${io.env.EARFUL_SETUP_HINT}` : "";
   if (!url) throw new ToolError(`EARFUL_URL is not set: it is your app's triage API, e.g. https://app.example/feedback/triage.${hint}`);
   if (!token) throw new ToolError(`EARFUL_TOKEN is not set: it is a triage token your app accepts.${hint}`);
-  const headers = { authorization: `Bearer ${token}` };
+  const headers = { ...extraHeaders, authorization: `Bearer ${token}` };
   return {
     get: (path) => io.fetch(`${url}${path}`, { method: "GET", headers }),
     post: (path, body) =>
@@ -279,8 +293,8 @@ const HANDLERS: Record<string, (triage: Api, args: Record<string, unknown>, io: 
   set_status: setStatus,
 };
 
-async function callTool(name: string, args: Record<string, unknown>, io: McpIo): Promise<ToolResult> {
+async function callTool(name: string, args: Record<string, unknown>, io: McpIo, extraHeaders: Record<string, string>): Promise<ToolResult> {
   const handler = HANDLERS[name];
   if (!handler) throw new InvalidParams(`Unknown tool: ${name}`);
-  return handler(api(io), args, io);
+  return handler(api(io, extraHeaders), args, io);
 }

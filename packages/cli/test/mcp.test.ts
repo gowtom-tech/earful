@@ -264,4 +264,66 @@ describe("earful mcp", () => {
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/token was refused/i);
   });
+
+  it("propagates valid W3C traceparent and tracestate from params._meta to triage HTTP requests", async () => {
+    const { raw, session, requests } = await setup();
+    const r = report();
+    await raw.save(r);
+    const tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    const ts = "vendor=1";
+
+    await session(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_reports", arguments: {}, _meta: { traceparent: tp, tracestate: ts } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "set_status", arguments: { ref: shortRef(r), status: "in_progress" }, _meta: { traceparent: tp, tracestate: ts } },
+      },
+    );
+
+    expect(requests).toHaveLength(2);
+    for (const req of requests) {
+      const headers = req.init?.headers as Record<string, string>;
+      expect(headers.traceparent).toBe(tp);
+      expect(headers.tracestate).toBe(ts);
+    }
+  });
+
+  it("ignores invalid or all-zero traceparent and strips unsafe tracestate from params._meta", async () => {
+    const { session, requests } = await setup();
+    const validTp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    await session(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "list_reports",
+          arguments: {},
+          _meta: { traceparent: "00-00000000000000000000000000000000-00f067aa0ba902b7-01", tracestate: "vendor=1" },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "list_reports", arguments: {}, _meta: { traceparent: validTp, tracestate: "bad\r\nx-injected: 1" } },
+      },
+    );
+
+    const first = requests[0]?.init?.headers as Record<string, string>;
+    expect(first.traceparent).toBeUndefined();
+    expect(first.tracestate).toBeUndefined();
+
+    const second = requests[1]?.init?.headers as Record<string, string>;
+    expect(second.traceparent).toBe(validTp);
+    expect(second.tracestate).toBeUndefined();
+  });
 });

@@ -76,6 +76,11 @@ included, sits in the trace of the visitor's request; an event without one start
 Report events carry the trace they were written in (`traceparent`, [events.md](events.md#trace-context)),
 so whatever consumes them can continue the same trace.
 
+`earful mcp` also follows OpenTelemetry's MCP trace-context convention: when a `tools/call` request
+includes a valid W3C `traceparent` (and optional `tracestate`) in `params._meta`, it forwards those
+headers on the outbound triage HTTP request so triage spans and resulting `report.status_changed`
+events join the MCP client's trace. Invalid or all-zero trace contexts are ignored.
+
 ## Metrics
 
 | Instrument | Type | Attributes |
