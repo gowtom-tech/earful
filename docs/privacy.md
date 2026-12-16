@@ -78,6 +78,17 @@ Earful keeps reports until you delete them. Recommended:
 - Reports from visitors who were not signed in carry no reporter id; if one asks for deletion, find
   their report by its short ref or by the reply email in your database.
 
+## Optional client diagnostics (`@earful/widget/diagnostics`)
+
+Client-side error capture is **off by default** and is not part of the default widget bundle. If a
+host app explicitly opts in via `createDiagnosticsCollector()` from `@earful/widget/diagnostics`,
+the collector keeps an in-memory ring buffer (default 10 entries, 200 chars each) of recent
+uncaught errors, unhandled promise rejections, `console.error` calls, and failed `fetch` calls
+(HTTP method, pathname only, and status — never request/response bodies or headers). Before
+appending diagnostics to a submitted report, `scrubDiagnosticText` strips URL query strings and
+fragments, redacts `Bearer`/`Basic` tokens, and redacts email addresses. Opt-in OpenTelemetry
+`traceparent` and `sessionId` values are attached only when the host explicitly supplies getters.
+
 ## Reporting a vulnerability
 
 See [SECURITY.md](../SECURITY.md).

@@ -81,6 +81,10 @@ includes a valid W3C `traceparent` (and optional `tracestate`) in `params._meta`
 headers on the outbound triage HTTP request so triage spans and resulting `report.status_changed`
 events join the MCP client's trace. Invalid or all-zero trace contexts are ignored.
 
+On the browser side, opting into `@earful/widget/diagnostics` (`collector.wrapFetcher({ traceparent, sessionId })`)
+forwards a valid W3C `traceparent` header on `POST /api/feedback` so the server's `earful.report.submit`
+span joins the browser's OpenTelemetry trace end-to-end.
+
 ## Metrics
 
 | Instrument | Type | Attributes |
