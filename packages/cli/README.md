@@ -78,3 +78,13 @@ claude mcp add earful --env EARFUL_URL=… --env EARFUL_TOKEN=… -- npx -y @ear
 
 See [docs/agents.md](https://github.com/gowtom-tech/earful/blob/main/docs/agents.md#connect-any-agent-over-mcp-the-quickest-way).
 
+### `earful ui`
+
+Opens a local zero-dependency web triage inbox on `127.0.0.1:4310` (configurable via `--port`).
+Proxies API requests and image/video attachments server-side so `EARFUL_TOKEN` is never exposed to
+the browser, and enforces same-origin checks on `POST` status updates.
+
+```sh
+earful ui --port 4310
+```
+

@@ -169,7 +169,9 @@ Point Claude Code, Cursor, Codex, or any MCP client at your app's [triage API](d
 }
 ```
 
-Then ask your agent: *"Check new user feedback, inspect the screenshot, fix the bug, and mark the report addressed with the PR link."* See [Let an agent work your feedback](docs/agents.md) and [examples/agent](examples/agent/README.md) for autonomous webhook-driven agents.
+Then ask your agent: *"Check new user feedback, inspect the screenshot, fix the bug, and mark the report addressed with the PR link."*
+
+Prefer a browser inbox? Run `npx @earful/cli ui` for a zero-dependency local web triage UI on `127.0.0.1:4310` (never exposes `EARFUL_TOKEN` to the browser). Want the agent to also see recent client-side JS errors, failed HTTP statuses, and OpenTelemetry `traceparent`? Plug `@earful/widget/diagnostics` into `<Earful fetcher={collector.wrapFetcher()} />` — see the complete copy-paste [examples/nextjs](examples/nextjs/README.md) quickstart, [Let an agent work your feedback](docs/agents.md), and [examples/agent](examples/agent/README.md).
 
 ## Customising the widget
 

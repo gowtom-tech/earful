@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "earful": {
+      "command": "npx",
+      "args": ["@earful/cli", "mcp"],
+      "env": {
+        "EARFUL_URL": "http://localhost:3000/api/feedback/triage",
+        "EARFUL_TOKEN": "${EARFUL_TRIAGE_TOKEN}"
+      }
+    }
+  }
+}
