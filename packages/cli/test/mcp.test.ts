@@ -223,11 +223,11 @@ describe("earful mcp", () => {
   });
 
   it("uses EARFUL_ACTOR as the actor when it is set", async () => {
-    const { raw, tool, requests } = await setup({ EARFUL_URL: BASE, EARFUL_TOKEN: "t", EARFUL_ACTOR: "agent:liana-bot" });
+    const { raw, tool, requests } = await setup({ EARFUL_URL: BASE, EARFUL_TOKEN: "t", EARFUL_ACTOR: "agent:triage-bot" });
     const r = report();
     await raw.save(r);
     await tool("set_status", { ref: shortRef(r), status: "in_progress" });
-    expect(JSON.parse(String(requests.at(-1)?.init?.body)).actor).toBe("agent:liana-bot");
+    expect(JSON.parse(String(requests.at(-1)?.init?.body)).actor).toBe("agent:triage-bot");
   });
 
   it("reports API refusals as tool errors the model can read, not as crashes", async () => {
