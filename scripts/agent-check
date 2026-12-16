@@ -16,7 +16,7 @@ touched() { grep -qE "$1" <<<"$changed"; }
 step() { echo "== agent-check: $1"; shift; "$@"; }
 step "lint and complexity (biome)" pnpm -s lint
 step "duplication" node scripts/check-duplication.mjs
-if touched '^(packages|contract|scripts|examples)/|\.tsx?$'; then step "types" pnpm -s typecheck; fi
+if touched '^(packages|contract|scripts|examples)/|\.tsx?$'; then step "types" pnpm typecheck; fi  # not -s: a recursive run's silent reporter swallows tsc's errors
 if touched '^java/'; then step "java build and analyzers" bash -c 'cd java && ./gradlew --no-daemon -q compileJava compileTestJava pmdMain spotlessCheck'; fi
 if touched '^dotnet/'; then step ".NET build and analyzers" bash -c 'cd dotnet && dotnet build Earful.slnx -warnaserror -v q -nologo'; fi
 echo "== agent-check: passed"
