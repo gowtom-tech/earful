@@ -4,6 +4,7 @@ import os from "node:os";
 import readline from "node:readline";
 import { run } from "./cli.js";
 import { serveMcp } from "./mcp.js";
+import { startUiServer } from "./ui.js";
 
 if (process.argv[2] === "mcp") {
   // stdout is the protocol: nothing else may be written to it.
@@ -17,6 +18,12 @@ if (process.argv[2] === "mcp") {
     tmpdir: os.tmpdir(),
     version: pkg.version,
   }).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+} else if (process.argv[2] === "ui") {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  startUiServer(process.argv.slice(3), { env: process.env, fetch, version: pkg.version }).catch((error) => {
     console.error(error);
     process.exitCode = 1;
   });

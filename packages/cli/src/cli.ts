@@ -56,7 +56,8 @@ function usage(io: CliIo): number {
   file <ref> <n> [-o <path>]                   download the report's nth file
   set-status <ref> <status> [--resolution <r>] [--reason <t>] [--actor <a>] [--link rel=href]...
   reopen <ref> [--reason <t>]                  back to new, as person:$USER
-  mcp                                          serve these as MCP tools on stdio (for agents)`,
+  mcp                                          serve these as MCP tools on stdio (for agents)
+  ui [--port <n>]                              open a local web triage inbox on 127.0.0.1`,
   );
   return 2;
 }
