@@ -10,15 +10,17 @@
 
 > Give us an earful.
 
-A feedback button for your web app that keeps the reports **yours**.
+A self-owned feedback button and **agent-native triage pipeline** for your web app.
 
 Visitors click a slim **Feedback** tab on the right edge, pick *Something's broken*, *An idea* or
 *Other*, write a message, and can attach a screenshot (paste one, or capture the tab) or record up
 to 30 seconds of their screen. The report goes to **your own endpoint**, is stored in **your own
-database**, the files in **your own private storage**, and your team gets a ping in **your own
-Discord** (or Slack, or email).
+database**, the files in **your own private storage**, your team gets a ping in **your own Discord,
+Slack or email**, and your coding agent (Claude Code, Cursor, Codex, or your own) can read reports,
+inspect screenshots, fix bugs, and record decisions directly over **MCP** (`earful mcp`) or durable
+events.
 
-No third-party service sees your users' reports unless you choose to notify one.
+No third-party SaaS sees your users' reports unless you choose to notify one.
 
 | | |
 |---|---|
@@ -26,8 +28,10 @@ No third-party service sees your users' reports unless you choose to notify one.
 | Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno), .NET (ASP.NET Core minimal API) and Java 21 (any Jakarta Servlet 6 container, Spring Boot 4; [java/](java/README.md)). All three pass the same [contract test suite](docs/contract.md). |
 | Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
 | File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
-| Notifiers | Discord, Slack, email (bring your own sender) |
+| Notifiers | Discord, Slack (incoming webhook or Bot API with file uploads), email (bring your own sender) |
+| MCP & CLI | Zero-dependency `earful mcp` stdio server (`list_reports`, `get_report`, `get_attachment`, `set_status`) with prompt-injection fencing, inline vision screenshots, and OpenTelemetry `_meta.traceparent` propagation ([docs/agents.md](docs/agents.md)) |
 | Events (experimental) | Durable report events for task queues and agents: a transactional outbox, at-least-once relay, signed webhooks, AMQP 1.0, SQS and SNS ([docs/events.md](docs/events.md)) |
+| Telemetry | OpenTelemetry traces, metrics and W3C trace propagation across submission, outbox relay, and MCP triage ([docs/telemetry.md](docs/telemetry.md)) |
 
 ## What it guarantees
 
@@ -146,6 +150,27 @@ app.MapEarful("/api/feedback");
 
 See [dotnet/README.md](dotnet/README.md).
 
+## Triage from your coding agent (`earful mcp`)
+
+Point Claude Code, Cursor, Codex, or any MCP client at your app's [triage API](docs/triage.md) — zero dependencies, prompt-injection fenced, with inline screenshots for vision models and W3C `params._meta.traceparent` forwarding:
+
+```json
+{
+  "mcpServers": {
+    "earful": {
+      "command": "npx",
+      "args": ["@earful/cli", "mcp"],
+      "env": {
+        "EARFUL_URL": "https://app.example/api/feedback/triage",
+        "EARFUL_TOKEN": "${EARFUL_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Then ask your agent: *"Check new user feedback, inspect the screenshot, fix the bug, and mark the report addressed with the PR link."* See [Let an agent work your feedback](docs/agents.md) and [examples/agent](examples/agent/README.md) for autonomous webhook-driven agents.
+
 ## Customising the widget
 
 ```html
@@ -201,13 +226,13 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 | [`@earful/s3`](packages/s3) | `S3FileStore` |
 | [`@earful/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
 | [`@earful/discord`](packages/discord) | `DiscordNotifier` |
-| [`@earful/slack`](packages/slack) | `SlackNotifier` (an example of a small notifier) |
+| [`@earful/slack`](packages/slack) | `SlackNotifier` (incoming webhook or Bot API with screenshot/video uploads) |
 | [`@earful/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
 | [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
 | [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
 | [`@earful/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
 | [`@earful/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
-| [`@earful/cli`](packages/cli) | The `earful` command: list reports, read one, download its files and record decisions through the triage API |
+| [`@earful/cli`](packages/cli) | The `earful` CLI and zero-dependency `earful mcp` stdio server for AI coding agents |
 | [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
 | [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
 
