@@ -39,4 +39,4 @@ constructed stylesheet, so `style-src 'self'` is enough. Where the page requires
 it only ever carries the widget's own fixed markup. Screen capture offers a tab or window, never
 the whole screen, where the browser supports leaving it out.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/widget/CHANGELOG.md).

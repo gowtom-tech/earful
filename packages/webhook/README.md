@@ -33,3 +33,5 @@ const event = await verifyWebhook(process.env.TASKS_WEBHOOK_SECRET!, request.hea
 The reply email is never sent unless you set `includeContactEmail: true` on the publisher.
 Requires Node 20.3+ (or any runtime with Web Crypto and `AbortSignal.any`). No dependencies
 beyond `@earful-dev/core`.
+
+See [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/webhook/CHANGELOG.md).

@@ -88,3 +88,4 @@ the browser, and enforces same-origin checks on `POST` status updates.
 earful ui --port 4310
 ```
 
+See [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/cli/CHANGELOG.md).

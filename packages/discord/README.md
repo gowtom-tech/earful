@@ -27,4 +27,4 @@ The ping is always the fixed text `@everyone`, never visitor text. Set `colors` 
 (embed colours) and `emoji`, per category. Set `username` to override the webhook's display name.
 An unset `webhookUrl` skips notifications.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/discord/CHANGELOG.md).

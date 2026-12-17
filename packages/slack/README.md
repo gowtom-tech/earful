@@ -45,4 +45,4 @@ note in the fields says how many could not be shown. The Bot API mode uploads fi
 A small example of a notifier: the whole contract is `name` plus `notify`, and `notify` should
 never throw. An unset `webhookUrl` and unset `botToken`+`channelId` skip notifications.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/slack/CHANGELOG.md).

@@ -33,4 +33,4 @@ The event outbox (experimental) writes report events inside the same transaction
 status change, so a relay can publish them later with at-least-once delivery. The relay retries
 on any non-2xx response, redirect or timeout with backoff.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/core/CHANGELOG.md).

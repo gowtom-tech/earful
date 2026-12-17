@@ -41,4 +41,4 @@ about it before they send. Behind Vercel's 4.5 MB cap, for example:
 child component. The component registers the web element in an effect so server rendering
 only emits the inert `<earful-feedback>` tag.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/react/CHANGELOG.md).

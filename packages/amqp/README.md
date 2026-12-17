@@ -32,3 +32,5 @@ messages to an address with no queue are dropped. Call `close()` on shutdown.
 Tested against RabbitMQ 4.2, ActiveMQ Artemis 2.44 and the Azure Service Bus emulator 2.0
 (`scripts/start-brokers.sh`). `rhea` 3 is a peer dependency. Microsoft Entra ID sign-in for
 Service Bus is not supported yet.
+
+See [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/amqp/CHANGELOG.md).

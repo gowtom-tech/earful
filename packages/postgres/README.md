@@ -34,4 +34,4 @@ The feedback store is also an event outbox (experimental): each delivery is a ro
 the same SQL statement as the report or status change, using `FOR UPDATE SKIP LOCKED` so
 concurrent relays never wait on each other.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/postgres/CHANGELOG.md).

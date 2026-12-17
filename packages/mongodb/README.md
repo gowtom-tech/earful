@@ -32,4 +32,4 @@ multi-document transactions, which Cosmos DB does not support at wire version 8.
 
 Notifiers never see the reply address, only whether one was left.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/mongodb/CHANGELOG.md).

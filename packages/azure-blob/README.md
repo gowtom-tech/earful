@@ -30,4 +30,4 @@ never the visitor's filenames.
 If saving fails, Earful still keeps the report and its notification says the files could not be
 stored. Files reach the store only after Earful's structural sanitizer has made them safe.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/azure-blob/CHANGELOG.md).

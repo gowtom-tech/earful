@@ -27,3 +27,5 @@ signatures fresh with freshclam. It needs a minute and about 1.5 GB of memory to
 `scanner.ping()` answers whether `clamd` is up, for health checks.
 
 Tested against `clamav/clamav-debian:1.4.3`. See [docs/attachment-security.md](https://github.com/gowtom-tech/earful/blob/main/docs/attachment-security.md).
+
+See [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/clamav/CHANGELOG.md).

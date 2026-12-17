@@ -29,4 +29,4 @@ filenames.
 Pass `prefix` to prepend a path to every key. Credentials and region come from the `S3Client` you
 pass, so configure it as usual (an `endpoint` and `forcePathStyle` for R2, MinIO or LocalStack).
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/s3/CHANGELOG.md).

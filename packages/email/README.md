@@ -34,4 +34,4 @@ The `send` function receives a `FeedbackEmail` object with `to`, `subject`, `tex
 `attachments` (each with `filename`, `contentType`, `content`). Works with nodemailer, Resend,
 SES wrappers or any transport that accepts this shape.
 
-See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md).
+See [the README](https://github.com/gowtom-tech/earful/blob/main/README.md) and [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/email/CHANGELOG.md).

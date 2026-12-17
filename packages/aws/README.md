@@ -27,3 +27,5 @@ const fanout = new SnsPublisher({ topicArn: process.env.REPORTS_TOPIC_ARN!, name
 
 Each SDK client is an optional peer dependency: install the one you use. Tested against LocalStack
 4.9 (`scripts/start-brokers.sh`).
+
+See [CHANGELOG](https://github.com/gowtom-tech/earful/blob/main/packages/aws/CHANGELOG.md).
