@@ -34,6 +34,8 @@ services:
   artemis:
     image: apache/activemq-artemis:2.44.0
     environment: { ARTEMIS_USER: earful, ARTEMIS_PASSWORD: earful }
+    # RAM-backed data dir avoids Artemis blocking producers when a CI runner's root disk exceeds 90%.
+    tmpfs: ["/var/lib/artemis-instance/data:rw,mode=1777"]
     ports: ["127.0.0.1:56792:5672"]
   # The Azure Service Bus emulator and the SQL it keeps its state in (both run on amd64 and arm64).
   sqledge:

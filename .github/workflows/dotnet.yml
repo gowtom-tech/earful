@@ -3,9 +3,9 @@ name: dotnet
 on:
   push:
     branches: [main]
-    paths: ["dotnet/**", "contract/**", ".github/workflows/dotnet.yml", "scripts/dotnet-baseline.sh", "scripts/coverage-floor.mjs"]
+    paths: ["dotnet/**", "contract/**", "docker-compose.test.yml", ".github/workflows/dotnet.yml", "scripts/dotnet-baseline.sh", "scripts/coverage-floor.mjs", "scripts/start-brokers.sh"]
   pull_request:
-    paths: ["dotnet/**", "contract/**", ".github/workflows/dotnet.yml", "scripts/dotnet-baseline.sh", "scripts/coverage-floor.mjs"]
+    paths: ["dotnet/**", "contract/**", "docker-compose.test.yml", ".github/workflows/dotnet.yml", "scripts/dotnet-baseline.sh", "scripts/coverage-floor.mjs", "scripts/start-brokers.sh"]
 
 permissions: {}
 
