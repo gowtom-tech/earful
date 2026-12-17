@@ -1,6 +1,6 @@
 import { CreateBucketCommand, GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { sampleFile } from "@earful/core/testing";
-import { fileStoreConformance, services, uniqueName } from "@earful/test-support";
+import { sampleFile } from "@earful-dev/core/testing";
+import { fileStoreConformance, services, uniqueName } from "@earful-dev/test-support";
 import { beforeAll, describe, expect, it } from "vitest";
 import { S3FileStore } from "../src/index.js";
 

@@ -23,7 +23,7 @@ held by fewer people. The people in each role are listed in [MAINTAINERS.md](MAI
 ### Lead maintainer
 
 Sets the direction and has the final say when consensus fails. Owns the project's accounts: the
-GitHub organisation, the npm `@earful` scope, the NuGet `Earful` prefix, the docs domain and any
+GitHub organisation, the npm `@earful-dev` scope, the NuGet `Earful` prefix, the docs domain and any
 funding. Approves new maintainers and changes to this document.
 
 ### Implementation leads
@@ -54,7 +54,7 @@ Anyone who opens an issue, answers a question, improves the docs or sends a pull
   request while another maintainer is available.
 - **Significant changes** need an issue or discussion first, open for at least **7 days** so people
   can comment. Significant means: a change to the HTTP contract; a breaking change or the removal of
-  a deprecated API; a new runtime dependency in `@earful/core`, `@earful/widget` or `Earful.Core`;
+  a deprecated API; a new runtime dependency in `@earful-dev/core`, `@earful-dev/widget` or `Earful.Core`;
   a new adapter in this repository; anything that sends, stores or exposes more visitor data;
   dropping a supported runtime.
 - **Consensus first.** Maintainers aim for agreement (lazy consensus: silence after 7 days is

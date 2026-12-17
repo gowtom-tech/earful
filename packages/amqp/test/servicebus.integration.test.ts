@@ -5,9 +5,9 @@
  */
 
 import { ServiceBusClient } from "@azure/service-bus";
-import { REPORT_CREATED, startEventRelay, withEvents } from "@earful/core";
-import { MemoryFeedbackStore, silentLogger } from "@earful/core/testing";
-import { report, services } from "@earful/test-support";
+import { REPORT_CREATED, startEventRelay, withEvents } from "@earful-dev/core";
+import { MemoryFeedbackStore, silentLogger } from "@earful-dev/core/testing";
+import { report, services } from "@earful-dev/test-support";
 import { afterAll, describe, expect, it } from "vitest";
 import { AmqpPublisher } from "../src/index.js";
 

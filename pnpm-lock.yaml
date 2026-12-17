@@ -53,11 +53,11 @@ importers:
 
   contract:
     dependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../packages/core
     devDependencies:
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../packages/test-support
       ajv:
@@ -69,22 +69,22 @@ importers:
 
   examples/agent:
     dependencies:
-      '@earful/webhook':
+      '@earful-dev/webhook':
         specifier: workspace:*
         version: link:../../packages/webhook
 
   examples/node-server:
     dependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@earful/discord':
+      '@earful-dev/discord':
         specifier: workspace:*
         version: link:../../packages/discord
-      '@earful/postgres':
+      '@earful-dev/postgres':
         specifier: workspace:*
         version: link:../../packages/postgres
-      '@earful/widget':
+      '@earful-dev/widget':
         specifier: workspace:*
         version: link:../../packages/widget
       pg:
@@ -96,10 +96,10 @@ importers:
       '@azure/service-bus':
         specifier: 7.10.0
         version: 7.10.0
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
       rhea:
@@ -114,10 +114,10 @@ importers:
       '@aws-sdk/client-sqs':
         specifier: 3.1164.0
         version: 3.1164.0
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
 
@@ -126,31 +126,31 @@ importers:
       '@azure/storage-blob':
         specifier: ^12.34.0
         version: 12.34.0
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/clamav:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/cli:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
 
   packages/core:
     devDependencies:
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
       '@opentelemetry/api':
@@ -168,22 +168,22 @@ importers:
 
   packages/discord:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
 
   packages/email:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
 
   packages/mongodb:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
       mongodb:
@@ -195,10 +195,10 @@ importers:
 
   packages/postgres:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
       '@types/pg':
@@ -213,7 +213,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@earful/widget':
+      '@earful-dev/widget':
         specifier: workspace:^
         version: link:../widget
     devDependencies:
@@ -235,19 +235,19 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1164.0
         version: 3.1164.0
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/sharp:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
       sharp:
@@ -256,13 +256,13 @@ importers:
 
   packages/slack:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
 
   packages/test-support:
     dependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
       fast-check:
@@ -278,16 +278,16 @@ importers:
 
   packages/webhook:
     devDependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:*
         version: link:../core
-      '@earful/test-support':
+      '@earful-dev/test-support':
         specifier: workspace:*
         version: link:../test-support
 
   packages/widget:
     dependencies:
-      '@earful/core':
+      '@earful-dev/core':
         specifier: workspace:^
         version: link:../core
     devDependencies:

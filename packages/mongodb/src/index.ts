@@ -13,7 +13,7 @@ import {
   type StatusChange,
   type StoredFile,
   toIdPrefix,
-} from "@earful/core";
+} from "@earful-dev/core";
 import type { Collection, Db, Filter, UpdateFilter } from "mongodb";
 
 /**

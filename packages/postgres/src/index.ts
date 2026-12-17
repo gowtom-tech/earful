@@ -15,7 +15,7 @@ import {
   type StatusChange,
   type StoredFile,
   toIdPrefix,
-} from "@earful/core";
+} from "@earful-dev/core";
 
 /**
  * The one thing these stores need from a database client: `pg`'s `Pool`, `Client` and

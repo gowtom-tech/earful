@@ -1,5 +1,5 @@
 /** The upload and text limits the widget checks before sending; set `limits` to match the server's. */
-export { DEFAULT_LIMITS, type Limits } from "@earful/core/rules";
+export { DEFAULT_LIMITS, type Limits } from "@earful-dev/core/rules";
 export {
   ACCEPT,
   type AttachmentKind,

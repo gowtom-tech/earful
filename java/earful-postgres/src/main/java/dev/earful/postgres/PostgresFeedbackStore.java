@@ -36,9 +36,9 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reports in a PostgreSQL table, the same table @earful/postgres and Earful.PostgreSql use (their
- * {@code schemaSql}): ids as uuid, files as jsonb array of {@code {key, contentType, size}}, times
- * as timestamptz. Run {@link #ensureSchema()} once, or put {@link #schemaSql()} in your own
+ * Reports in a PostgreSQL table, the same table @earful-dev/postgres and Earful.PostgreSql use
+ * (their {@code schemaSql}): ids as uuid, files as jsonb array of {@code {key, contentType, size}},
+ * times as timestamptz. Run {@link #ensureSchema()} once, or put {@link #schemaSql()} in your own
  * migrations (Flyway, Liquibase).
  *
  * <p>It is also an event outbox (docs/events.md), in the same {@code feedback_outbox} table as the

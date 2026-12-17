@@ -1,4 +1,4 @@
-# @earful/sharp
+# @earful-dev/sharp
 
 **Experimental.** Re-encodes each picture attachment with [sharp](https://sharp.pixelplumbing.com/)
 (libvips) in its own format, so only the picture survives: metadata, odd chunks and anything a
@@ -7,12 +7,12 @@ Earful's built-in structural sanitizer, which has already cut trailing data, rem
 checked the declared dimensions.
 
 ```sh
-npm install @earful/sharp sharp
+npm install @earful-dev/sharp sharp
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { SharpReencoder } from "@earful/sharp";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { SharpReencoder } from "@earful-dev/sharp";
 
 export const POST = createFeedbackHandler({ store, attachments: { sanitizers: [new SharpReencoder()] } });
 ```

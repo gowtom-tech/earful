@@ -48,7 +48,7 @@ releases are tags, GitHub Releases and changelogs, and the apps vendor the packa
 
 Versions up to 0.2.1 were set by hand, with plain tags (`v0.1.0`, `v0.2.0`, `v0.2.1`). Release
 Please needs each package's last release, so every component has a tag for 0.2.1 at the commit
-tagged `v0.2.1` (67cc081): `amqp-v0.2.1`, `aws-v0.2.1`, `azure-blob-v0.2.1`, `clamav-v0.2.1`,
+tagged `v0.2.1` (455d59e): `amqp-v0.2.1`, `aws-v0.2.1`, `azure-blob-v0.2.1`, `clamav-v0.2.1`,
 `core-v0.2.1`, `discord-v0.2.1`, `dotnet-v0.2.1`, `email-v0.2.1`, `mongodb-v0.2.1`, `postgres-v0.2.1`,
 `react-v0.2.1`, `s3-v0.2.1`, `sharp-v0.2.1`, `slack-v0.2.1`, `webhook-v0.2.1` and `widget-v0.2.1`.
 They were created locally; `scripts/release.sh pr` refuses to run until they are on GitHub:

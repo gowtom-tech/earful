@@ -1,5 +1,5 @@
 {
-  "name": "@earful/mongodb",
+  "name": "@earful-dev/mongodb",
   "version": "0.2.7",
   "description": "MongoDB and Azure Cosmos DB (MongoDB API) storage for Earful reports.",
   "license": "MIT",
@@ -28,12 +28,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^",
+    "@earful-dev/core": "workspace:^",
     "mongodb": ">=6"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*",
-    "@earful/test-support": "workspace:*",
+    "@earful-dev/core": "workspace:*",
+    "@earful-dev/test-support": "workspace:*",
     "mongodb": "^7.8.0",
     "mongodb6": "npm:mongodb@6.22.0"
   },

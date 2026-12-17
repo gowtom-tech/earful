@@ -1,4 +1,4 @@
-import { createFeedbackHandler, scheduledDispatcher } from "@earful/core";
+import { createFeedbackHandler, scheduledDispatcher } from "@earful-dev/core";
 import { after } from "next/server";
 import { ensureEarfulSchema, files, notifiers, store } from "@/lib/earful";
 

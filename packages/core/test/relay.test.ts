@@ -1,4 +1,4 @@
-import { report } from "@earful/test-support";
+import { report } from "@earful-dev/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REPORT_CREATED } from "../src/events.js";
 import { withEvents } from "../src/outbox.js";

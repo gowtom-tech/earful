@@ -29,9 +29,9 @@ Consumers must deduplicate by the event `id`. Order is not guaranteed.
 ## TypeScript
 
 ```ts
-import { createFeedbackHandler, startEventRelay, withEvents } from "@earful/core";
-import { MongoFeedbackStore } from "@earful/mongodb";
-import { WebhookPublisher } from "@earful/webhook";
+import { createFeedbackHandler, startEventRelay, withEvents } from "@earful-dev/core";
+import { MongoFeedbackStore } from "@earful-dev/mongodb";
+import { WebhookPublisher } from "@earful-dev/webhook";
 
 const publishers = [
   new WebhookPublisher({ url: process.env.TASKS_URL!, secret: process.env.TASKS_SECRET!, name: "tasks" }),
@@ -166,7 +166,7 @@ outbox and the relay carry any type as an id, a type string and opaque JSON.
 
 ## Webhooks
 
-`@earful/webhook` and `Earful.Webhook` POST the event with `content-type:
+`@earful-dev/webhook` and `Earful.Webhook` POST the event with `content-type:
 application/cloudevents+json; charset=utf-8`, signed per [Standard Webhooks](https://www.standardwebhooks.com/):
 
 | Header | Value |
@@ -179,7 +179,7 @@ Any 2xx is delivered; anything else, a redirect or a timeout (10 s by default) i
 the receiving side against the raw body, then deduplicate by `webhook-id`:
 
 ```ts
-import { verifyWebhook } from "@earful/webhook";
+import { verifyWebhook } from "@earful-dev/webhook";
 const event = await verifyWebhook(secret, request.headers, await request.text());
 ```
 
@@ -194,17 +194,17 @@ to 24 to 64 bytes, as the spec says.
 
 | Target | Package | Idempotency key | Routing |
 |---|---|---|---|
-| AMQP 1.0: RabbitMQ 4, Azure Service Bus, ActiveMQ Artemis, Amazon MQ | `@earful/amqp` (rhea), `Earful.Amqp` (AMQPNetLite) | `message-id` = event id | `subject` = type; application properties `type`, `reportId`, `category`; `{category}` and `{type}` in the address |
-| Amazon SQS, standard or FIFO | `@earful/aws/sqs`, `Earful.Aws` | FIFO: `MessageDeduplicationId` = event id; standard: deduplicate yourself | attributes `type`, `reportId`, `category`; FIFO `MessageGroupId` = report id |
-| Amazon SNS, standard or FIFO | `@earful/aws/sns`, `Earful.Aws` | as SQS | attributes for subscription filter policies |
+| AMQP 1.0: RabbitMQ 4, Azure Service Bus, ActiveMQ Artemis, Amazon MQ | `@earful-dev/amqp` (rhea), `Earful.Amqp` (AMQPNetLite) | `message-id` = event id | `subject` = type; application properties `type`, `reportId`, `category`; `{category}` and `{type}` in the address |
+| Amazon SQS, standard or FIFO | `@earful-dev/aws/sqs`, `Earful.Aws` | FIFO: `MessageDeduplicationId` = event id; standard: deduplicate yourself | attributes `type`, `reportId`, `category`; FIFO `MessageGroupId` = report id |
+| Amazon SNS, standard or FIFO | `@earful-dev/aws/sns`, `Earful.Aws` | as SQS | attributes for subscription filter policies |
 
 All of them send the CloudEvent's bytes unchanged (an AMQP data section with content type
 `application/cloudevents+json`, the SQS body, the SNS message) and count a delivery only when the
 broker has taken it: an AMQP send is settled and must be accepted; an AWS call must succeed.
 
 ```ts
-import { AmqpPublisher } from "@earful/amqp";
-import { SqsPublisher } from "@earful/aws/sqs";
+import { AmqpPublisher } from "@earful-dev/amqp";
+import { SqsPublisher } from "@earful-dev/aws/sqs";
 
 const publishers = [
   new AmqpPublisher({ url: process.env.RABBITMQ_URL!, address: "/queues/earful-{category}" }),
@@ -261,9 +261,9 @@ its own design ([design note 12](#design-notes)).
 
 | Store | Outbox |
 |---|---|
-| MongoDB / Cosmos DB (`@earful/mongodb`, `Earful.MongoDB`) | Deliveries embedded in the report document (`outbox`), so no multi-document transaction is needed, which Cosmos DB at wire version 8 cannot do. Claims are conditional `findOneAndUpdate` calls. Call `ensureIndexes()` for the `outbox.nextAttemptAt` and `outbox.state` indexes. Tested on MongoDB 8 and 4.2; TypeScript on 4.2 or Cosmos DB needs the `mongodb` driver 6, since driver 7 refuses wire version 8. |
-| PostgreSQL (`@earful/postgres`, `Earful.PostgreSql`) | A `feedback_outbox` table, one row per (event, publisher). The report (or status change) and its rows are written by **one SQL statement** (a writable CTE), which is one transaction through any client: a pg pool, a postgres.js pool shared with the app (`fromPostgresJs`), Drizzle's client. Claims use `FOR UPDATE SKIP LOCKED` with a lease. The payload is `text`, never `jsonb`, so the bytes stay as written. Upgrading an existing table: [upgrading.md](upgrading.md#postgresql-a-column-and-a-table-for-report-events). |
-| Memory (`@earful/core/testing`, `Earful.Testing`) | For tests. `RecordingPublisher` records events and can be set `down`. |
+| MongoDB / Cosmos DB (`@earful-dev/mongodb`, `Earful.MongoDB`) | Deliveries embedded in the report document (`outbox`), so no multi-document transaction is needed, which Cosmos DB at wire version 8 cannot do. Claims are conditional `findOneAndUpdate` calls. Call `ensureIndexes()` for the `outbox.nextAttemptAt` and `outbox.state` indexes. Tested on MongoDB 8 and 4.2; TypeScript on 4.2 or Cosmos DB needs the `mongodb` driver 6, since driver 7 refuses wire version 8. |
+| PostgreSQL (`@earful-dev/postgres`, `Earful.PostgreSql`) | A `feedback_outbox` table, one row per (event, publisher). The report (or status change) and its rows are written by **one SQL statement** (a writable CTE), which is one transaction through any client: a pg pool, a postgres.js pool shared with the app (`fromPostgresJs`), Drizzle's client. Claims use `FOR UPDATE SKIP LOCKED` with a lease. The payload is `text`, never `jsonb`, so the bytes stay as written. Upgrading an existing table: [upgrading.md](upgrading.md#postgresql-a-column-and-a-table-for-report-events). |
+| Memory (`@earful-dev/core/testing`, `Earful.Testing`) | For tests. `RecordingPublisher` records events and can be set `down`. |
 
 ## Privacy
 

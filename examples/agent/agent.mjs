@@ -4,7 +4,7 @@
 //
 // Copy it and change `decide` (server.mjs). Its contract is test/agent.test.ts.
 import { randomBytes } from "node:crypto";
-import { verifyWebhook } from "@earful/webhook";
+import { verifyWebhook } from "@earful-dev/webhook";
 
 const MAX_BODY = 256 * 1024;
 const TRACEPARENT = /^00-((?!0{32})[0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/;

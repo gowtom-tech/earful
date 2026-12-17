@@ -35,10 +35,10 @@ It reads the same `EARFUL_URL` and `EARFUL_TOKEN` as the command line. Give each
 ```bash
 # Claude Code
 claude mcp add earful --env EARFUL_URL=https://shop.example/feedback/triage \
-  --env EARFUL_TOKEN="$EARFUL_TOKEN" --env EARFUL_ACTOR=agent:claude-code -- npx -y @earful/cli mcp
+  --env EARFUL_TOKEN="$EARFUL_TOKEN" --env EARFUL_ACTOR=agent:claude-code -- npx -y @earful-dev/cli mcp
 # Codex
 codex mcp add earful --env EARFUL_URL=https://shop.example/feedback/triage \
-  --env EARFUL_TOKEN="$EARFUL_TOKEN" -- npx -y @earful/cli mcp
+  --env EARFUL_TOKEN="$EARFUL_TOKEN" -- npx -y @earful-dev/cli mcp
 ```
 
 Or check a `.mcp.json` into your repository so everyone who opens it gets the server (each person
@@ -69,8 +69,8 @@ steps with `EARFUL_SETUP_HINT`, e.g. how to sign in to your secret store).
    agent and a triage token for it:
 
     ```ts
-    import { createTriageHandler, startEventRelay, withEvents } from "@earful/core";
-    import { WebhookPublisher } from "@earful/webhook";
+    import { createTriageHandler, startEventRelay, withEvents } from "@earful-dev/core";
+    import { WebhookPublisher } from "@earful-dev/webhook";
 
     const publishers = [new WebhookPublisher({ name: "agent", url: process.env.AGENT_URL!, secret: process.env.AGENT_WEBHOOK_SECRET! })];
     const store = withEvents(yourStore, { source: "https://shop.example", publishers });
@@ -210,4 +210,4 @@ and its trace runs from the visitor's click to the release that fixed it.
 
 The example's contract is its test, `examples/agent/test/agent.test.ts`: read it before changing
 the example, and add a case for any behaviour you add. Keep the example small and free of
-dependencies beyond `@earful/webhook`: it is meant to be copied.
+dependencies beyond `@earful-dev/webhook`: it is meant to be copied.

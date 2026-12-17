@@ -1,5 +1,5 @@
 {
-  "name": "@earful/aws",
+  "name": "@earful-dev/aws",
   "version": "0.2.7",
   "description": "AWS event publishers for earful: report events to SQS (standard or FIFO) or SNS, on the official AWS SDK. Experimental.",
   "license": "MIT",
@@ -35,7 +35,7 @@
   "peerDependencies": {
     "@aws-sdk/client-sns": ">=3",
     "@aws-sdk/client-sqs": ">=3",
-    "@earful/core": "workspace:^"
+    "@earful-dev/core": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-sns": {
@@ -48,8 +48,8 @@
   "devDependencies": {
     "@aws-sdk/client-sns": "3.1164.0",
     "@aws-sdk/client-sqs": "3.1164.0",
-    "@earful/core": "workspace:*",
-    "@earful/test-support": "workspace:*"
+    "@earful-dev/core": "workspace:*",
+    "@earful-dev/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

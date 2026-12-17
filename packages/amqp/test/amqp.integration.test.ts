@@ -3,9 +3,9 @@
  * the message back with an independent rhea receiver and checks what a consumer sees.
  */
 import { createServer, type Server, Socket } from "node:net";
-import { type OutboxEvent, REPORT_CREATED, startEventRelay, withEvents } from "@earful/core";
-import { MemoryFeedbackStore, silentLogger } from "@earful/core/testing";
-import { report, services, uniqueName } from "@earful/test-support";
+import { type OutboxEvent, REPORT_CREATED, startEventRelay, withEvents } from "@earful-dev/core";
+import { MemoryFeedbackStore, silentLogger } from "@earful-dev/core/testing";
+import { report, services, uniqueName } from "@earful-dev/test-support";
 import rhea, { type Connection, type Message } from "rhea";
 import { afterAll, describe, expect, it } from "vitest";
 import { AmqpPublisher } from "../src/index.js";

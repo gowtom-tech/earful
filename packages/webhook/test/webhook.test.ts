@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { relayOnce, withEvents } from "@earful/core";
-import { MemoryFeedbackStore } from "@earful/core/testing";
-import { report } from "@earful/test-support";
+import { relayOnce, withEvents } from "@earful-dev/core";
+import { MemoryFeedbackStore } from "@earful-dev/core/testing";
+import { report } from "@earful-dev/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { signWebhook, verifyWebhook, WebhookPublisher, WebhookVerificationError } from "../src/index.js";
 

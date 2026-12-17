@@ -15,7 +15,7 @@ await build({
 });
 
 // The script exports nothing; importing it only defines the element. Declaring that lets TypeScript
-// resolve `import "@earful/widget/earful.js"` (noUncheckedSideEffectImports) and bundlers type it.
+// resolve `import "@earful-dev/widget/earful.js"` (noUncheckedSideEffectImports) and bundlers type it.
 writeFileSync(
   new URL("../dist/earful.d.ts", import.meta.url),
   "// Side-effect only: defines <earful-feedback>. See ./auto.d.ts.\nexport {};\n",

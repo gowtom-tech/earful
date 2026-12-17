@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS } from "@earful/core/rules";
+import { DEFAULT_LIMITS } from "@earful-dev/core/rules";
 
 /** One captured client-side failure signal (opt-in only; scrubbed of secrets and PII). */
 export interface DiagnosticEntry {

@@ -1,6 +1,6 @@
 import { BlobServiceClient, StorageSharedKeyCredential } from "@azure/storage-blob";
-import { sampleFile } from "@earful/core/testing";
-import { fileStoreConformance, services, uniqueName } from "@earful/test-support";
+import { sampleFile } from "@earful-dev/core/testing";
+import { fileStoreConformance, services, uniqueName } from "@earful-dev/test-support";
 import { afterAll, describe, expect, it } from "vitest";
 import { AzureBlobFileStore } from "../src/index.js";
 

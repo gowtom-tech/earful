@@ -3,7 +3,7 @@
 [![node](https://github.com/gowtom-tech/earful/actions/workflows/node.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/node.yml)
 [![dotnet](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml)
 [![java](https://github.com/gowtom-tech/earful/actions/workflows/java.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/java.yml)
-[![npm](https://img.shields.io/npm/v/@earful/core?label=%40earful%2Fcore)](https://www.npmjs.com/package/@earful/core)
+[![npm](https://img.shields.io/npm/v/@earful-dev/core?label=%40earful-dev%2Fcore)](https://www.npmjs.com/package/@earful-dev/core)
 [![NuGet](https://img.shields.io/nuget/v/Earful.Core?label=Earful.Core)](https://www.nuget.org/packages/Earful.Core)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gowtom-tech/earful/badge)](https://scorecard.dev/viewer/?uri=github.com/gowtom-tech/earful)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
@@ -21,6 +21,10 @@ inspect screenshots, fix bugs, and record decisions directly over **MCP** (`earf
 events.
 
 No third-party SaaS sees your users' reports unless you choose to notify one.
+
+![Earful end-to-end demo: 7 KB feedback widget with opt-in diagnostics, local triage inbox, and Claude Code via earful mcp](docs/assets/earful-demo.gif)
+
+*Try the full loop locally in 10 seconds (`pnpm build && pnpm demo`) — see [examples/node-server](examples/node-server/README.md).*
 
 | | |
 |---|---|
@@ -55,22 +59,22 @@ Read [docs/privacy.md](docs/privacy.md) for exactly what is stored and where.
 Attachments are made safe before anyone sees them: every file is cut to its format's end
 (polyglots), stripped of EXIF, GPS and other metadata, and refused if damaged or if it declares more
 pixels than the limits (decompression bombs); GPS tracks in videos are zeroed. Payloads hidden inside data a
-picture or video legitimately carries survive structural sanitizing; a re-encoder removes them from pictures. Re-encoding (`@earful/sharp`, `Earful.SkiaSharp`) and
-virus scanning (`@earful/clamav`, `Earful.ClamAV`) plug in on top. See
+picture or video legitimately carries survive structural sanitizing; a re-encoder removes them from pictures. Re-encoding (`@earful-dev/sharp`, `Earful.SkiaSharp`) and
+virus scanning (`@earful-dev/clamav`, `Earful.ClamAV`) plug in on top. See
 [docs/attachment-security.md](docs/attachment-security.md).
 
 ## Quick start (Next.js, PostgreSQL, Discord)
 
 ```sh
-npm install @earful/core @earful/postgres @earful/discord @earful/react pg
+npm install @earful-dev/core @earful-dev/postgres @earful-dev/discord @earful-dev/react pg
 ```
 
 `app/api/feedback/route.ts`:
 
 ```ts
-import { createFeedbackHandler, scheduledDispatcher } from "@earful/core";
-import { DiscordNotifier } from "@earful/discord";
-import { PostgresFeedbackStore, PostgresFileStore } from "@earful/postgres";
+import { createFeedbackHandler, scheduledDispatcher } from "@earful-dev/core";
+import { DiscordNotifier } from "@earful-dev/discord";
+import { PostgresFeedbackStore, PostgresFileStore } from "@earful-dev/postgres";
 import { after } from "next/server";
 import { Pool } from "pg";
 
@@ -99,7 +103,7 @@ await new PostgresFileStore(pool).ensureSchema();
 `app/layout.tsx`:
 
 ```tsx
-import { Earful } from "@earful/react";
+import { Earful } from "@earful-dev/react";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -119,19 +123,19 @@ That is all. Open any page, click **Feedback**, send one, and look in the `feedb
 
 ```html
 <earful-feedback endpoint="/api/feedback"></earful-feedback>
-<script src="/earful.js"></script> <!-- @earful/widget/earful.js -->
+<script src="/earful.js"></script> <!-- @earful-dev/widget/earful.js -->
 ```
 
 ```ts
 import { createServer } from "node:http";
-import { createFeedbackHandler } from "@earful/core";
-import { toNodeListener } from "@earful/core/node";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { toNodeListener } from "@earful-dev/core/node";
 
 const feedback = toNodeListener(createFeedbackHandler({ store, files, notifiers }));
 createServer((req, res) => (req.url === "/api/feedback" ? feedback(req, res) : serveTheRest(req, res)));
 ```
 
-A runnable version is in [examples/node-server](examples/node-server/server.mjs).
+A runnable end-to-end demo (feedback widget, opt-in diagnostics, triage API, `earful ui`, and `earful mcp`) is in [examples/node-server](examples/node-server/README.md).
 
 To have an agent work your reports (triage them, decide, record why, even open a draft fix), see
 [Let an agent work your feedback](docs/agents.md) and the small, tested
@@ -159,7 +163,7 @@ Point Claude Code, Cursor, Codex, or any MCP client at your app's [triage API](d
   "mcpServers": {
     "earful": {
       "command": "npx",
-      "args": ["@earful/cli", "mcp"],
+      "args": ["@earful-dev/cli", "mcp"],
       "env": {
         "EARFUL_URL": "https://app.example/api/feedback/triage",
         "EARFUL_TOKEN": "${EARFUL_TOKEN}"
@@ -171,7 +175,7 @@ Point Claude Code, Cursor, Codex, or any MCP client at your app's [triage API](d
 
 Then ask your agent: *"Check new user feedback, inspect the screenshot, fix the bug, and mark the report addressed with the PR link."*
 
-Prefer a browser inbox? Run `npx @earful/cli ui` for a zero-dependency local web triage UI on `127.0.0.1:4310` (never exposes `EARFUL_TOKEN` to the browser). Want the agent to also see recent client-side JS errors, failed HTTP statuses, and OpenTelemetry `traceparent`? Plug `@earful/widget/diagnostics` into `<Earful fetcher={collector.wrapFetcher()} />` — see the complete copy-paste [examples/nextjs](examples/nextjs/README.md) quickstart, [Let an agent work your feedback](docs/agents.md), and [examples/agent](examples/agent/README.md).
+Prefer a browser inbox? Run `npx @earful-dev/cli ui` for a zero-dependency local web triage UI on `127.0.0.1:4310` (never exposes `EARFUL_TOKEN` to the browser). Want the agent to also see recent client-side JS errors, failed HTTP statuses, and OpenTelemetry `traceparent`? Plug `@earful-dev/widget/diagnostics` into `<Earful fetcher={collector.wrapFetcher()} />` — see the complete copy-paste [examples/nextjs](examples/nextjs/README.md) quickstart, [Let an agent work your feedback](docs/agents.md), and [examples/agent](examples/agent/README.md).
 
 ## Customising the widget
 
@@ -220,22 +224,22 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 
 | Package | |
 |---|---|
-| [`@earful/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
-| [`@earful/widget`](packages/widget) | `<earful-feedback>` web component and capture helpers |
-| [`@earful/react`](packages/react) | `<Earful>` and `openFeedback()` |
-| [`@earful/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
-| [`@earful/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
-| [`@earful/s3`](packages/s3) | `S3FileStore` |
-| [`@earful/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
-| [`@earful/discord`](packages/discord) | `DiscordNotifier` |
-| [`@earful/slack`](packages/slack) | `SlackNotifier` (incoming webhook or Bot API with screenshot/video uploads) |
-| [`@earful/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
-| [`@earful/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
-| [`@earful/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
-| [`@earful/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
-| [`@earful/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
-| [`@earful/cli`](packages/cli) | The `earful` CLI and zero-dependency `earful mcp` stdio server for AI coding agents |
-| [`@earful/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
+| [`@earful-dev/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
+| [`@earful-dev/widget`](packages/widget) | `<earful-feedback>` web component and capture helpers |
+| [`@earful-dev/react`](packages/react) | `<Earful>` and `openFeedback()` |
+| [`@earful-dev/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
+| [`@earful-dev/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
+| [`@earful-dev/s3`](packages/s3) | `S3FileStore` |
+| [`@earful-dev/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
+| [`@earful-dev/discord`](packages/discord) | `DiscordNotifier` |
+| [`@earful-dev/slack`](packages/slack) | `SlackNotifier` (incoming webhook or Bot API with screenshot/video uploads) |
+| [`@earful-dev/email`](packages/email) | `EmailNotifier` (bring nodemailer, Resend, SES...) |
+| [`@earful-dev/sharp`](packages/sharp) | `SharpReencoder`: re-encodes pictures with libvips (experimental) |
+| [`@earful-dev/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
+| [`@earful-dev/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
+| [`@earful-dev/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
+| [`@earful-dev/cli`](packages/cli) | The `earful` CLI and zero-dependency `earful mcp` stdio server for AI coding agents |
+| [`@earful-dev/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
 | [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).

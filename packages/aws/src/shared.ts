@@ -1,7 +1,7 @@
 /**
  * What the SQS and SNS publishers share. @internal
  */
-import type { OutboxEvent } from "@earful/core";
+import type { OutboxEvent } from "@earful-dev/core";
 
 /** The report's category, when the event has one (created events do; status changes do not). */
 export function categoryOf(event: OutboxEvent): string | undefined {

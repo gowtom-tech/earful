@@ -6,7 +6,7 @@
  * @experimental The whole events API may change in any minor release (docs/versioning.md).
  */
 import { PublishCommand, SNSClient } from "@aws-sdk/client-sns";
-import type { EventPublisher, OutboxEvent } from "@earful/core";
+import type { EventPublisher, OutboxEvent } from "@earful-dev/core";
 import { attributesOf, isFifo } from "./shared.js";
 
 /** Settings of `SnsPublisher`. @experimental */

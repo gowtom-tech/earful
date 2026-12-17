@@ -1,4 +1,4 @@
-// OpenTelemetry from @earful/core itself, the same names as .NET (docs/telemetry.md): spans from the
+// OpenTelemetry from @earful-dev/core itself, the same names as .NET (docs/telemetry.md): spans from the
 // tracer "Earful", metrics on the meter "Earful", through @opentelemetry/api only (a peer dependency,
 // a no-op without an SDK). The SDK is registered AFTER the service module is imported, as in an app
 // that sets up OpenTelemetry late: instruments must be created lazily, or they stay no-ops forever.

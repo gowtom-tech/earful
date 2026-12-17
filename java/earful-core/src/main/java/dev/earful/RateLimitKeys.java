@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Rate-limit bucket keys for client addresses, for hosts that key the rate limiter by client (for
  * example {@code FeedbackServlet.Builder.clientKey(r -> RateLimitKeys.forIp(r.getRemoteAddr()))}
- * behind a proxy that sets the address). The same keys as {@code rateLimitKeyForIp} in @earful/core
- * and {@code RateLimitKeys.ForIp} in Earful.Core.
+ * behind a proxy that sets the address). The same keys as {@code rateLimitKeyForIp}
+ * in @earful-dev/core and {@code RateLimitKeys.ForIp} in Earful.Core.
  */
 public final class RateLimitKeys {
     // ASCII digits only, as JavaScript's \d: other scripts' digits are not an address.

@@ -5,7 +5,7 @@ namespace Earful.Slack;
 /// <summary>
 /// A notification as a Slack incoming-webhook body (Block Kit): a header, the visitor's message and
 /// the shared fields, each capped at Slack's limits. Same JSON as <c>buildSlackPayload</c> in
-/// <c>@earful/slack</c>.
+/// <c>@earful-dev/slack</c>.
 /// </summary>
 public static class SlackPayload
 {

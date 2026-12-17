@@ -1,6 +1,6 @@
-import { createFeedbackService, inlineDispatcher } from "@earful/core";
-import { MemoryFeedbackStore, MemoryFileStore, RecordingNotifier, sampleFile, silentLogger } from "@earful/core/testing";
-import { services } from "@earful/test-support";
+import { createFeedbackService, inlineDispatcher } from "@earful-dev/core";
+import { MemoryFeedbackStore, MemoryFileStore, RecordingNotifier, sampleFile, silentLogger } from "@earful-dev/core/testing";
+import { services } from "@earful-dev/test-support";
 import { describe, expect, it } from "vitest";
 import { ClamAvScanner } from "../src/index.js";
 

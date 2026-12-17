@@ -1,14 +1,14 @@
-# @earful/react
+# @earful-dev/react
 
 React wrapper for the Earful widget. Works in Next.js (client component). Provides the `<Earful>`
 component and `useOpenFeedback` hook, exposing all widget options as React props.
 
 ```sh
-npm install @earful/react react
+npm install @earful-dev/react react
 ```
 
 ```tsx
-import { Earful } from "@earful/react";
+import { Earful } from "@earful-dev/react";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

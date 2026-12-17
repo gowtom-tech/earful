@@ -1,4 +1,4 @@
-# @earful/core
+# @earful-dev/core
 
 Validation, file sniffing, ordering and the HTTP handler for Earful servers. Framework-free; runs
 on Node, Next.js route handlers, Bun and Deno. Provides `createFeedbackHandler` for the report
@@ -6,13 +6,13 @@ endpoint, `createTriageHandler` for admin access, the rate limiter, the notifica
 event outbox, and the relay for report events.
 
 ```sh
-npm install @earful/core
+npm install @earful-dev/core
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { DiscordNotifier } from "@earful/discord";
-import { PostgresFeedbackStore, PostgresFileStore } from "@earful/postgres";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { DiscordNotifier } from "@earful-dev/discord";
+import { PostgresFeedbackStore, PostgresFileStore } from "@earful-dev/postgres";
 
 export const POST = createFeedbackHandler({
   appName: "Acme",

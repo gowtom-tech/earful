@@ -13,9 +13,9 @@ import {
   relayOnce,
   startEventRelay,
   withEvents,
-} from "@earful/core";
-import { RecordingPublisher, silentLogger } from "@earful/core/testing";
-import { createdPayload, entry, report, services, uniqueName } from "@earful/test-support";
+} from "@earful-dev/core";
+import { RecordingPublisher, silentLogger } from "@earful-dev/core/testing";
+import { createdPayload, entry, report, services, uniqueName } from "@earful-dev/test-support";
 import pg from "pg";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";

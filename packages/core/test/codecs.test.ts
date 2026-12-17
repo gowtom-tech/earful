@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { craftedH264Sps, craftedHevcSps } from "@earful/test-support/corpus";
+import { craftedH264Sps, craftedHevcSps } from "@earful-dev/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { h264SpsSize, hevcSpsSize, MalformedStream, vp8FrameSize, vp9FrameSizes } from "../src/codecs.js";
 

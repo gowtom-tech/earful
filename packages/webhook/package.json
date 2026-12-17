@@ -1,5 +1,5 @@
 {
-  "name": "@earful/webhook",
+  "name": "@earful-dev/webhook",
   "version": "0.2.7",
   "description": "Signed webhook event publisher for earful: report events as CloudEvents, signed per Standard Webhooks, retried until delivered. Experimental.",
   "license": "MIT",
@@ -28,11 +28,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^"
+    "@earful-dev/core": "workspace:^"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*",
-    "@earful/test-support": "workspace:*"
+    "@earful-dev/core": "workspace:*",
+    "@earful-dev/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

@@ -1,15 +1,15 @@
 {
-  "name": "@earful/contract",
+  "name": "@earful-dev/contract",
   "version": "1.0.0",
   "private": true,
   "description": "The contract v1 test suite. Runs against any server: node contract/suite/run.mjs --base-url http://localhost:5299",
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@earful/core": "workspace:*"
+    "@earful-dev/core": "workspace:*"
   },
   "devDependencies": {
-    "@earful/test-support": "workspace:*",
+    "@earful-dev/test-support": "workspace:*",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1"
   }

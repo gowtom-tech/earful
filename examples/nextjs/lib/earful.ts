@@ -1,5 +1,5 @@
-import { PostgresFeedbackStore, PostgresFileStore } from "@earful/postgres";
-import { SlackNotifier } from "@earful/slack";
+import { PostgresFeedbackStore, PostgresFileStore } from "@earful-dev/postgres";
+import { SlackNotifier } from "@earful-dev/slack";
 import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });

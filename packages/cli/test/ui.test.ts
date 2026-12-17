@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { createTriageHandler, type FeedbackReport } from "@earful/core";
-import { MemoryFeedbackStore, MemoryFileStore } from "@earful/core/testing";
+import { createTriageHandler, type FeedbackReport } from "@earful-dev/core";
+import { MemoryFeedbackStore, MemoryFileStore } from "@earful-dev/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { createUiHandler } from "../src/ui.js";
 

@@ -5,8 +5,8 @@
  */
 
 import { closeSync, openSync, writeSync } from "node:fs";
-import { corpus, type Kind } from "@earful/test-support/corpus";
-import { checkSanitizer, fc, fuzzBudget, mutate, mutation, toBase64 } from "@earful/test-support/fuzz";
+import { corpus, type Kind } from "@earful-dev/test-support/corpus";
+import { checkSanitizer, fc, fuzzBudget, mutate, mutation, toBase64 } from "@earful-dev/test-support/fuzz";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/rules.js";
 import { sanitizeStructure } from "../src/sanitize.js";

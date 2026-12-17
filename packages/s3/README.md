@@ -1,15 +1,15 @@
-# @earful/s3
+# @earful-dev/s3
 
 S3-compatible file store for Earful. Works with AWS S3, Cloudflare R2, MinIO, Backblaze B2 and
 others. Stores screenshots and recordings as `{prefix}{reportId}/{n}.{ext}` in a private bucket.
 
 ```sh
-npm install @earful/core @earful/s3 @aws-sdk/client-s3
+npm install @earful-dev/core @earful-dev/s3 @aws-sdk/client-s3
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { S3FileStore } from "@earful/s3";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { S3FileStore } from "@earful-dev/s3";
 import { S3Client } from "@aws-sdk/client-s3";
 
 const s3 = new S3Client({ region: process.env.AWS_REGION });

@@ -6,7 +6,7 @@
  *
  * @experimental The whole events API may change in any minor release (docs/versioning.md).
  */
-import type { EventPublisher, OutboxEvent } from "@earful/core";
+import type { EventPublisher, OutboxEvent } from "@earful-dev/core";
 
 /** Settings of `WebhookPublisher`. @experimental */
 export interface WebhookPublisherOptions {

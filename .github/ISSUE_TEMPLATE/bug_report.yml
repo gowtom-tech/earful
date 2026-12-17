@@ -13,8 +13,8 @@ body:
       label: Which part
       multiple: true
       options:
-        - Widget (@earful/widget, @earful/react)
-        - TypeScript server (@earful/core)
+        - Widget (@earful-dev/widget, @earful-dev/react)
+        - TypeScript server (@earful-dev/core)
         - .NET server (Earful.Core, Earful.AspNetCore)
         - A store (PostgreSQL, MongoDB, S3, Azure Blob)
         - A notifier (Discord, Slack, email)
@@ -22,7 +22,7 @@ body:
     validations: { required: true }
   - type: input
     id: packages
-    attributes: { label: Packages and versions, placeholder: "@earful/core 0.1.0, @earful/postgres 0.1.0, Earful.AspNetCore 0.1.0" }
+    attributes: { label: Packages and versions, placeholder: "@earful-dev/core 0.1.0, @earful-dev/postgres 0.1.0, Earful.AspNetCore 0.1.0" }
     validations: { required: true }
   - type: textarea
     id: what

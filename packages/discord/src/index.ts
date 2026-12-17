@@ -1,4 +1,4 @@
-import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@earful/core";
+import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@earful-dev/core";
 
 export interface DiscordNotifierOptions {
   /** The channel's webhook URL. A secret: read it from the environment. Unset: notifications are skipped. */

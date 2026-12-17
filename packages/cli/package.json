@@ -1,5 +1,5 @@
 {
-  "name": "@earful/cli",
+  "name": "@earful-dev/cli",
   "version": "0.2.7",
   "description": "The earful command: list, show and triage feedback reports through an Earful triage API.",
   "license": "MIT",
@@ -31,7 +31,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*"
+    "@earful-dev/core": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

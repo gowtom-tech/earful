@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "pnpm -r --filter \"./packages/*\" --if-present run build",
+    "demo": "node examples/node-server/server.mjs",
     "typecheck": "pnpm -r --filter \"./packages/*\" --if-present run typecheck",
     "lint": "biome check .",
     "quality": "node scripts/check-duplication.mjs",

@@ -8,8 +8,8 @@
  * and read the diff of cases.json and the changed files before committing them.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { DEFAULT_LIMITS, type FileKind, sanitizeStructure, sniffFile } from "@earful/core";
-import { corpus } from "@earful/test-support/corpus";
+import { DEFAULT_LIMITS, type FileKind, sanitizeStructure, sniffFile } from "@earful-dev/core";
+import { corpus } from "@earful-dev/test-support/corpus";
 import { describe, expect, it } from "vitest";
 
 const dir = new URL("../sanitize/cases/", import.meta.url);

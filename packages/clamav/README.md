@@ -1,16 +1,16 @@
-# @earful/clamav
+# @earful-dev/clamav
 
 **Experimental.** Scans every Earful attachment with [ClamAV](https://www.clamav.net/)'s `clamd`
 before it is stored or forwarded, streaming the bytes over TCP (`INSTREAM`); nothing touches disk.
 No dependencies.
 
 ```sh
-npm install @earful/clamav
+npm install @earful-dev/clamav
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { ClamAvScanner } from "@earful/clamav";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { ClamAvScanner } from "@earful-dev/clamav";
 
 export const POST = createFeedbackHandler({
   store,

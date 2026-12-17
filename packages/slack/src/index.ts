@@ -1,4 +1,4 @@
-import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@earful/core";
+import { type FeedbackNotification, type Logger, type Notifier, notificationFields } from "@earful-dev/core";
 
 export interface SlackNotifierOptions {
   /** The incoming webhook URL (a secret). Unset: notifications are skipped unless `botToken` and `channelId` are set. */

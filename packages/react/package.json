@@ -1,5 +1,5 @@
 {
-  "name": "@earful/react",
+  "name": "@earful-dev/react",
   "version": "0.2.7",
   "description": "React wrapper for the Earful widget. Works in Next.js (client component).",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@earful/widget": "workspace:^"
+    "@earful-dev/widget": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18"

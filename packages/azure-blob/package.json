@@ -1,5 +1,5 @@
 {
-  "name": "@earful/azure-blob",
+  "name": "@earful-dev/azure-blob",
   "version": "0.2.7",
   "description": "Azure Blob Storage private file storage for Earful.",
   "license": "MIT",
@@ -28,13 +28,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^",
+    "@earful-dev/core": "workspace:^",
     "@azure/storage-blob": ">=12"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*",
+    "@earful-dev/core": "workspace:*",
     "@azure/storage-blob": "^12.34.0",
-    "@earful/test-support": "workspace:*"
+    "@earful-dev/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

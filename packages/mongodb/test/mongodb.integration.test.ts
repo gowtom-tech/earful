@@ -1,4 +1,12 @@
-import { createdPayload, entry, outboxStoreConformance, report, services, triageStoreConformance, uniqueName } from "@earful/test-support";
+import {
+  createdPayload,
+  entry,
+  outboxStoreConformance,
+  report,
+  services,
+  triageStoreConformance,
+  uniqueName,
+} from "@earful-dev/test-support";
 import { type Db, MongoClient } from "mongodb";
 // Driver 7 needs MongoDB 4.4 or later; driver 6 still speaks wire version 8 (MongoDB 4.2, Cosmos DB).
 import { MongoClient as MongoClient6 } from "mongodb6";

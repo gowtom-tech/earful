@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Pieces of pictures the structural sanitizer rewrites rather than copies, because a payload can
  * hide in them: a PNG palette, GIF extensions, WebP animation frames. The same rules as {@code
- * keepPalette}, {@code gifExtension} and {@code webpFrame} in @earful/core's sanitize.ts.
+ * keepPalette}, {@code gifExtension} and {@code webpFrame} in @earful-dev/core's sanitize.ts.
  */
 final class PictureParts {
     private static final long VP8 = 0x56503820L; // "VP8 "

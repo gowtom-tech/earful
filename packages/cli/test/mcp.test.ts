@@ -1,5 +1,5 @@
-import { createTriageHandler, type FeedbackReport, withEvents } from "@earful/core";
-import { MemoryFeedbackStore, MemoryFileStore } from "@earful/core/testing";
+import { createTriageHandler, type FeedbackReport, withEvents } from "@earful-dev/core";
+import { MemoryFeedbackStore, MemoryFileStore } from "@earful-dev/core/testing";
 import { describe, expect, it } from "vitest";
 import { type McpIo, serveMcp } from "../src/mcp.js";
 

@@ -1,4 +1,4 @@
-import { attachmentProblem, DEFAULT_LIMITS, type EarfulElement } from "@earful/widget";
+import { attachmentProblem, DEFAULT_LIMITS, type EarfulElement } from "@earful-dev/widget";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";

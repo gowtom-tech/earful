@@ -1,5 +1,5 @@
 {
-  "name": "@earful/postgres",
+  "name": "@earful-dev/postgres",
   "version": "0.2.7",
   "description": "PostgreSQL storage for earful: reports (and optionally small files) in your own database. Works with pg, postgres.js, or anything with a pg-style query().",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^",
+    "@earful-dev/core": "workspace:^",
     "pg": ">=8"
   },
   "peerDependenciesMeta": {
@@ -37,8 +37,8 @@
     }
   },
   "devDependencies": {
-    "@earful/core": "workspace:*",
-    "@earful/test-support": "workspace:*",
+    "@earful-dev/core": "workspace:*",
+    "@earful-dev/test-support": "workspace:*",
     "@types/pg": "^8.15.0",
     "pg": "^8.23.1",
     "postgres": "4.1.0"

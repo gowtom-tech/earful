@@ -2,7 +2,7 @@
 
 A minimal, copy-paste Next.js App Router integration showing the full Earful loop:
 
-1. **7 kB widget** (`<Earful />`) with opt-in scrubbed browser error & OpenTelemetry `traceparent` diagnostics (`@earful/widget/diagnostics`).
+1. **7 kB widget** (`<Earful />`) with opt-in scrubbed browser error & OpenTelemetry `traceparent` diagnostics (`@earful-dev/widget/diagnostics`).
 2. **Self-owned ingestion route** (`POST /api/feedback`) storing reports in PostgreSQL and notifying Slack (or Discord).
 3. **Bearer-protected triage route** (`/api/feedback/triage/*`) powering both:
    - **`earful mcp`** (Claude Code / Cursor / Codex reads reports & screenshots and opens fix PRs), and
@@ -11,7 +11,7 @@ A minimal, copy-paste Next.js App Router integration showing the full Earful loo
 ## 1. Install
 
 ```sh
-npm install @earful/core @earful/postgres @earful/react @earful/widget @earful/slack pg
+npm install @earful-dev/core @earful-dev/postgres @earful-dev/react @earful-dev/widget @earful-dev/slack pg
 ```
 
 ## 2. Configure environment variables
@@ -40,7 +40,7 @@ export EARFUL_URL=http://localhost:3000/api/feedback/triage
 export EARFUL_TOKEN="$EARFUL_TRIAGE_TOKEN"
 
 # Browser inbox (local only, never exposes EARFUL_TOKEN to the browser):
-npx @earful/cli ui
+npx @earful-dev/cli ui
 
 # Or let Claude Code / Cursor triage directly via .mcp.json (`earful mcp`).
 ```

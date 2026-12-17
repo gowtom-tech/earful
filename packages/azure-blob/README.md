@@ -1,15 +1,15 @@
-# @earful/azure-blob
+# @earful-dev/azure-blob
 
 Azure Blob Storage file store for Earful. Stores screenshots and recordings as
 `{reportId}/{n}.{ext}` in a private container, using the Azure SDK `@azure/storage-blob`.
 
 ```sh
-npm install @earful/core @earful/azure-blob @azure/storage-blob
+npm install @earful-dev/core @earful-dev/azure-blob @azure/storage-blob
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { AzureBlobFileStore } from "@earful/azure-blob";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { AzureBlobFileStore } from "@earful-dev/azure-blob";
 import { BlobServiceClient } from "@azure/storage-blob";
 
 const service = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE!);

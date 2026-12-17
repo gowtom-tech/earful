@@ -1,5 +1,5 @@
 {
-  "name": "@earful/email",
+  "name": "@earful-dev/email",
   "version": "0.2.7",
   "description": "Email notifier for earful: bring your own sender (nodemailer, Resend, SES...).",
   "license": "MIT",
@@ -28,10 +28,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^"
+    "@earful-dev/core": "workspace:^"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*"
+    "@earful-dev/core": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

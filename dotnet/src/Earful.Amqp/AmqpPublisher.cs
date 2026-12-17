@@ -38,7 +38,7 @@ public sealed class AmqpPublisherOptions
 /// Publishes each event as a durable AMQP 1.0 message and waits for the broker to accept it
 /// (settled). A rejection, a lost connection or a timeout throws, so the relay retries. One
 /// connection is opened on first use and opened again after any failure. The same behaviour as
-/// the TypeScript <c>@earful/amqp</c>.
+/// the TypeScript <c>@earful-dev/amqp</c>.
 /// </summary>
 [Experimental("EARFUL001", UrlFormat = "https://github.com/gowtom-tech/earful/blob/main/docs/versioning.md#stability-levels-from-10")]
 public sealed class AmqpPublisher : IEventPublisher, IAsyncDisposable, IDisposable

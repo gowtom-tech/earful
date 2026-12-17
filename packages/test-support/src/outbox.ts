@@ -2,7 +2,7 @@
  * Shared behaviour tests for outbox stores (the events capability), so every store leases, retries
  * and dead-letters the same way. @experimental
  */
-import type { FeedbackReport, OutboxEntry, OutboxStore } from "@earful/core";
+import type { FeedbackReport, OutboxEntry, OutboxStore } from "@earful-dev/core";
 import { describe, expect, it } from "vitest";
 import { report } from "./conformance.js";
 

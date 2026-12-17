@@ -1,5 +1,5 @@
 import { getHeapStatistics } from "node:v8";
-import { corpus, manyParts, overflowingSampleTable, ZIP } from "@earful/test-support/corpus";
+import { corpus, manyParts, overflowingSampleTable, ZIP } from "@earful-dev/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/rules.js";
 import { sanitizeStructure } from "../src/sanitize.js";

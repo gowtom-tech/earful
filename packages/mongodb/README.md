@@ -1,16 +1,16 @@
-# @earful/mongodb
+# @earful-dev/mongodb
 
 MongoDB and Azure Cosmos DB (MongoDB API) storage for Earful reports. Implements the triage
 extras: list by status, find by short reference, set status, anonymise on account deletion.
 
 ```sh
-npm install @earful/core @earful/mongodb mongodb
+npm install @earful-dev/core @earful-dev/mongodb mongodb
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { MongoFeedbackStore } from "@earful/mongodb";
-import { DiscordNotifier } from "@earful/discord";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { MongoFeedbackStore } from "@earful-dev/mongodb";
+import { DiscordNotifier } from "@earful-dev/discord";
 import { MongoClient } from "mongodb";
 
 const client = new MongoClient(process.env.MONGO_URL!);

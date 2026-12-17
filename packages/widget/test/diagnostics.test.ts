@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDiagnosticsCollector, formatDiagnostics, scrubDiagnosticText } from "../src/diagnostics.js";
 
-describe("@earful/widget/diagnostics", () => {
+describe("@earful-dev/widget/diagnostics", () => {
   it("scrubs query strings, bearer/basic tokens, and email addresses", () => {
     const out = scrubDiagnosticText(
       "Failed https://app.example/pay?token=secret#frag with Bearer eyJhbGciOiJIUzI1NiJ9 for alice@example.com",

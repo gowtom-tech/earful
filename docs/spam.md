@@ -44,7 +44,7 @@ server).
 Server:
 
 ```ts
-import { createFeedbackHandler, turnstileVerifier } from "@earful/core";
+import { createFeedbackHandler, turnstileVerifier } from "@earful-dev/core";
 
 const handler = createFeedbackHandler({
   store,

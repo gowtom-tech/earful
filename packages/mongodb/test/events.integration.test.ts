@@ -3,9 +3,9 @@
  * down, the relay restarted (a deploy), then the target back. Every event arrives exactly once per
  * publisher, by id.
  */
-import { createFeedbackHandler, REPORT_CREATED, REPORT_STATUS_CHANGED, startEventRelay, withEvents } from "@earful/core";
-import { RecordingPublisher, silentLogger } from "@earful/core/testing";
-import { services, uniqueName } from "@earful/test-support";
+import { createFeedbackHandler, REPORT_CREATED, REPORT_STATUS_CHANGED, startEventRelay, withEvents } from "@earful-dev/core";
+import { RecordingPublisher, silentLogger } from "@earful-dev/core/testing";
+import { services, uniqueName } from "@earful-dev/test-support";
 import { MongoClient } from "mongodb";
 import { afterAll, expect, it } from "vitest";
 import { MongoFeedbackStore } from "../src/index.js";

@@ -7,7 +7,7 @@ reports get priority over everything else.
 
 | Package | Supported |
 |---|---|
-| Each `@earful/*` npm package | The latest minor release (0.x) |
+| Each `@earful-dev/*` npm package | The latest minor release (0.x) |
 | `Earful.*` NuGet packages | The latest minor release (0.x) |
 | `dev.earful` Java modules ([java/](java/README.md)) | The latest minor release (0.x) |
 

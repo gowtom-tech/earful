@@ -1,6 +1,6 @@
 // Sample files for the contract suite. Accepted kinds are structurally valid (a 1x1 picture or an
 // empty video, padded inside its pixel data) so a server's sanitizer leaves them byte for byte; the
-// same bytes as sampleFile() in @earful/core/testing and SampleFiles in Earful.Core.
+// same bytes as sampleFile() in @earful-dev/core/testing and SampleFiles in Earful.Core.
 const enc = (s) => [...new TextEncoder().encode(s)];
 
 /** Leading bytes of kinds every server must refuse, padded to a size. */

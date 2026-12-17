@@ -26,7 +26,7 @@ import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 
 /**
  * Against the S3 emulator of ../docker-compose.test.yml (port 9200), the same cases as .NET's
- * S3FileStoreTests and @earful/s3's integration test. Fails, never skips, without the emulator.
+ * S3FileStoreTests and @earful-dev/s3's integration test. Fails, never skips, without the emulator.
  */
 class S3FileStoreTest {
     private final S3Client s3 =

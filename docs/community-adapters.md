@@ -13,17 +13,17 @@ code: read it before you trust it with your users' reports.
 
 | Adapter | Kind | TypeScript | .NET | Stability |
 |---|---|---|---|---|
-| PostgreSQL | Report store, file store | [`@earful/postgres`](../packages/postgres) | `Earful.PostgreSql` (report store) | 0.x |
-| MongoDB / Azure Cosmos DB | Report store | [`@earful/mongodb`](../packages/mongodb) | `Earful.MongoDB` | 0.x |
-| S3-compatible (AWS, R2, MinIO, B2) | File store | [`@earful/s3`](../packages/s3) | | 0.x |
-| Azure Blob | File store | [`@earful/azure-blob`](../packages/azure-blob) | `Earful.AzureBlob` | 0.x |
-| Discord | Notifier | [`@earful/discord`](../packages/discord) | `Earful.Discord` | 0.x |
-| Slack | Notifier | [`@earful/slack`](../packages/slack) | | 0.x |
-| Email (bring your own sender) | Notifier | [`@earful/email`](../packages/email) | | 0.x |
-| In-memory (tests) | Report store, file store, notifier | `@earful/core/testing` | `Earful.Testing` namespace in `Earful.Core` (stores) | 0.x |
-| Webhook (Standard Webhooks) | Event publisher | [`@earful/webhook`](../packages/webhook) | `Earful.Webhook` | Experimental |
-| AMQP 1.0 (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ) | Event publisher | [`@earful/amqp`](../packages/amqp) | `Earful.Amqp` | Experimental |
-| Amazon SQS and SNS | Event publisher | [`@earful/aws`](../packages/aws) | `Earful.Aws` | Experimental |
+| PostgreSQL | Report store, file store | [`@earful-dev/postgres`](../packages/postgres) | `Earful.PostgreSql` (report store) | 0.x |
+| MongoDB / Azure Cosmos DB | Report store | [`@earful-dev/mongodb`](../packages/mongodb) | `Earful.MongoDB` | 0.x |
+| S3-compatible (AWS, R2, MinIO, B2) | File store | [`@earful-dev/s3`](../packages/s3) | | 0.x |
+| Azure Blob | File store | [`@earful-dev/azure-blob`](../packages/azure-blob) | `Earful.AzureBlob` | 0.x |
+| Discord | Notifier | [`@earful-dev/discord`](../packages/discord) | `Earful.Discord` | 0.x |
+| Slack | Notifier | [`@earful-dev/slack`](../packages/slack) | | 0.x |
+| Email (bring your own sender) | Notifier | [`@earful-dev/email`](../packages/email) | | 0.x |
+| In-memory (tests) | Report store, file store, notifier | `@earful-dev/core/testing` | `Earful.Testing` namespace in `Earful.Core` (stores) | 0.x |
+| Webhook (Standard Webhooks) | Event publisher | [`@earful-dev/webhook`](../packages/webhook) | `Earful.Webhook` | Experimental |
+| AMQP 1.0 (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ) | Event publisher | [`@earful-dev/amqp`](../packages/amqp) | `Earful.Amqp` | Experimental |
+| Amazon SQS and SNS | Event publisher | [`@earful-dev/aws`](../packages/aws) | `Earful.Aws` | Experimental |
 
 ## Community
 
@@ -52,7 +52,7 @@ Open a pull request that adds one row to the Community table, in alphabetical or
 when the adapter:
 
 1. Has public source under an [OSI-approved licence](https://opensource.org/licenses).
-2. Is published to npm or NuGet under a name that is not in the `@earful/` scope or the `Earful.`
+2. Is published to npm or NuGet under a name that is not in the `@earful-dev/` scope or the `Earful.`
    prefix (those are reserved for this repository; `earful-<technology>` or your own scope is
    good).
 3. Follows the [adapter guidelines](adapters.md#guidelines), and for a store, runs the shared

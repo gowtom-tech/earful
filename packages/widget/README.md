@@ -1,22 +1,22 @@
-# @earful/widget
+# @earful-dev/widget
 
 A framework-free feedback web component: a right-edge tab, bug/idea/other categories, optional
 reply email, paste or capture a screenshot, record 30 seconds of screen. Posts to your own
 endpoint.
 
 ```sh
-npm install @earful/widget
+npm install @earful-dev/widget
 ```
 
 ```html
 <earful-feedback endpoint="/api/feedback"></earful-feedback>
-<script src="/earful.js"></script> <!-- @earful/widget/earful.js -->
+<script src="/earful.js"></script> <!-- @earful-dev/widget/earful.js -->
 ```
 
 Or import the module:
 
 ```ts
-import { defineEarful, DEFAULT_STRINGS, openFeedback } from "@earful/widget";
+import { defineEarful, DEFAULT_STRINGS, openFeedback } from "@earful-dev/widget";
 
 defineEarful();
 ```

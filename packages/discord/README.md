@@ -1,16 +1,16 @@
-# @earful/discord
+# @earful-dev/discord
 
 Discord webhook notifier for Earful. Posts each report as a rich embed with the message,
 category-coloured, fields, timestamp, file attachments and an optional fixed `@everyone` ping.
 Visitor text can never trigger mentions because Discord ignores them inside embeds.
 
 ```sh
-npm install @earful/core @earful/discord
+npm install @earful-dev/core @earful-dev/discord
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { DiscordNotifier } from "@earful/discord";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { DiscordNotifier } from "@earful-dev/discord";
 
 export const POST = createFeedbackHandler({
   store,

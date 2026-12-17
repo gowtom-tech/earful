@@ -1,6 +1,6 @@
-import { createFeedbackService, DEFAULT_LIMITS, type FileKind, inlineDispatcher, sanitizeStructure, sniffFile } from "@earful/core";
-import { MemoryFeedbackStore, MemoryFileStore, RecordingNotifier, silentLogger } from "@earful/core/testing";
-import { ZIP } from "@earful/test-support/corpus";
+import { createFeedbackService, DEFAULT_LIMITS, type FileKind, inlineDispatcher, sanitizeStructure, sniffFile } from "@earful-dev/core";
+import { MemoryFeedbackStore, MemoryFileStore, RecordingNotifier, silentLogger } from "@earful-dev/core/testing";
+import { ZIP } from "@earful-dev/test-support/corpus";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { SharpReencoder } from "../src/index.js";

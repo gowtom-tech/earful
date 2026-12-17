@@ -1,4 +1,4 @@
-import { report } from "@earful/test-support";
+import { report } from "@earful-dev/test-support";
 import { describe, expect, it } from "vitest";
 import {
   anonymizeEventJson,

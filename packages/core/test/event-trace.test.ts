@@ -3,7 +3,7 @@
 // of starting a disconnected one. Captured from the active OpenTelemetry context when the outbox row
 // is written; nothing without an SDK or outside a span.
 
-import { report } from "@earful/test-support";
+import { report } from "@earful-dev/test-support";
 import { context, ROOT_CONTEXT, SpanKind, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";

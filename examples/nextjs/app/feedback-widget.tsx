@@ -1,7 +1,7 @@
 "use client";
 
-import { Earful } from "@earful/react";
-import { createDiagnosticsCollector } from "@earful/widget/diagnostics";
+import { Earful } from "@earful-dev/react";
+import { createDiagnosticsCollector } from "@earful-dev/widget/diagnostics";
 import { useEffect, useMemo } from "react";
 
 /**

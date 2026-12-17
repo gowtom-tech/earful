@@ -1,10 +1,10 @@
-# @earful/cli
+# @earful-dev/cli
 
 The `earful` command-line tool for listing, viewing, and triaging feedback reports through an
 Earful triage API.
 
 ```sh
-npm install -g @earful/cli
+npm install -g @earful-dev/cli
 ```
 
 ## Environment variables
@@ -73,7 +73,7 @@ Serves the triage API as an MCP server on stdio, with the tools `list_reports`, 
 `get_attachment` (pictures as images) and `set_status`. Add it to any MCP client:
 
 ```sh
-claude mcp add earful --env EARFUL_URL=… --env EARFUL_TOKEN=… -- npx -y @earful/cli mcp
+claude mcp add earful --env EARFUL_URL=… --env EARFUL_TOKEN=… -- npx -y @earful-dev/cli mcp
 ```
 
 See [docs/agents.md](https://github.com/gowtom-tech/earful/blob/main/docs/agents.md#connect-any-agent-over-mcp-the-quickest-way).

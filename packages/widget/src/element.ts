@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, type Limits } from "@earful/core/rules";
+import { DEFAULT_LIMITS, type Limits } from "@earful-dev/core/rules";
 import {
   ACCEPT,
   attachmentProblem,

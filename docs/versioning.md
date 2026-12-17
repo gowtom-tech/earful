@@ -8,7 +8,7 @@ What you can rely on when you upgrade, and for how long. Modelled on JUnit's
 
 | What | Version | Where it is recorded |
 |---|---|---|
-| Each npm package (`@earful/core`, `@earful/postgres`, ...) | Its own [SemVer](https://semver.org/) | `packages/<name>/package.json`, `packages/<name>/CHANGELOG.md`, tag `<name>-vX.Y.Z` |
+| Each npm package (`@earful-dev/core`, `@earful-dev/postgres`, ...) | Its own [SemVer](https://semver.org/) | `packages/<name>/package.json`, `packages/<name>/CHANGELOG.md`, tag `<name>-vX.Y.Z` |
 | The .NET packages (`Earful.*`) | One SemVer for all of them | `dotnet/Directory.Build.props`, `dotnet/CHANGELOG.md`, tag `dotnet-vX.Y.Z` |
 | The HTTP contract between widget and server | A major number only (now **1**) | [docs/contract.md](contract.md) |
 
@@ -82,7 +82,7 @@ Earful supports the runtimes their own projects still support, and tests every o
 | Runtime | Supported | Notes |
 |---|---|---|
 | Node.js | Active and maintenance LTS lines: **22, 24, 26** | Node 20 left support on 2026-04-30. The packages still declare `"node": ">=20"`; raising it to `>=22` is a follow-up. |
-| Bun, Deno | Best effort | `@earful/core` uses only web-standard `Request`/`Response`; not tested in CI. |
+| Bun, Deno | Best effort | `@earful-dev/core` uses only web-standard `Request`/`Response`; not tested in CI. |
 | .NET | The current LTS: **.NET 10** (supported to 2028-11-14) | The libraries target `net10.0`. CI builds and runs unit tests on Linux and Windows. |
 | Browsers (widget) | Current Chromium-based browsers are tested in CI (Playwright) | Firefox and Safari are not tested in CI yet. Tab capture and recording use `getDisplayMedia`, which phones do not offer; there the widget offers attaching a file instead. |
 
@@ -96,18 +96,18 @@ The services are what CI runs the adapter tests against (`docker-compose.test.ym
 
 | Package | Works with | Tested against |
 |---|---|---|
-| `@earful/react` | `react` >= 18 | React from the lockfile |
-| `@earful/postgres` | `pg` >= 8 | PostgreSQL 17 |
-| `@earful/mongodb` | `mongodb` driver >= 6 (driver 6 for MongoDB 4.2 and Cosmos DB, which driver 7 refuses) | MongoDB 8 (driver 7), MongoDB 4.2 (driver 6) |
-| `@earful/s3` | `@aws-sdk/client-s3` >= 3 | Adobe S3Mock 5 |
-| `@earful/azure-blob` | `@azure/storage-blob` >= 12 | Azurite 3 |
+| `@earful-dev/react` | `react` >= 18 | React from the lockfile |
+| `@earful-dev/postgres` | `pg` >= 8 | PostgreSQL 17 |
+| `@earful-dev/mongodb` | `mongodb` driver >= 6 (driver 6 for MongoDB 4.2 and Cosmos DB, which driver 7 refuses) | MongoDB 8 (driver 7), MongoDB 4.2 (driver 6) |
+| `@earful-dev/s3` | `@aws-sdk/client-s3` >= 3 | Adobe S3Mock 5 |
+| `@earful-dev/azure-blob` | `@azure/storage-blob` >= 12 | Azurite 3 |
 | `Earful.MongoDB` | `MongoDB.Driver` 3.x | MongoDB 8, MongoDB 4.2 |
 | `Earful.PostgreSql` | `Npgsql` 10.x | PostgreSQL 17 |
 | `Earful.AzureBlob` | `Azure.Storage.Blobs` 12.x | Azurite 3 |
 
 | Widget | Server | Contract |
 |---|---|---|
-| `@earful/widget` 0.x | `@earful/core` 0.x, `Earful.AspNetCore` 0.x | 1 |
+| `@earful-dev/widget` 0.x | `@earful-dev/core` 0.x, `Earful.AspNetCore` 0.x | 1 |
 
 When a new peer-dependency major comes out, it is tested and the range widened in a `feat:`
 release; until then it may work, but it is not promised.

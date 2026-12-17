@@ -17,7 +17,7 @@ one without the others. Keep tokens in your secret store, never in source.
 TypeScript (any runtime with `Request`/`Response`):
 
 ```ts
-import { createTriageHandler } from "@earful/core";
+import { createTriageHandler } from "@earful-dev/core";
 
 const triage = createTriageHandler({
   store,                      // your report store (it needs the triage methods: list, find, setStatus)
@@ -26,7 +26,7 @@ const triage = createTriageHandler({
   basePath: "/api/triage",
 });
 // Next.js route handler: export const GET = triage, POST = triage;
-// Node: toNodeListener(triage) from "@earful/core/node"
+// Node: toNodeListener(triage) from "@earful-dev/core/node"
 ```
 
 .NET:
@@ -91,7 +91,7 @@ of its files; `replyPossible` says whether the reporter left an email.
 
 ## The `earful` command
 
-`@earful/cli` wraps the API for people and for agents that prefer a shell.
+`@earful-dev/cli` wraps the API for people and for agents that prefer a shell.
 
 ```sh
 export EARFUL_URL=https://shop.example/api/triage

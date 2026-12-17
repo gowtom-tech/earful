@@ -43,7 +43,7 @@ try {
           projectFolder: dir,
           newlineKind: "lf",
           mainEntryPointFilePath: entry,
-          // The declarations as a consumer resolves them: the built @earful/* packages, not the
+          // The declarations as a consumer resolves them: the built @earful-dev/* packages, not the
           // "source" condition the workspace builds with.
           compiler: {
             overrideTsconfig: {

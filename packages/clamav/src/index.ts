@@ -1,5 +1,5 @@
 import { connect, type Socket } from "node:net";
-import type { AcceptedFile, FileScanner, ScanVerdict } from "@earful/core";
+import type { AcceptedFile, FileScanner, ScanVerdict } from "@earful-dev/core";
 
 /** Where clamd listens, and how long to wait for it. */
 export interface ClamAvScannerOptions {

@@ -1,4 +1,4 @@
-import type { FeedbackNotification } from "@earful/core";
+import type { FeedbackNotification } from "@earful-dev/core";
 import { describe, expect, it } from "vitest";
 import { EmailNotifier, type FeedbackEmail } from "../src/index.js";
 

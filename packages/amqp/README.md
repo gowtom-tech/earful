@@ -1,4 +1,4 @@
-# @earful/amqp
+# @earful-dev/amqp
 
 **Experimental.** Sends Earful report events over AMQP 1.0, so a report becomes a message on a
 queue or topic that an agent, a worker or a person takes as a task. Works with RabbitMQ 4 (native
@@ -6,11 +6,11 @@ AMQP 1.0), Azure Service Bus, ActiveMQ Artemis and Amazon MQ for ActiveMQ. See
 [docs/events.md](https://github.com/gowtom-tech/earful/blob/main/docs/events.md).
 
 ```sh
-npm install @earful/core @earful/amqp rhea
+npm install @earful-dev/core @earful-dev/amqp rhea
 ```
 
 ```ts
-import { AmqpPublisher } from "@earful/amqp";
+import { AmqpPublisher } from "@earful-dev/amqp";
 
 // RabbitMQ 4: the queue must exist; address it as /queues/<name> (or /exchanges/<x>/<key>).
 const rabbit = new AmqpPublisher({ url: "amqps://user:pass@rabbit.example", address: "/queues/earful-{category}" });

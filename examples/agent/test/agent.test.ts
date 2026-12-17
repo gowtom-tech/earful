@@ -2,7 +2,7 @@
 // the report through the triage API, asks `decide` what to do, and records that decision, with who
 // and why, in the visitor's trace. These tests are its contract; read them before changing it.
 import { createServer, type Server } from "node:http";
-import { signWebhook } from "@earful/webhook";
+import { signWebhook } from "@earful-dev/webhook";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error because: a plain .mjs example with JSDoc types, no declaration file
 import { createAgent } from "../agent.mjs";

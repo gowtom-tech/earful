@@ -3,8 +3,8 @@
  * through the structural sanitizer, then, for what it accepts, through the re-encoder: a damaged
  * picture must come out as the same kind of picture or be refused, never crash or hang the server.
  */
-import { DEFAULT_LIMITS, type FileKind, sanitizeStructure, sniffFile } from "@earful/core";
-import { checkSanitizer, fc, fuzzBudget, mutate, mutation, toBase64 } from "@earful/test-support/fuzz";
+import { DEFAULT_LIMITS, type FileKind, sanitizeStructure, sniffFile } from "@earful-dev/core";
+import { checkSanitizer, fc, fuzzBudget, mutate, mutation, toBase64 } from "@earful-dev/test-support/fuzz";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SharpReencoder } from "../src/index.js";

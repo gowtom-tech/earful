@@ -376,7 +376,7 @@ public sealed class FixedScanner : IFileScanner
 
 /// <summary>
 /// Structurally valid files of each accepted kind, padded inside their pixel data to an exact size;
-/// the same bytes as sampleFile() in @earful/core/testing.
+/// the same bytes as sampleFile() in @earful-dev/core/testing.
 /// </summary>
 public static class SampleFiles
 {

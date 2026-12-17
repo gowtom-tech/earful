@@ -10,8 +10,8 @@ import {
   inlineDispatcher,
   renderText,
   TokenBucketRateLimiter,
-} from "@earful/core";
-import { toNodeListener } from "@earful/core/node";
+} from "@earful-dev/core";
+import { toNodeListener } from "@earful-dev/core/node";
 import {
   FailingFileStore,
   FailingNotifier,
@@ -20,7 +20,7 @@ import {
   MemoryFileStore,
   RecordingNotifier,
   silentLogger,
-} from "@earful/core/testing";
+} from "@earful-dev/core/testing";
 
 export function createContractHost(): Server {
   const store = new MemoryFeedbackStore();

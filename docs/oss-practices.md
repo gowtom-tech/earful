@@ -146,7 +146,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 | Branch protection / rulesets on `main` | [Scorecard: Branch-Protection](https://github.com/ossf/scorecard/blob/main/docs/checks.md#branch-protection), [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) | When public | Settings listed below |
 | Code review before merge | [Scorecard: Code-Review](https://github.com/ossf/scorecard/blob/main/docs/checks.md#code-review) | When public | With one maintainer, required reviews would block every change; turn on with the second maintainer |
 | OpenSSF Best Practices badge | [Criteria](https://www.bestpractices.dev/en/criteria/0), [JUnit's badge](https://github.com/junit-team/junit-framework/blob/main/SECURITY.md) | When public | Self-assessment at bestpractices.dev; most "passing" criteria are met by this checklist |
-| Reserve package namespaces | [NuGet ID prefix reservation](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) | When public | `Earful.` prefix on NuGet, `@earful` org on npm |
+| Reserve package namespaces | [NuGet ID prefix reservation](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) | When public | `Earful.` prefix on NuGet, `@earful-dev` org on npm |
 | SPDX licence headers / REUSE | [reuse.software](https://reuse.software/) | Later | Would touch every source file in `packages/*/src` and `dotnet/src`; follow-up after the migrations land |
 | Fuzzing | [Scorecard: Fuzzing](https://github.com/ossf/scorecard/blob/main/docs/checks.md#fuzzing) | Now | Fixed-seed fuzz tests of both sanitizers in every test run; a weekly long run with a fresh seed and a differential check between the servers ([fuzz.yml](../.github/workflows/fuzz.yml), `scripts/fuzz.sh`) |
 | Reproducible builds check | [JUnit reproducible-build workflow](https://github.com/junit-team/junit-framework/blob/main/.github/workflows/_reproducible-build.yml) | Later | After publishing exists |
@@ -188,7 +188,7 @@ waits for the repository to be public (most need GitHub settings or public visib
 
 In order, once the maintainers decide to open the repository:
 
-1. Give the backup owner, @ngowran, owner access to the GitHub organisation, the `@earful` npm
+1. Give the backup owner, @ngowran, owner access to the GitHub organisation, the `@earful-dev` npm
    organisation and the NuGet account ([MAINTAINERS.md](../MAINTAINERS.md#continuity)).
 2. Make the repository public and switch Actions on. Run the **labels** workflow once by hand.
 3. Settings, Security: turn on private vulnerability reporting, Dependabot alerts and security
@@ -200,7 +200,7 @@ In order, once the maintainers decide to open the repository:
    `lint`, `test` matrix, `packages`, `adapters`, `browser`; dotnet `build-test`, `pack`, `contract`,
    `adapters`; commits `conventional`; `docs`; zizmor `zizmor` and `actionlint`; `codeql`), and, once
    there is a second maintainer, one approving review with code owner review.
-5. Reserve the names: create the `@earful` npm organisation and apply for the `Earful.` NuGet ID
+5. Reserve the names: create the `@earful-dev` npm organisation and apply for the `Earful.` NuGet ID
    prefix.
 6. First publish. npm trusted publishing is configured per existing package, so publish 0.1.0 once
    by hand (or with a short-lived token), then add the trusted publisher (repository

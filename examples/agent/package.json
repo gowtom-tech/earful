@@ -5,6 +5,6 @@
   "description": "A minimal agent for Earful's report events: verifies the webhook, reads the report through the triage API, asks your decide() what to do, and records the decision (docs/agents.md).",
   "scripts": { "start": "node server.mjs" },
   "dependencies": {
-    "@earful/webhook": "workspace:*"
+    "@earful-dev/webhook": "workspace:*"
   }
 }

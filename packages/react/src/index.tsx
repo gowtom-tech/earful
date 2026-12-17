@@ -13,7 +13,7 @@ import {
   openFeedback,
   SENT_EVENT,
   type WidgetStrings,
-} from "@earful/widget";
+} from "@earful-dev/widget";
 import { createElement, useEffect, useRef } from "react";
 
 export interface EarfulProps {

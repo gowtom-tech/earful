@@ -26,7 +26,7 @@ are removed, and the declared dimensions are checked before anything decodes the
   `PixelWidth`/`PixelHeight`), animation frames must fit their canvas, and a JPEG may have at most 100
   scans. If you translate messages, add these keys. The widget shows them like any other file error.
 - **Tests that post fake files** (a PNG signature padded with zeros) are now refused as malformed.
-  Use `sampleFile(kind, size)` from `@earful/core/testing` or `SampleFiles.Create(kind, size)`, which
+  Use `sampleFile(kind, size)` from `@earful-dev/core/testing` or `SampleFiles.Create(kind, size)`, which
   now build structurally valid files (at least 316 bytes for MP4 and 51 for WebM; the default size
   is 64 or that minimum).
 - **.NET:** `FeedbackValidator.Validate` and `ValidateFiles` take an optional `AttachmentOptions`;
@@ -51,7 +51,7 @@ Damaged files and header bombs are still refused with that setting; add
 
 ### PostgreSQL: a column and a table for report events
 
-The PostgreSQL store (`@earful/postgres`, `Earful.PostgreSql`) needs one new column on the reports
+The PostgreSQL store (`@earful-dev/postgres`, `Earful.PostgreSql`) needs one new column on the reports
 table and a new outbox table before you turn report events on. Without events, nothing changes:
 `setStatus` and `anonymizeReporter` work on a table that has neither. `ensureSchema()` /
 `EnsureSchemaAsync()` adds both, idempotently, so a host that calls it at startup has nothing to do.
@@ -86,7 +86,7 @@ to choose. Deleting a report deletes its events.
 
 ## From the working name (feedback-relay) to Earful 0.1
 
-Only relevant if you used a build from before the rename. The npm scope is `@earful/*`, the NuGet
+Only relevant if you used a build from before the rename. The npm scope is `@earful-dev/*`, the NuGet
 packages are `Earful.*`, the element is `<earful-feedback>`, the events are `earful:open` and
 `earful:sent`, CSS custom properties start with `--earful-` and environment variables with
 `EARFUL_`.

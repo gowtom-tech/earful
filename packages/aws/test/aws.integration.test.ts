@@ -5,9 +5,9 @@
 import { createServer, type Server, Socket } from "node:net";
 import { CreateTopicCommand, SNSClient, SubscribeCommand } from "@aws-sdk/client-sns";
 import { CreateQueueCommand, GetQueueAttributesCommand, type Message, ReceiveMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
-import { type OutboxEvent, REPORT_CREATED, startEventRelay, withEvents } from "@earful/core";
-import { MemoryFeedbackStore, silentLogger } from "@earful/core/testing";
-import { report, services, uniqueName } from "@earful/test-support";
+import { type OutboxEvent, REPORT_CREATED, startEventRelay, withEvents } from "@earful-dev/core";
+import { MemoryFeedbackStore, silentLogger } from "@earful-dev/core/testing";
+import { report, services, uniqueName } from "@earful-dev/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SnsPublisher } from "../src/sns.js";
 import { SqsPublisher } from "../src/sqs.js";

@@ -8,7 +8,7 @@
  * Runs are time-boxed with a fixed seed in CI. For a longer local run, see CONTRIBUTING.md
  * ("Fuzzing"): EARFUL_FUZZ_RUNS, EARFUL_FUZZ_SECONDS and EARFUL_FUZZ_SEED.
  */
-import { DEFAULT_LIMITS, type Limits, sanitizeStructure, sniffFile } from "@earful/core";
+import { DEFAULT_LIMITS, type Limits, sanitizeStructure, sniffFile } from "@earful-dev/core";
 import fc from "fast-check";
 import type { Kind } from "./corpus.js";
 

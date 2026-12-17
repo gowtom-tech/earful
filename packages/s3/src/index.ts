@@ -1,5 +1,5 @@
 import { DeleteObjectsCommand, GetObjectCommand, NoSuchKey, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
-import type { AcceptedFile, FileStore, StoredFile } from "@earful/core";
+import type { AcceptedFile, FileStore, StoredFile } from "@earful-dev/core";
 
 export interface S3FileStoreOptions {
   /** A private bucket. Never give it a public policy: reports can show personal data. */

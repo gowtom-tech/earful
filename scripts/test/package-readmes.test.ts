@@ -76,7 +76,7 @@ describe("package READMEs", () => {
       });
 
       it("imports in its examples only what the packages export", () => {
-        for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+"(@earful\/[a-z-]+)(\/[a-z-]+)?"/g)) {
+        for (const m of text.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+"(@earful-dev\/[a-z-]+)(\/[a-z-]+)?"/g)) {
           expectExported(m[2] ?? "", m[3] ?? "", m[1] ?? "");
         }
       });

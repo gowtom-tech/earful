@@ -1,6 +1,6 @@
 # Writing an adapter
 
-Adapters are small on purpose. Each is its own package, depends only on `@earful/core`
+Adapters are small on purpose. Each is its own package, depends only on `@earful-dev/core`
 (as a peer) and on the client library it wraps (also a peer), and implements one interface from
 [`packages/core/src/types.ts`](../packages/core/src/types.ts).
 
@@ -22,7 +22,7 @@ before writing much code, so nobody's time is wasted. Ask yourself:
 - Who will maintain it when the service's API changes, possibly after you have moved on?
 
 **A community adapter** lives in your own repository and is published under your own name
-(`earful-<technology>`, or your own scope; the `@earful/` scope and the `Earful.` NuGet prefix are
+(`earful-<technology>`, or your own scope; the `@earful-dev/` scope and the `Earful.` NuGet prefix are
 reserved for this repository). You release it when you like and you support it. It follows the
 same rules as the ones here, runs the same conformance suite, and is listed in the
 [community adapter catalogue](community-adapters.md).
@@ -39,7 +39,7 @@ Every item needs judgement; **must** items are rarely negotiable, **should** ite
 
 Dependencies
 
-- [ ] **Must** depend only on `@earful/core` (or `Earful.Core`) and the client library it wraps,
+- [ ] **Must** depend only on `@earful-dev/core` (or `Earful.Core`) and the client library it wraps,
   both as peer dependencies on npm, so users choose the client's version.
 - [ ] **Must** use a client library whose licence lets Earful's users use it freely.
 - [ ] **Should** add no other runtime dependency.
@@ -74,7 +74,7 @@ Documentation
 ## A notifier
 
 ```ts
-import { type FeedbackNotification, type Notifier, renderText } from "@earful/core";
+import { type FeedbackNotification, type Notifier, renderText } from "@earful-dev/core";
 
 export class MattermostNotifier implements Notifier {
   readonly name = "mattermost";
@@ -114,7 +114,7 @@ Publishers carry [report events](events.md) to a queue or task system. Unlike a 
 publisher is part of a delivery guarantee:
 
 ```ts
-import type { EventPublisher, OutboxEvent } from "@earful/core";
+import type { EventPublisher, OutboxEvent } from "@earful-dev/core";
 
 export class NatsPublisher implements EventPublisher {
   readonly name = "nats"; // stable: deliveries are recorded under it
@@ -159,7 +159,7 @@ To carry events, also implement `OutboxStore` (experimental): the deliveries mus
 claim must never hand one delivery to two relays at once. Each claim returns a lease token, and
 the outcomes (`markDelivered`, `markFailed`, `markDead`, `release`) apply only while the delivery is
 still pending under that token. Run `outboxStoreConformance` from
-`@earful/test-support`, and in .NET derive from `OutboxStoreTests`.
+`@earful-dev/test-support`, and in .NET derive from `OutboxStoreTests`.
 
 ## A file store
 
@@ -175,10 +175,10 @@ Earful's own structural sanitizer ([attachment security](attachment-security.md)
 - `FileSanitizer.sanitize(file, { limits })` returns the file to keep, **of the same kind** (Earful
   re-sniffs it and withholds it otherwise). Throw when you cannot: the file is then withheld, never
   passed on unsanitized. A decoder must honour `limits.maxPixels` itself, as a second line behind the
-  header check. `@earful/sharp` and `Earful.SkiaSharp` are complete examples.
+  header check. `@earful-dev/sharp` and `Earful.SkiaSharp` are complete examples.
 - `FileScanner.scan(file, signal)` answers `clean`, `infected` or `error`, and should not throw
   (a throw counts as `error`). Honour the signal: Earful gives each scan a time limit. Earful fails
-  closed, so never answer `clean` when you could not scan. `@earful/clamav` and `Earful.ClamAV` are
+  closed, so never answer `clean` when you could not scan. `@earful-dev/clamav` and `Earful.ClamAV` are
   complete examples.
 - Test against real files and, for a scanner, the real service (EICAR for antivirus).
 
@@ -187,7 +187,7 @@ Earful's own structural sanitizer ([attachment security](attachment-security.md)
 Every store runs the shared conformance suite, so all stores behave the same:
 
 ```ts
-import { triageStoreConformance, fileStoreConformance } from "@earful/test-support";
+import { triageStoreConformance, fileStoreConformance } from "@earful-dev/test-support";
 
 triageStoreConformance("MyStore", async () => new MyStore(/* a fresh table or collection */));
 fileStoreConformance("MyFileStore", async () => new MyFileStore(/* a fresh bucket */));

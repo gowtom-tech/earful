@@ -27,7 +27,7 @@ Only what your notifiers send, and only after the report is stored:
   the reporter label if you supply one, and (Discord and email) the attached files, sanitized as
   described below. Discord and Slack
   are US companies; list them in your privacy notice as your team's notification channel.
-- **A virus scanner**, if you configure one: `@earful/clamav` / `Earful.ClamAV` send each file to the
+- **A virus scanner**, if you configure one: `@earful-dev/clamav` / `Earful.ClamAV` send each file to the
   `clamd` you run, normally in your own infrastructure.
 - **Event publishers** (experimental, only if you add one, [events.md](events.md)): the report's
   id, short ref, category, message, page, reporter id, "reply possible", time and the file keys
@@ -78,10 +78,10 @@ Earful keeps reports until you delete them. Recommended:
 - Reports from visitors who were not signed in carry no reporter id; if one asks for deletion, find
   their report by its short ref or by the reply email in your database.
 
-## Optional client diagnostics (`@earful/widget/diagnostics`)
+## Optional client diagnostics (`@earful-dev/widget/diagnostics`)
 
 Client-side error capture is **off by default** and is not part of the default widget bundle. If a
-host app explicitly opts in via `createDiagnosticsCollector()` from `@earful/widget/diagnostics`,
+host app explicitly opts in via `createDiagnosticsCollector()` from `@earful-dev/widget/diagnostics`,
 the collector keeps an in-memory ring buffer (default 10 entries, 200 chars each) of recent
 uncaught errors, unhandled promise rejections, `console.error` calls, and failed `fetch` calls
 (HTTP method, pathname only, and status — never request/response bodies or headers). Before

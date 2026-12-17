@@ -1,15 +1,15 @@
-# @earful/email
+# @earful-dev/email
 
 Email notifier for Earful. Emails each report to the team's inbox, with the subject line, plain
 text body and optional file attachments. Bring your own sender: no dependencies.
 
 ```sh
-npm install @earful/core @earful/email
+npm install @earful-dev/core @earful-dev/email
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { EmailNotifier } from "@earful/email";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { EmailNotifier } from "@earful-dev/email";
 import nodemailer from "nodemailer";
 
 const transport = nodemailer.createTransport(process.env.SMTP_URL);

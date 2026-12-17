@@ -1,4 +1,4 @@
-import { createTriageHandler } from "@earful/core";
+import { createTriageHandler } from "@earful-dev/core";
 import { ensureEarfulSchema, files, store } from "@/lib/earful";
 
 const token = process.env.EARFUL_TRIAGE_TOKEN;

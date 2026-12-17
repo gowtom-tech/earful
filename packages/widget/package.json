@@ -1,5 +1,5 @@
 {
-  "name": "@earful/widget",
+  "name": "@earful-dev/widget",
   "version": "0.2.7",
   "description": "A framework-free feedback widget (web component): a right-edge tab, bug/idea/other, optional reply email, paste or capture a screenshot, record 30 s of screen. Posts to your own endpoint.",
   "license": "MIT",
@@ -51,7 +51,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@earful/core": "workspace:^"
+    "@earful-dev/core": "workspace:^"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

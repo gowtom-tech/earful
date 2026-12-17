@@ -1,4 +1,4 @@
-import { corpus, ZIP } from "@earful/test-support/corpus";
+import { corpus, ZIP } from "@earful-dev/test-support/corpus";
 import { describe, expect, it } from "vitest";
 import { DANGER_WARNINGS } from "../src/attachments.js";
 import { inlineDispatcher } from "../src/dispatch.js";

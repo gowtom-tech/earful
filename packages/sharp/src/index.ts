@@ -1,4 +1,4 @@
-import type { AcceptedFile, FileSanitizer, SanitizeContext } from "@earful/core";
+import type { AcceptedFile, FileSanitizer, SanitizeContext } from "@earful-dev/core";
 import sharp from "sharp";
 
 /** Output quality for the lossy formats. */

@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * The picture size a video stream itself declares, which is what a decoder allocates, for the
  * decompression-bomb check: a container can say 64 x 48 while its frames say 16384 x 16384. VP8
  * (RFC 6386 9.1), VP9 (bitstream spec 6.2 and Annex B), H.264 (ITU-T H.264 7.3.2.1.1) and HEVC
- * (ITU-T H.265 7.3.2.2.1 and 7.3.3). The same reading as @earful/core's codecs.ts; anything it
+ * (ITU-T H.265 7.3.2.2.1 and 7.3.3). The same reading as @earful-dev/core's codecs.ts; anything it
  * cannot read is {@link MalformedFileException}.
  */
 final class VideoStreams {

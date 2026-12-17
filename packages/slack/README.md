@@ -1,17 +1,17 @@
-# @earful/slack
+# @earful-dev/slack
 
 Slack notifier for Earful. Posts each report as a Block Kit message with the title, message, and
 fields. Supports both incoming webhooks (text only) and the Slack Bot API (with file uploads).
 
 ```sh
-npm install @earful/core @earful/slack
+npm install @earful-dev/core @earful-dev/slack
 ```
 
 ## Incoming webhook (text only)
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { SlackNotifier } from "@earful/slack";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { SlackNotifier } from "@earful-dev/slack";
 
 export const POST = createFeedbackHandler({
   store,
@@ -22,8 +22,8 @@ export const POST = createFeedbackHandler({
 ## Bot API (with file uploads)
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { SlackNotifier } from "@earful/slack";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { SlackNotifier } from "@earful-dev/slack";
 
 export const POST = createFeedbackHandler({
   store,

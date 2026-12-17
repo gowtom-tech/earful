@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * A notification as a Slack incoming-webhook body (Block Kit): a header, the visitor's message and
  * the shared fields, each capped at Slack's limits. The same message as {@code buildSlackPayload}
- * in {@code @earful/slack} and {@code SlackPayload} in {@code Earful.Slack}.
+ * in {@code @earful-dev/slack} and {@code SlackPayload} in {@code Earful.Slack}.
  */
 public final class SlackPayload {
     private static final int HEADER_MAX = 150;

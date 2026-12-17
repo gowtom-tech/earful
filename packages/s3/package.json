@@ -1,5 +1,5 @@
 {
-  "name": "@earful/s3",
+  "name": "@earful-dev/s3",
   "version": "0.2.7",
   "description": "S3-compatible private file storage for Earful (AWS S3, Cloudflare R2, MinIO, Backblaze B2...).",
   "license": "MIT",
@@ -28,13 +28,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@earful/core": "workspace:^",
+    "@earful-dev/core": "workspace:^",
     "@aws-sdk/client-s3": ">=3"
   },
   "devDependencies": {
-    "@earful/core": "workspace:*",
+    "@earful-dev/core": "workspace:*",
     "@aws-sdk/client-s3": "^3.1164.0",
-    "@earful/test-support": "workspace:*"
+    "@earful-dev/test-support": "workspace:*"
   },
   "engines": {
     "node": ">=22.12"

@@ -1,16 +1,16 @@
-# @earful/aws
+# @earful-dev/aws
 
 **Experimental.** Sends Earful report events to Amazon SQS or SNS on the official AWS SDK v3, so a
 report becomes a task on a queue, or fans out to queues, Lambda functions and HTTPS subscribers.
 See [docs/events.md](https://github.com/gowtom-tech/earful/blob/main/docs/events.md).
 
 ```sh
-npm install @earful/core @earful/aws @aws-sdk/client-sqs   # or @aws-sdk/client-sns
+npm install @earful-dev/core @earful-dev/aws @aws-sdk/client-sqs   # or @aws-sdk/client-sns
 ```
 
 ```ts
-import { SqsPublisher } from "@earful/aws/sqs";
-import { SnsPublisher } from "@earful/aws/sns";
+import { SqsPublisher } from "@earful-dev/aws/sqs";
+import { SnsPublisher } from "@earful-dev/aws/sns";
 
 const tasks = new SqsPublisher({ queueUrl: process.env.TASKS_QUEUE_URL! }); // standard or .fifo
 const fanout = new SnsPublisher({ topicArn: process.env.REPORTS_TOPIC_ARN!, name: "sns" });

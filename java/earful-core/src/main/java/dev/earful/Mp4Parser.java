@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * structure, and any mdat no chunk offset points into, into free boxes of the same size with zeroed
  * content, and zero existing free/skip boxes, so every chunk offset stays valid. Video is H.264 or
  * HEVC ({@link Mp4Video}); where the samples lie, and the bytes no sample covers, is {@link
- * Mp4Samples}. The same reading as @earful/core's sanitize.ts.
+ * Mp4Samples}. The same reading as @earful-dev/core's sanitize.ts.
  */
 final class Mp4Parser {
     private Mp4Parser() {}

@@ -34,10 +34,10 @@
   description: The HTTP contract (docs/contract.md, contract/); changes both servers
 - name: area/core
   color: 1d76db
-  description: "@earful/core"
+  description: "@earful-dev/core"
 - name: area/widget
   color: 1d76db
-  description: "@earful/widget and @earful/react"
+  description: "@earful-dev/widget and @earful-dev/react"
 - name: area/dotnet
   color: 1d76db
   description: The .NET packages (Earful.*)

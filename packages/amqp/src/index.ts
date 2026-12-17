@@ -6,7 +6,7 @@
  * @experimental The whole events API may change in any minor release (docs/versioning.md).
  */
 import { createHmac, randomUUID } from "node:crypto";
-import type { EventPublisher, OutboxEvent } from "@earful/core";
+import type { EventPublisher, OutboxEvent } from "@earful-dev/core";
 import rhea, {
   type Connection,
   type ConnectionOptions,

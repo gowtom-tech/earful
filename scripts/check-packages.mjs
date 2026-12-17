@@ -44,7 +44,7 @@ function installedDir(fromDir, name) {
 }
 
 const install = join(work, "install");
-mkdirSync(join(install, "node_modules", "@earful"), { recursive: true });
+mkdirSync(join(install, "node_modules", "@earful-dev"), { recursive: true });
 
 try {
   for (const pkg of packages) {
@@ -88,7 +88,7 @@ try {
 
     // Peer and runtime dependencies other than Earful's own come from this workspace's install.
     for (const dep of Object.keys({ ...shipped.dependencies, ...shipped.peerDependencies })) {
-      if (dep.startsWith("@earful/")) continue;
+      if (dep.startsWith("@earful-dev/")) continue;
       const link = join(install, "node_modules", dep);
       if (existsSync(link)) continue;
       const from = installedDir(pkg.dir, dep);

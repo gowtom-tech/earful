@@ -1,16 +1,16 @@
-# @earful/postgres
+# @earful-dev/postgres
 
 PostgreSQL storage for Earful: reports and optionally small files in your own database. Works
 with `pg`, `postgres.js`, or anything with a `pg`-style `query()`.
 
 ```sh
-npm install @earful/core @earful/postgres pg
+npm install @earful-dev/core @earful-dev/postgres pg
 ```
 
 ```ts
-import { createFeedbackHandler } from "@earful/core";
-import { PostgresFeedbackStore, PostgresFileStore } from "@earful/postgres";
-import { DiscordNotifier } from "@earful/discord";
+import { createFeedbackHandler } from "@earful-dev/core";
+import { PostgresFeedbackStore, PostgresFileStore } from "@earful-dev/postgres";
+import { DiscordNotifier } from "@earful-dev/discord";
 import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });

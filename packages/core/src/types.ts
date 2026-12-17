@@ -156,7 +156,7 @@ export interface SanitizeContext {
 
 /**
  * Rewrites a file after the built-in structural sanitizer, e.g. by decoding and re-encoding it
- * (`@earful/sharp`). Must return the same kind of file. Throwing withholds the file (it is neither
+ * (`@earful-dev/sharp`). Must return the same kind of file. Throwing withholds the file (it is neither
  * stored nor forwarded); the report is kept and the notification says so.
  *
  * @experimental
@@ -171,7 +171,7 @@ export interface FileSanitizer {
 export type ScanVerdict = { status: "clean" } | { status: "infected"; signature?: string } | { status: "error"; reason?: string };
 
 /**
- * Scans each file before it is stored or forwarded, e.g. with ClamAV (`@earful/clamav`). Throwing
+ * Scans each file before it is stored or forwarded, e.g. with ClamAV (`@earful-dev/clamav`). Throwing
  * counts as `error`. By default an infected file or a failed scan withholds the file.
  *
  * @experimental

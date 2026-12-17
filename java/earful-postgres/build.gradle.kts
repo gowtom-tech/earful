@@ -1,4 +1,4 @@
-// Reports in PostgreSQL over plain JDBC: the same tables as @earful/postgres and Earful.PostgreSql,
+// Reports in PostgreSQL over plain JDBC: the same tables as @earful-dev/postgres and Earful.PostgreSql,
 // so a TypeScript, .NET and Java server can share one database. No driver dependency: the
 // application brings its own (org.postgresql:postgresql) and its DataSource.
 description = "Earful PostgreSQL store: reports in your own database, shared with the other implementations"
