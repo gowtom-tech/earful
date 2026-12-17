@@ -107,7 +107,7 @@ jobs:
   nuget-build:
     name: Build NuGet packages
     needs: release-please
-    if: ${{ needs.release-please.outputs.dotnet_released == 'true' && vars.EARFUL_PUBLISH == 'true' }}
+    if: ${{ needs.release-please.outputs.dotnet_released == 'true' && vars.EARFUL_PUBLISH == 'true' && vars.NUGET_USER != '' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
