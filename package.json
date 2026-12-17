@@ -27,7 +27,7 @@
     "api:update": "node scripts/api-report.mjs --update",
     "dotnet:baseline": "scripts/dotnet-baseline.sh",
     "test:coverage": "vitest run --coverage --project unit --project dom --project server",
-    "test:dotnet:coverage": "cd dotnet && dotnet test -c Release --coverage --coverage-output-format cobertura --coverage-output earful-tests.cobertura.xml && node ../scripts/coverage-floor.mjs tests/Earful.Tests/bin/Release/net10.0/TestResults/earful-tests.cobertura.xml",
+    "test:dotnet:coverage": "cd dotnet && dotnet test -c Release --results-directory TestResults --coverage --coverage-output-format cobertura --coverage-output earful-tests.cobertura.xml && node ../scripts/coverage-floor.mjs TestResults/earful-tests.cobertura.xml",
     "check": "node scripts/check.mjs"
   },
   "devDependencies": {

@@ -105,7 +105,7 @@ const page = `<!doctype html>
         <h2>Optional agent context</h2>
         <p style="margin:0;font-size:13px;color:var(--muted)">Opt-in <code>@earful-dev/widget/diagnostics</code> attaches scrubbed JS errors, failed HTTP statuses, and the active OpenTelemetry <code>traceparent</code>.</p>
         <label class="toggle">
-          <input type="checkbox" id="diag-toggle" checked>
+          <input type="checkbox" id="diag-toggle">
           <span>Include recent console/network errors &amp; OTel traceparent with my feedback</span>
         </label>
         <div class="status">Captured events: <strong id="diag-count">0</strong></div>

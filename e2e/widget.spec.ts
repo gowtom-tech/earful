@@ -55,7 +55,7 @@ test("the server's refusal is shown in its words", async ({ page }) => {
 
 test("a button elsewhere on the page opens it, and Escape closes it", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Open it from a button" }).click();
+  await page.getByRole("button", { name: "Report a bug" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
