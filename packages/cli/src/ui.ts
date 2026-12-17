@@ -39,6 +39,7 @@ const UI_HTML = `<!doctype html>
   .meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; }
   .detail { padding: 18px 22px; max-width: 820px; }
   .msg { white-space: pre-wrap; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .resolution { margin: 10px 0 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13.5px; }
   .files { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
   .files img, .files video { max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border); }
   form { display: grid; gap: 10px; max-width: 480px; margin-top: 16px; }
@@ -118,13 +119,13 @@ async function loadDetail(ref) {
     if (out.ok) { await loadList(); await loadDetail(ref); }
   };
   form.append(select, reason, resolution, save, note);
-  box.replaceChildren(
+  const parts = [
     el("h2", {}, r.shortRef + " — " + r.category + " (" + r.status + ")"),
     el("p", { className: "meta" }, "Page: " + (r.page || "—") + " · Reply email on file: " + (r.replyPossible ? "yes" : "no")),
-    el("div", { className: "msg" }, r.message),
-    filesDiv,
-    form
-  );
+  ];
+  if (r.resolution) parts.push(el("div", { className: "resolution" }, "Resolution: " + r.resolution));
+  parts.push(el("div", { className: "msg" }, r.message), filesDiv, form);
+  box.replaceChildren(...parts);
 }
 renderFilters();
 loadList();
