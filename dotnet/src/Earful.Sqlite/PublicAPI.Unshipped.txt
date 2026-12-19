@@ -1,0 +1,44 @@
+#nullable enable
+Earful.Sqlite.SqliteFeedbackStore
+Earful.Sqlite.SqliteFeedbackStore.AnonymizeReporterAsync(string! reporterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.AnonymizeResult!>!
+Earful.Sqlite.SqliteFeedbackStore.ClaimPendingAsync(string! publisher, int limit, System.DateTimeOffset now, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.ClaimedDelivery!>!>!
+Earful.Sqlite.SqliteFeedbackStore.EnsureSchemaAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Sqlite.SqliteFeedbackStore.FindAsync(string! idOrPrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.FeedbackReport?>!
+Earful.Sqlite.SqliteFeedbackStore.GetOutboxStatsAsync(string! publisher, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Earful.OutboxStats!>!
+Earful.Sqlite.SqliteFeedbackStore.ListAsync(string? status = null, int limit = 50, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.FeedbackReport!>!>!
+Earful.Sqlite.SqliteFeedbackStore.MarkDeadAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.MarkDeliveredAsync(string! eventId, string! publisher, string! lease, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.MarkFailedAsync(string! eventId, string! publisher, string! lease, string! lastError, System.DateTimeOffset nextAttemptAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.PurgeDeliveredAsync(System.DateTimeOffset before, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.Sqlite.SqliteFeedbackStore.RedriveAsync(Earful.RedriveFilter! filter, System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Earful.Sqlite.SqliteFeedbackStore.ReleaseAsync(string! eventId, string! publisher, string! lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.SaveAsync(Earful.FeedbackReport! report, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Sqlite.SqliteFeedbackStore.SaveWithEventsAsync(Earful.FeedbackReport! report, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Sqlite.SqliteFeedbackStore.SchemaSql.get -> string!
+Earful.Sqlite.SqliteFeedbackStore.SetStatusAsync(System.Guid id, string! status, string? resolution = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.SetStatusWithEventsAsync(System.Guid id, string! status, string? resolution, System.Func<Earful.StatusChange!, System.Collections.Generic.IReadOnlyList<Earful.OutboxEntry!>!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Earful.Sqlite.SqliteFeedbackStore.SqliteFeedbackStore(string! connectionString, Earful.Sqlite.SqliteFeedbackStoreOptions? options = null) -> void
+Earful.Sqlite.SqliteFeedbackStoreOptions
+Earful.Sqlite.SqliteFeedbackStoreOptions.BusyTimeoutMs.get -> int
+Earful.Sqlite.SqliteFeedbackStoreOptions.BusyTimeoutMs.set -> void
+Earful.Sqlite.SqliteFeedbackStoreOptions.OutboxTableName.get -> string?
+Earful.Sqlite.SqliteFeedbackStoreOptions.OutboxTableName.set -> void
+Earful.Sqlite.SqliteFeedbackStoreOptions.SqliteFeedbackStoreOptions() -> void
+Earful.Sqlite.SqliteFeedbackStoreOptions.TableName.get -> string!
+Earful.Sqlite.SqliteFeedbackStoreOptions.TableName.set -> void
+Earful.Sqlite.SqliteFileStore
+Earful.Sqlite.SqliteFileStore.DeleteAsync(System.Collections.Generic.IReadOnlyList<string!>! keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Sqlite.SqliteFileStore.EnsureSchemaAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Earful.Sqlite.SqliteFileStore.ReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+Earful.Sqlite.SqliteFileStore.SaveAsync(System.Guid reportId, System.Collections.Generic.IReadOnlyList<Earful.AcceptedFile!>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Earful.StoredFile!>!>!
+Earful.Sqlite.SqliteFileStore.SchemaSql.get -> string!
+Earful.Sqlite.SqliteFileStore.SqliteFileStore(string! connectionString, Earful.Sqlite.SqliteFileStoreOptions? options = null) -> void
+Earful.Sqlite.SqliteFileStoreOptions
+Earful.Sqlite.SqliteFileStoreOptions.BusyTimeoutMs.get -> int
+Earful.Sqlite.SqliteFileStoreOptions.BusyTimeoutMs.set -> void
+Earful.Sqlite.SqliteFileStoreOptions.SqliteFileStoreOptions() -> void
+Earful.Sqlite.SqliteFileStoreOptions.TableName.get -> string!
+Earful.Sqlite.SqliteFileStoreOptions.TableName.set -> void
+Microsoft.Extensions.DependencyInjection.SqliteEarfulBuilderExtensions
+static Microsoft.Extensions.DependencyInjection.SqliteEarfulBuilderExtensions.AddSqliteFeedbackStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, string! connectionString, System.Action<Earful.Sqlite.SqliteFeedbackStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
+static Microsoft.Extensions.DependencyInjection.SqliteEarfulBuilderExtensions.AddSqliteFileStore(this Microsoft.Extensions.DependencyInjection.EarfulBuilder! builder, string! connectionString, System.Action<Earful.Sqlite.SqliteFileStoreOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.EarfulBuilder!
