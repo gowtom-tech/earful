@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { problemLines } from "./problem.js";
 
 /**
@@ -112,8 +113,10 @@ const textResult = (text: string, isError = false): ToolResult => ({
 });
 
 /** User-written data, fenced and labelled so the model reads it as data. */
-const fenced = (label: string, data: unknown) =>
-  `${UNTRUSTED}\n\n<untrusted-${label}>\n${JSON.stringify(data, null, 2)}\n</untrusted-${label}>`;
+const fenced = (label: string, data: unknown) => {
+  const tag = `untrusted-${label}-${randomBytes(6).toString("hex")}`;
+  return `${UNTRUSTED}\n\n<${tag}>\n${JSON.stringify(data, null, 2)}\n</${tag}>`;
+};
 
 class ToolError extends Error {}
 class InvalidParams extends Error {}
