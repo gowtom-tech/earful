@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.8](https://github.com/gowtom-tech/earful/compare/java-v0.2.7...java-v0.2.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** align Playwright demo selectors, dotnet coverage path and S3 service, and Java relay test ([5d55381](https://github.com/gowtom-tech/earful/commit/5d553812f7c9a11c0238d4c081dce04a1d3e2ece))
+
 ## [0.2.7](https://github.com/gowtom-tech/earful/compare/java-v0.2.6...java-v0.2.7) (2026-11-19)
 
 

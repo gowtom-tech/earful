@@ -2,6 +2,22 @@
 
 @earful/azure-blob. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.8](https://github.com/gowtom-tech/earful/compare/azure-blob-v0.2.7...azure-blob-v0.2.8) (2026-12-19)
+
+
+### Documentation
+
+* link package changelogs from all npm READMEs ([9d62967](https://github.com/gowtom-tech/earful/commit/9d6296754e6d2d3e3a594aa5971e0e5b3223969a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful-dev/core bumped to 0.2.8
+  * peerDependencies
+    * @earful-dev/core bumped to 0.2.8
+
 ## [0.2.7](https://github.com/gowtom-tech/earful/compare/azure-blob-v0.2.6...azure-blob-v0.2.7) (2026-11-19)
 
 
