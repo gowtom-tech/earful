@@ -14,7 +14,7 @@ services:
     image: mongo:4.2.24
     ports: ["127.0.0.1:27242:27017"]
   azurite:
-    image: mcr.microsoft.com/azure-storage/azurite:3.37.0
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
     command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
     ports: ["127.0.0.1:10200:10000"]
   s3:
@@ -22,12 +22,12 @@ services:
     ports: ["127.0.0.1:9200:9090"]
   clamav:
     # Multi-arch (amd64, arm64). Ships signatures; clamd needs ~30-60 s to load them before it answers.
-    image: clamav/clamav-debian:1.5.3
+    image: clamav/clamav-debian:1.5.5
     environment: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
     ports: ["127.0.0.1:33310:3310"]
   # Event publishers over AMQP 1.0 (pnpm test:adapters, dotnet IntegrationTests).
   rabbitmq:
-    image: rabbitmq:4.4.0-management-alpine
+    image: rabbitmq:4.4.1-management-alpine
     environment: { RABBITMQ_DEFAULT_USER: earful, RABBITMQ_DEFAULT_PASS: earful }
     ports: ["127.0.0.1:56782:5672", "127.0.0.1:15782:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, retries: 30 }
