@@ -2,6 +2,13 @@
 
 @earful/mongodb. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.9](https://github.com/gowtom-tech/earful/compare/mongodb-v0.2.8...mongodb-v0.2.9) (2026-12-19)
+
+
+### Bug Fixes
+
+* **cli:** randomize MCP untrusted-report fence tags and patch dev dependencies ([#11](https://github.com/gowtom-tech/earful/issues/11)) ([10b0d51](https://github.com/gowtom-tech/earful/commit/10b0d51d23556d8c5c8fc0fb8f21e6fd935c29d4))
+
 ## [0.2.8](https://github.com/gowtom-tech/earful/compare/mongodb-v0.2.7...mongodb-v0.2.8) (2026-12-19)
 
 

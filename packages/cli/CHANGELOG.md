@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.9](https://github.com/gowtom-tech/earful/compare/cli-v0.2.8...cli-v0.2.9) (2026-12-19)
+
+
+### Bug Fixes
+
+* **cli:** randomize MCP untrusted-report fence tags and patch dev dependencies ([#11](https://github.com/gowtom-tech/earful/issues/11)) ([10b0d51](https://github.com/gowtom-tech/earful/commit/10b0d51d23556d8c5c8fc0fb8f21e6fd935c29d4))
+
 ## [0.2.8](https://github.com/gowtom-tech/earful/compare/cli-v0.2.7...cli-v0.2.8) (2026-12-19)
 
 
