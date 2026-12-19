@@ -30,6 +30,14 @@
     "test:dotnet:coverage": "cd dotnet && dotnet test -c Release --results-directory TestResults --coverage --coverage-output-format cobertura --coverage-output earful-tests.cobertura.xml && node ../scripts/coverage-floor.mjs TestResults/earful-tests.cobertura.xml",
     "check": "node scripts/check.mjs"
   },
+  "pnpm": {
+    "overrides": {
+      "vite": ">=8.3.7",
+      "fast-xml-parser": ">=5.12.1",
+      "minimatch": ">=11.0.8",
+      "css-what": ">=8.1.0"
+    }
+  },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "2.6.6",
@@ -44,6 +52,7 @@
     "release-please": "17.11.2",
     "size-limit": "14.3.0",
     "typescript": "~7.0.2",
+    "vite": "^8.3.7",
     "vitest": "^5.1.0"
   }
 }
