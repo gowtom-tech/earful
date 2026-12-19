@@ -3,6 +3,7 @@
   "packages/widget": "0.2.8",
   "packages/react": "0.2.8",
   "packages/postgres": "0.2.8",
+  "packages/sqlite": "0.2.8",
   "packages/mongodb": "0.2.8",
   "packages/s3": "0.2.8",
   "packages/azure-blob": "0.2.8",

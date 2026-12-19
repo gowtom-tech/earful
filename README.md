@@ -29,8 +29,8 @@ No third-party SaaS sees your users' reports unless you choose to notify one.
 |---|---|
 | Widget | A framework-free web component, about 7 KB minified and Brotli-compressed (`pnpm size` holds it there). React wrapper included. |
 | Servers | TypeScript (Next.js route handlers, Node, Express, Bun, Deno), .NET (ASP.NET Core minimal API) and Java 21 (any Jakarta Servlet 6 container, Spring Boot 4; [java/](java/README.md)). All three pass the same [contract test suite](docs/contract.md). |
-| Report stores | PostgreSQL, MongoDB / Azure Cosmos DB, in-memory |
-| File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, in-memory |
+| Report stores | PostgreSQL, SQLite, MongoDB / Azure Cosmos DB, in-memory |
+| File stores | S3-compatible (AWS, R2, MinIO, B2), Azure Blob, PostgreSQL `bytea`, SQLite `BLOB`, in-memory |
 | Notifiers | Discord, Slack (incoming webhook or Bot API with file uploads), email (bring your own sender) |
 | MCP & CLI | Zero-dependency `earful mcp` stdio server (`list_reports`, `get_report`, `get_attachment`, `set_status`) with prompt-injection fencing, inline vision screenshots, and OpenTelemetry `_meta.traceparent` propagation ([docs/agents.md](docs/agents.md)) |
 | Events (experimental) | Durable report events for task queues and agents: a transactional outbox, at-least-once relay, signed webhooks, AMQP 1.0, SQS and SNS ([docs/events.md](docs/events.md)) |
@@ -213,7 +213,7 @@ Prefer a browser inbox? Run `npx @earful-dev/cli ui` for a zero-dependency local
 | `attachments` | safe | `allowVideo`, `sanitizers`, `scanner`; the `dangerously*` overrides are in [attachment security](docs/attachment-security.md). |
 | `dispatcher` | in-process queue | `inlineDispatcher` waits for delivery; `scheduledDispatcher(after)` for serverless. |
 
-Triage: the PostgreSQL and MongoDB stores implement `list`, `find(idOrPrefix)`, `setStatus(id, status,
+Triage: the PostgreSQL, SQLite and MongoDB stores implement `list`, `find(idOrPrefix)`, `setStatus(id, status,
 resolution, { actor, reason, links })` and `anonymizeReporter(userId)` for account deletion. The
 [triage API](docs/triage.md) and the `earful` command put the same over HTTP, for people and coding
 agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`, `addressed` and
@@ -227,6 +227,7 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 | [`@earful-dev/widget`](packages/widget) | `<earful-feedback>` web component, capture helpers, and opt-in `/diagnostics` subpath |
 | [`@earful-dev/react`](packages/react) | `<Earful>` and `openFeedback()` |
 | [`@earful-dev/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
+| [`@earful-dev/sqlite`](packages/sqlite) | `SqliteFeedbackStore`, `SqliteFileStore` (zero native deps: `node:sqlite` or `better-sqlite3`) |
 | [`@earful-dev/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
 | [`@earful-dev/s3`](packages/s3) | `S3FileStore` |
 | [`@earful-dev/azure-blob`](packages/azure-blob) | `AzureBlobFileStore` |
@@ -239,7 +240,7 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 | [`@earful-dev/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
 | [`@earful-dev/cli`](packages/cli) | The `earful` CLI, zero-dependency `earful mcp` stdio server for AI coding agents, and local `earful ui` web triage inbox |
 | [`@earful-dev/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
-| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
+| [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.Sqlite`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
 | [`java/`](java) | Java 21 / Jakarta Servlet 6 & Spring Boot 4 modules (`dev.earful.*`) |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
@@ -260,7 +261,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Status
 
-Pre-1.0. All 16 TypeScript packages (`@earful-dev/*`) are published to npm with SLSA provenance;
+Pre-1.0. TypeScript packages (`@earful-dev/*`) are published to npm with SLSA provenance;
 .NET (`Earful.*`) and Java (`dev.earful`) are currently released as GitHub Releases / source
 packages (see [CHANGELOG.md](CHANGELOG.md)). The HTTP contract is version 1. Source:
 <https://github.com/gowtom-tech/earful>.
