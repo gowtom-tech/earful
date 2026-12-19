@@ -4,7 +4,6 @@
 [![dotnet](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/dotnet.yml)
 [![java](https://github.com/gowtom-tech/earful/actions/workflows/java.yml/badge.svg?branch=main)](https://github.com/gowtom-tech/earful/actions/workflows/java.yml)
 [![npm](https://img.shields.io/npm/v/@earful-dev/core?label=%40earful-dev%2Fcore)](https://www.npmjs.com/package/@earful-dev/core)
-[![NuGet](https://img.shields.io/nuget/v/Earful.Core?label=Earful.Core)](https://www.nuget.org/packages/Earful.Core)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gowtom-tech/earful/badge)](https://scorecard.dev/viewer/?uri=github.com/gowtom-tech/earful)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
@@ -225,7 +224,7 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 | Package | |
 |---|---|
 | [`@earful-dev/core`](packages/core) | Validation, sniffing, ordering, the `(Request) => Response` handler, rate limiter, queue, in-memory adapters (`/testing`), Node bridge (`/node`) |
-| [`@earful-dev/widget`](packages/widget) | `<earful-feedback>` web component and capture helpers |
+| [`@earful-dev/widget`](packages/widget) | `<earful-feedback>` web component, capture helpers, and opt-in `/diagnostics` subpath |
 | [`@earful-dev/react`](packages/react) | `<Earful>` and `openFeedback()` |
 | [`@earful-dev/postgres`](packages/postgres) | `PostgresFeedbackStore`, `PostgresFileStore` |
 | [`@earful-dev/mongodb`](packages/mongodb) | `MongoFeedbackStore` (MongoDB and Cosmos DB) |
@@ -238,9 +237,10 @@ agents ([agents](docs/agents.md)). Statuses are `new`, `in_progress`, `declined`
 | [`@earful-dev/clamav`](packages/clamav) | `ClamAvScanner`: virus scanning through clamd (experimental) |
 | [`@earful-dev/amqp`](packages/amqp) | `AmqpPublisher`: report events as durable AMQP 1.0 messages (RabbitMQ 4, Azure Service Bus, Artemis, Amazon MQ). Experimental |
 | [`@earful-dev/aws`](packages/aws) | `SqsPublisher` (`/sqs`) and `SnsPublisher` (`/sns`): report events to SQS, standard or FIFO, or SNS. Experimental |
-| [`@earful-dev/cli`](packages/cli) | The `earful` CLI and zero-dependency `earful mcp` stdio server for AI coding agents |
+| [`@earful-dev/cli`](packages/cli) | The `earful` CLI, zero-dependency `earful mcp` stdio server for AI coding agents, and local `earful ui` web triage inbox |
 | [`@earful-dev/webhook`](packages/webhook) | `WebhookPublisher`: report events as signed webhooks (Standard Webhooks), `verifyWebhook` for receivers. Experimental |
 | [`dotnet/`](dotnet) | `Earful.Core`, `.AspNetCore`, `.MongoDB`, `.PostgreSql`, `.AzureBlob`, `.S3`, `.Discord`, `.Slack`, `.Email`, `.SkiaSharp`, `.ClamAV`, `.Webhook`, `.Amqp`, `.Aws` (the last five experimental) |
+| [`java/`](java) | Java 21 / Jakarta Servlet 6 & Spring Boot 4 modules (`dev.earful.*`) |
 
 Adding a store or a notifier is one small interface: see [docs/adapters.md](docs/adapters.md).
 
@@ -260,8 +260,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Status
 
-Pre-1.0 and not yet published to npm or NuGet; the current version is in
-[CHANGELOG.md](CHANGELOG.md). The HTTP contract is version 1. Source:
+Pre-1.0. All 16 TypeScript packages (`@earful-dev/*`) are published to npm with SLSA provenance;
+.NET (`Earful.*`) and Java (`dev.earful`) are currently released as GitHub Releases / source
+packages (see [CHANGELOG.md](CHANGELOG.md)). The HTTP contract is version 1. Source:
 <https://github.com/gowtom-tech/earful>.
 
 What each version promises, how long deprecated APIs are kept, and which Node.js, .NET and browser
