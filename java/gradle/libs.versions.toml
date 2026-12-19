@@ -12,6 +12,7 @@ pmd = "7.29.0"
 jakarta-servlet = "6.0.0"
 spring-boot = "4.1.2"
 postgresql = "42.7.13"
+sqlite-jdbc = "3.51.3.0"
 aws-sdk = "2.39.6"
 opentelemetry = "1.67.0"
 
@@ -26,6 +27,7 @@ nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 jakarta-servlet-api = { module = "jakarta.servlet:jakarta.servlet-api", version.ref = "jakarta-servlet" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 aws-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }

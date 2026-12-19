@@ -10,6 +10,7 @@ Gradle, no framework required; Spring Boot 4 support is one module.
 | `earful-servlet` | `FeedbackServlet` (the endpoint) and `TriageServlet` (the triage API) for any Jakarta Servlet 6 container. Reads and bounds the body itself; its own multipart parser, no dependency. |
 | `earful-spring-boot` | Spring Boot 4 auto-configuration: add it and a `FeedbackStore` bean, get `POST /api/feedback` (`earful.*` properties). On an older Spring Boot, register `FeedbackServlet` with a `ServletRegistrationBean` yourself. |
 | `earful-postgres` | `PostgresFeedbackStore` over plain JDBC: the tables of `@earful-dev/postgres` and `Earful.PostgreSql`, the event outbox included, so the three can share one database. `schemaSql()` for your Flyway or Liquibase migrations. |
+| `earful-sqlite` | `SqliteFeedbackStore` and `SqliteFileStore` over plain JDBC (bring `sqlite-jdbc`): shares the same schema as `@earful-dev/sqlite` and `Earful.Sqlite`, including the event outbox and `BLOB` file storage. |
 | `earful-s3` | `S3FileStore` with your own AWS SDK v2 `S3Client` (S3, R2, MinIO, B2). |
 | `earful-slack` | `SlackNotifier`: each report as a message in a Slack channel, through an incoming webhook. The JDK's HTTP client, no other dependency. |
 | `earful-webhook` | `WebhookPublisher`: report events ([events](../docs/events.md)) POSTed to your endpoint, signed per Standard Webhooks; `StandardWebhooks.verify` for the receiving side. The JDK's HTTP client, no other dependency. |
@@ -51,7 +52,7 @@ earful.events.webhook.name=tasks
 ```
 
 Any `EventPublisher` bean counts too. With a publisher, the endpoint and the triage API write each
-report's events in the store's outbox (a `PostgresFeedbackStore`; startup fails with a store that has
+report's events in the store's outbox (a `PostgresFeedbackStore` or `SqliteFeedbackStore`; startup fails with a store that has
 none), and an `EventRelay` delivers them in the background (`earful.events.relay.enabled=false` to
 run `relayOnce()` from a scheduled job instead). Without Spring, wrap the store yourself:
 
