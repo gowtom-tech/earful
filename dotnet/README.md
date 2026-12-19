@@ -12,6 +12,7 @@ database.
 | `Earful.AspNetCore` | `app.MapEarful("/api/feedback")`, annotated for OpenAPI. |
 | `Earful.MongoDB` | Report store for MongoDB and Azure Cosmos DB for MongoDB. |
 | `Earful.PostgreSql` | Report store for PostgreSQL (Npgsql). |
+| `Earful.Sqlite` | Report store, event outbox, and optional `BLOB` file store for SQLite (`Microsoft.Data.Sqlite`). |
 | `Earful.AzureBlob` | File store in a private Azure Blob container. |
 | `Earful.S3` | File store in an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2). |
 | `Earful.Discord` | Discord webhook notifier. |
@@ -56,6 +57,17 @@ var dataSource = NpgsqlDataSource.Create(builder.Configuration.GetConnectionStri
 builder.Services.AddEarful().AddPostgresFeedbackStore(_ => dataSource);
 // once at startup, or put PostgresFeedbackStore.SchemaSql in your own migrations:
 await new PostgresFeedbackStore(dataSource).EnsureSchemaAsync();
+```
+
+Or SQLite (single-file zero-infra store, optionally with BLOB attachments):
+
+```csharp
+const string cs = "Data Source=feedback.db";
+builder.Services.AddEarful()
+    .AddSqliteFeedbackStore(cs)
+    .AddSqliteFileStore(cs);
+await new SqliteFeedbackStore(cs).EnsureSchemaAsync();
+await new SqliteFileStore(cs).EnsureSchemaAsync();
 ```
 
 ### What you can set

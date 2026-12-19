@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>SQLite report and file store for Earful (Microsoft.Data.Sqlite), with triage, event outbox, and account-deletion support.</Description>
+    <RootNamespace>Earful.Sqlite</RootNamespace>
+    <!-- New package: no earlier version to validate against. -->
+    <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <ProjectReference Include="../Earful.Core/Earful.Core.csproj" />
+  </ItemGroup>
+</Project>
