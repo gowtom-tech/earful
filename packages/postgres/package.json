@@ -1,6 +1,6 @@
 {
   "name": "@earful-dev/postgres",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "PostgreSQL storage for earful: reports (and optionally small files) in your own database. Works with pg, postgres.js, or anything with a pg-style query().",
   "license": "MIT",
   "repository": {

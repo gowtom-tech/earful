@@ -2,6 +2,30 @@
 
 @earful/widget. Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.8](https://github.com/gowtom-tech/earful/compare/widget-v0.2.7...widget-v0.2.8) (2026-12-19)
+
+
+### Features
+
+* **widget:** add opt-in @earful/widget/diagnostics with scrubbed errors and OTel traceparent ([bf80c25](https://github.com/gowtom-tech/earful/commit/bf80c25861499adafde324eb1f4ed4057b50ff10))
+
+
+### Bug Fixes
+
+* **widget:** center the feedback panel on narrow phone viewports ([d4418a1](https://github.com/gowtom-tech/earful/commit/d4418a13efa8f25809e9c618b76cf62602bc88fc))
+
+
+### Documentation
+
+* link package changelogs from all npm READMEs ([9d62967](https://github.com/gowtom-tech/earful/commit/9d6296754e6d2d3e3a594aa5971e0e5b3223969a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @earful-dev/core bumped to 0.2.8
+
 ## [0.2.7](https://github.com/gowtom-tech/earful/compare/widget-v0.2.6...widget-v0.2.7) (2026-11-19)
 
 

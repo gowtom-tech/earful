@@ -2,6 +2,13 @@
 
 Earful.* (.NET). Written by Release Please from Conventional Commits; the entries up to 0.2.1 were generated the same way when per-package changelogs began.
 
+## [0.2.8](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.7...dotnet-v0.2.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **dotnet:** anonymizing an event keeps its trace context ([d5153ca](https://github.com/gowtom-tech/earful/commit/d5153cacdc764fceab8e1da0939f702dff0a64e1))
+
 ## [0.2.7](https://github.com/gowtom-tech/earful/compare/dotnet-v0.2.6...dotnet-v0.2.7) (2026-11-19)
 
 

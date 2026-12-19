@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.8](https://github.com/gowtom-tech/earful/compare/cli-v0.2.7...cli-v0.2.8) (2026-12-19)
+
+
+### Features
+
+* **cli:** add earful ui zero-dependency local web triage inbox ([a7940fd](https://github.com/gowtom-tech/earful/commit/a7940fd46df75e726f9e34d6c87a45f812b74ee8))
+* **cli:** earful mcp serves the triage API to any MCP client ([81396e6](https://github.com/gowtom-tech/earful/commit/81396e60824b7913a68153497d75b675350ee480))
+* **cli:** propagate W3C trace context from MCP params._meta to triage HTTP requests ([2bf5770](https://github.com/gowtom-tech/earful/commit/2bf5770a53afba5a46da2924d1e761051cb8748c))
+* **cli:** show resolution banner in earful ui ([0d3b293](https://github.com/gowtom-tech/earful/commit/0d3b293643d5757652194228c677944ee4ea1474))
+
+
+### Documentation
+
+* **examples:** add Next.js App Router quickstart with diagnostics, earful mcp, and earful ui ([74c533a](https://github.com/gowtom-tech/earful/commit/74c533a7b21fac805f80b02c7f0490b19a4238ed))
+* link package changelogs from all npm READMEs ([9d62967](https://github.com/gowtom-tech/earful/commit/9d6296754e6d2d3e3a594aa5971e0e5b3223969a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @earful-dev/core bumped to 0.2.8
+
 ## [0.2.7](https://github.com/gowtom-tech/earful/compare/cli-v0.2.6...cli-v0.2.7) (2026-11-19)
 
 
