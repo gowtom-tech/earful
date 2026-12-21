@@ -1,6 +1,6 @@
 {
   "name": "@earful-dev/sqlite",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "SQLite storage for earful: reports, event outbox, and optionally small files in your own SQLite database. Works with node:sqlite or better-sqlite3.",
   "license": "MIT",
   "repository": {
