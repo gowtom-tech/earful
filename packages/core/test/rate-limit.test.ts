@@ -19,6 +19,6 @@ describe("TokenBucketRateLimiter", () => {
     await limiter.take("b");
     await limiter.take("c");
     expect(await limiter.take("a")).toEqual({ allowed: true });
-    expect((await limiter.take("c")).allowed).toBe(false);
+    expect(await limiter.take("c")).toEqual({ allowed: false, retryAfterSeconds: 3600 });
   });
 });

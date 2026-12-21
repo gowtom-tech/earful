@@ -342,4 +342,19 @@ describe("earful mcp", () => {
     expect(m1?.[1]).not.toBe(m2?.[1]);
     expect(m1?.[2]).toContain("</untrusted-report>");
   });
+
+  it("ignores blank lines and non-request frames, tolerates non-object _meta, and returns -32602 for invalid params", async () => {
+    const { session } = await setup();
+    const responses = await session(
+      "",
+      "   ",
+      { jsonrpc: "2.0", id: null, method: "ping" },
+      { jsonrpc: "2.0", id: 1, method: 42 },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_reports", arguments: {}, _meta: "not-an-object" } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: 123 } },
+    );
+    expect(responses.map((r) => r.id)).toEqual([2, 3]);
+    expect(responses[0]?.result?.isError).toBeUndefined();
+    expect(responses[1]?.error?.code).toBe(-32602);
+  });
 });
