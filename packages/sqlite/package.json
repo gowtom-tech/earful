@@ -1,0 +1,40 @@
+{
+  "name": "@earful-dev/sqlite",
+  "version": "0.2.8",
+  "description": "SQLite storage for earful: reports, event outbox, and optionally small files in your own SQLite database. Works with node:sqlite or better-sqlite3.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gowtom-tech/earful.git",
+    "directory": "packages/sqlite"
+  },
+  "homepage": "https://github.com/gowtom-tech/earful/tree/main/packages/sqlite#readme",
+  "bugs": "https://github.com/gowtom-tech/earful/issues",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@earful-dev/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@earful-dev/core": "workspace:*",
+    "@earful-dev/test-support": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

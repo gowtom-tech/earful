@@ -24,6 +24,7 @@
     "packages/widget": { "release-type": "node", "component": "widget" },
     "packages/react": { "release-type": "node", "component": "react" },
     "packages/postgres": { "release-type": "node", "component": "postgres" },
+    "packages/sqlite": { "release-type": "node", "component": "sqlite" },
     "packages/mongodb": { "release-type": "node", "component": "mongodb" },
     "packages/s3": { "release-type": "node", "component": "s3" },
     "packages/azure-blob": { "release-type": "node", "component": "azure-blob" },

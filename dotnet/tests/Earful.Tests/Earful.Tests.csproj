@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- dotnet test fails if fewer tests run than this, so a project that silently stops finding its
          tests cannot pass. Raise it when you add tests; lower it only with a reason in the commit. -->
-    <TestingPlatformCommandLineArguments>--minimum-expected-tests 387</TestingPlatformCommandLineArguments>
+    <TestingPlatformCommandLineArguments>--minimum-expected-tests 425</TestingPlatformCommandLineArguments>
     <!-- Opting in to the experimental attachment and events APIs, as a host would. -->
     <NoWarn>$(NoWarn);EARFUL001</NoWarn>
   </PropertyGroup>
@@ -23,6 +23,7 @@
     <ProjectReference Include="../../src/Earful.Email/Earful.Email.csproj" />
     <ProjectReference Include="../../src/Earful.MongoDB/Earful.MongoDB.csproj" />
     <ProjectReference Include="../../src/Earful.SkiaSharp/Earful.SkiaSharp.csproj" />
+    <ProjectReference Include="../../src/Earful.Sqlite/Earful.Sqlite.csproj" />
     <ProjectReference Include="../../src/Earful.ClamAV/Earful.ClamAV.csproj" />
     <ProjectReference Include="../../src/Earful.Aws/Earful.Aws.csproj" />
     <ProjectReference Include="../../src/Earful.Webhook/Earful.Webhook.csproj" />
