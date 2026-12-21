@@ -112,6 +112,8 @@ describe("createTriageHandler, request by request", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect((await handler(get("/reports", "Basic dDp0"))).status).toBe(401);
+    expect((await handler(get("/reports", "Basic x Bearer t"))).status).toBe(401);
+    expect((await handler(get("/reports", "Bearer t trailing"))).status).toBe(401);
     expect((await handler(get("/reports", ""))).headers.get("www-authenticate")).toBe("Bearer");
     expect((await handler(get("/elsewhere"))).status).toBe(404);
   });

@@ -104,10 +104,27 @@ describe("createFeedbackHandler", () => {
     expect(store.reports.size).toBe(0);
   });
 
-  it("answers 413 straight from a large Content-Length", async () => {
-    const { handler } = setup({ limits: { maxRequestBytes: 10 } });
-    const res = await handler(json({ message: "this is longer than ten bytes" }));
-    expect(res.status).toBe(413);
+  it("answers 413 straight from a large Content-Length, and accepts a body at the exact limit", async () => {
+    const exactPayload = JSON.stringify({ message: "ok" });
+    const exactBytes = new TextEncoder().encode(exactPayload);
+    const { handler } = setup({ limits: { maxRequestBytes: exactBytes.length } });
+    expect((await handler(json({ message: "this is longer than ten bytes" }))).status).toBe(413);
+    expect((await handler(json({ message: "ok" }))).status).toBe(202);
+    const exactStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(exactBytes);
+        controller.close();
+      },
+    });
+    const streamed = await handler(
+      new Request(URL_, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: exactStream,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(streamed.status).toBe(202);
   });
 
   it("answers 429 with Retry-After past the rate limit, before reading the body", async () => {

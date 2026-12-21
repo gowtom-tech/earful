@@ -38,6 +38,8 @@ describe("Standard Webhooks signing", () => {
   it.each([
     ["a tampered body", headers(), '{"test": 2432232315}', timestamp],
     ["a wrong signature", headers({ "webhook-signature": "v1,Zm9vYmFy" }), body, timestamp],
+    ["a signature with trailing characters", headers({ "webhook-signature": `${signature}x` }), body, timestamp],
+    ["a truncated signature", headers({ "webhook-signature": signature.slice(0, -1) }), body, timestamp],
     ["no id", headers({ "webhook-id": undefined }), body, timestamp],
     ["no timestamp", headers({ "webhook-timestamp": undefined }), body, timestamp],
     ["no signature", headers({ "webhook-signature": undefined }), body, timestamp],
@@ -48,12 +50,25 @@ describe("Standard Webhooks signing", () => {
     await expect(verifyWebhook(secret, h, b, { now: at(now) })).rejects.toBeInstanceOf(WebhookVerificationError);
   });
 
+  it("reports missing headers explicitly for each required header", async () => {
+    for (const key of ["webhook-id", "webhook-timestamp", "webhook-signature"] as const) {
+      await expect(verifyWebhook(secret, headers({ [key]: undefined }), body, { now: at(timestamp) })).rejects.toThrow(
+        /Missing webhook-id/,
+      );
+    }
+  });
+
   it("takes a custom tolerance", async () => {
     await verifyWebhook(secret, headers(), body, { now: at(timestamp + 540), toleranceSeconds: 600 });
   });
 
   it("refuses a bad secret", async () => {
+    const exact64 = `whsec_${Buffer.alloc(64, 1).toString("base64")}`;
+    const over64 = `whsec_${Buffer.alloc(65, 1).toString("base64")}`;
+    await expect(signWebhook(exact64, id, timestamp, body)).resolves.toMatch(/^v1,/);
+    await expect(signWebhook(over64, id, timestamp, body)).rejects.toThrow(/24 to 64/);
     await expect(signWebhook("whsec_not base64!", id, timestamp, body)).rejects.toThrow(TypeError);
+    await expect(signWebhook(`whsec_!${secret.slice(6)}`, id, timestamp, body)).rejects.toThrow(TypeError);
     await expect(signWebhook("whsec_c2hvcnQ=", id, timestamp, body)).rejects.toThrow(/24 to 64/);
     expect(() => new WebhookPublisher({ url: "https://x/", secret: "whsec_c2hvcnQ=" })).toThrow();
     expect(() => new WebhookPublisher({ url: "ftp://x/", secret })).toThrow(/http/);

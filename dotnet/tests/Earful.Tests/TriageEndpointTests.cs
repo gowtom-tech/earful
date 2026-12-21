@@ -301,11 +301,16 @@ public sealed class TriageEndpointTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Refuses_a_body_over_64_kib()
+    public async Task Refuses_a_body_over_64_kib_and_accepts_exactly_64_kib()
     {
         var client = await StartAsync(o => o.Tokens.Add("t"));
-        var body = JsonSerializer.Serialize(new { status = "new", reason = new string('x', 70_000) });
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(Post($"/api/triage/reports/{Guid.NewGuid()}/status", body), Ct)).StatusCode);
+        var r = await SavedAsync();
+        const string prefix = """{"status":"declined"}""";
+        var exact = prefix + new string(' ', 65_536 - prefix.Length);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(Post($"/api/triage/reports/{r.Id}/status", exact), Ct)).StatusCode);
+
+        var over = prefix + new string(' ', 65_537 - prefix.Length);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.SendAsync(Post($"/api/triage/reports/{r.Id}/status", over), Ct)).StatusCode);
     }
 
     [Fact]

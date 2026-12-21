@@ -26,10 +26,13 @@ describe("validateSubmission: text", () => {
     });
   });
 
-  it.each(["a@b.co", "first.last+tag@sub.example.ie", "  spaced@example.com  "])("accepts the address %j", (contactEmail) => {
-    const result = validateSubmission({ message: "x", contactEmail });
-    expect(result.ok && result.value.contactEmail).toBe(contactEmail.trim());
-  });
+  it.each(["a@b.co", "first.last+tag@sub.example.ie", "  spaced@example.com  ", `${"a".repeat(314)}@b.com`])(
+    "accepts the address %j",
+    (contactEmail) => {
+      const result = validateSubmission({ message: "x", contactEmail });
+      expect(result.ok && result.value.contactEmail).toBe(contactEmail.trim());
+    },
+  );
 
   it.each(["nope", "a@b", "a b@c.de", "<a@b.co>", "a@b.co, c@d.ef", "a@@b.co", "@b.co", `${"a".repeat(315)}@b.com`])(
     "refuses the address %j",
@@ -86,14 +89,24 @@ describe("normalisePage", () => {
     ["https://evil.example/x", null],
     ["//evil.example/x", null],
     ["pricing", null],
+    ["/ok\u0007", null],
+    ["/ok\u202e", null],
+    ["?only-query", null],
     ["", null],
     [undefined, null],
   ])("%j becomes %j", (input, expected) => {
     expect(normalisePage(input)).toBe(expected);
   });
 
-  it("cuts long paths instead of refusing them", () => {
+  it("cuts long paths instead of refusing them, keeping exact-limit paths and surrogate pairs intact", () => {
+    const exact = `/${"x".repeat(DEFAULT_LIMITS.maxPageLength - 1)}`;
+    expect(normalisePage(exact)).toBe(exact);
     expect(normalisePage(`/${"x".repeat(300)}`)).toHaveLength(DEFAULT_LIMITS.maxPageLength);
+    // An emoji (surrogate pair) straddling maxPageLength must drop the lone high surrogate.
+    const emojiEdge = `/${"a".repeat(DEFAULT_LIMITS.maxPageLength - 2)}😀/more`;
+    const cut = normalisePage(emojiEdge)!;
+    expect(cut).toHaveLength(DEFAULT_LIMITS.maxPageLength - 1);
+    expect(cut.charCodeAt(cut.length - 1)).toBe("a".charCodeAt(0));
   });
 });
 
@@ -136,6 +149,8 @@ describe("validateFiles", () => {
   });
 
   it("enforces the total only when every file was fine on its own", () => {
+    const exact = [sampleFile("mp4", 7 * MiB), sampleFile("png", 2.5 * MiB)];
+    expect(validateFiles(exact).errors).toEqual({});
     const tooMuch = [sampleFile("mp4", 7 * MiB), sampleFile("png", 3 * MiB)];
     expect(validateFiles(tooMuch).errors).toEqual({ files: ["Attachments can be up to 9.5 MB in total."] });
     expect(validateFiles([...tooMuch, sampleFile("png", 4 * MiB)]).errors).toEqual({ "files[2]": ["Pictures can be up to 3 MB."] });

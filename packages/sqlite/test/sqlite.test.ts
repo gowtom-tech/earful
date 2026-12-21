@@ -82,7 +82,7 @@ outboxStoreConformance("SqliteFeedbackStore", freshStore);
 fileStoreConformance("SqliteFileStore", freshFiles);
 
 describe("SQLite end to end", () => {
-  it("ensureSchema is idempotent and configures pragmas", async () => {
+  it("ensureSchema is idempotent and configures pragmas for both stores", async () => {
     const db = openDb(makeTempDbPath());
     const store = new SqliteFeedbackStore(db, { busyTimeoutMs: 4321 });
     await store.ensureSchema();
@@ -90,6 +90,13 @@ describe("SQLite end to end", () => {
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
     expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 4321 });
     expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+
+    const fileDb = openDb(makeTempDbPath());
+    const files = new SqliteFileStore(fileDb, { busyTimeoutMs: 0 });
+    await files.ensureSchema();
+    expect(fileDb.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    expect(fileDb.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
+    expect(fileDb.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
   });
 
   it("refuses unsafe table names and invalid busy timeouts", () => {

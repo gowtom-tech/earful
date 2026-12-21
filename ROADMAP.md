@@ -8,12 +8,17 @@ Comment on the linked issue or start a discussion to change it (a change of dire
 ## Now: first public release
 
 - Land the first two adopters' migrations ([ADOPTERS.md](ADOPTERS.md)) and release what they needed.
-- Publish 0.x to npm and NuGet, from CI, with provenance ([docs/oss-practices.md](docs/oss-practices.md)).
-- Make the repository public and switch on the "when public" items: Discussions, code scanning,
-  OpenSSF Scorecard, branch rules, the docs site.
+- Publish 0.x to npm (`@earful-dev/*`, live with OIDC provenance; bootstrap `@earful-dev/sqlite` before its first automated release) and NuGet (once `NUGET_USER` and NuGet Trusted Publishing are configured) ([docs/oss-practices.md](docs/oss-practices.md)).
+- Finish remaining post-public-launch items: OpenSSF Best Practices badge registration and the docs site.
 
 ## Next: towards 1.0
 
+- **Formal verification of concurrency & state invariants.** Add [Quint](https://quint-lang.org/) (TLA+) specifications for:
+  - the transactional outbox + lease/relay + `anonymizeReporter` protocol (safety: no duplicate delivery within a lease, zero PII delivered after anonymization commits, no lost event on crash/rollback; liveness: every pending event reaches `delivered` or `dead`), and
+  - the bounded notification queue (`fileBudgetBytes` accounting, shutdown draining) and token-bucket rate limiter.
+- **Scheduled mutation testing in CI.** Add a weekly workflow running StrykerJS (TypeScript), PITest (Java), and Stryker.NET (.NET) to prevent silent assertion decay and close remaining boundary/parser gaps.
+- **Cross-language SQLite interop & SQLite E2E coverage.** Add an automated integration test where TypeScript (`@earful-dev/sqlite`), .NET (`Earful.Sqlite`), and Java (`earful-sqlite`) read and update one shared SQLite `.db` file, plus a Playwright Chromium widget → HTTP → SQLite → `earful mcp` / triage API end-to-end test.
+- **Coverage-guided differential sanitizer fuzzing.** Complement the seeded mutation fuzzers with coverage-guided fuzzers (`jsfuzz`, `SharpFuzz`, `Jazzer`) asserting byte-for-byte agreement across TypeScript, .NET, and Java parsers.
 - **Stability you can see.** Mark every public API Stable, Experimental or Deprecated, and check the
   public API surface in CI so an accidental breaking change fails the build
   ([docs/versioning.md](docs/versioning.md)).

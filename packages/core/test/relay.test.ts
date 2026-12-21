@@ -66,6 +66,15 @@ describe("relayOnce", () => {
     ).toThrow(/leaseMs/);
   });
 
+  it("refuses maxAttempts or batchSize below 1", () => {
+    expect(() => relayOnce({ store: new MemoryFeedbackStore(), publishers: [new RecordingPublisher()], maxAttempts: 0 })).toThrow(
+      /maxAttempts/,
+    );
+    expect(() => relayOnce({ store: new MemoryFeedbackStore(), publishers: [new RecordingPublisher()], batchSize: 0 })).toThrow(
+      /batchSize/,
+    );
+  });
+
   it("publishes the stored bytes once and records the delivery", async () => {
     const hook = new RecordingPublisher("hook");
     const { c, raw, store, saved } = await setup([hook]);

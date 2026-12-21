@@ -335,7 +335,7 @@ public sealed class AmqpAbandonedWorkTests
             {
                 Url = new Uri($"amqp://127.0.0.1:{proxy.Port}"),
                 Address = "q",
-                Timeout = TimeSpan.FromMilliseconds(300),
+                Timeout = TimeSpan.FromMilliseconds(1500),
             });
             var late = AmqpMessageTests.Created();
             await Assert.ThrowsAnyAsync<TimeoutException>(() => publisher.PublishAsync(late, ct));
