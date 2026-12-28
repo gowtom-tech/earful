@@ -34,7 +34,7 @@
   "devDependencies": {
     "@earful-dev/core": "workspace:*",
     "@earful-dev/test-support": "workspace:*",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "engines": {
     "node": ">=22.12"
